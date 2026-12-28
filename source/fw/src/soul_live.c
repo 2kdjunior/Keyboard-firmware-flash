@@ -127,7 +127,7 @@ void soul_live_near(uint8_t key, uint32_t now_us) {
 ROOM_COLD uint8_t soul_missed(uint8_t except, uint8_t *value) {
   *value = 0;
 #if SOUL_ECHO_ON
-  if (!soul_lowest_on()) {
+  if (!SOUL_KEYS_LEARN()) {
     // Intent Trigger profiles: the newest stroke Echo Guard held back in the
     // last 2 s (r6: only Lowest point mode had a missed-it key, so Echo
     // Guard's depth could only get deeper there)
@@ -149,7 +149,7 @@ ROOM_COLD uint8_t soul_missed(uint8_t except, uint8_t *value) {
 #endif
   const uint8_t key = near_key;
   if (key >= NUM_KEYS || key == except ||
-      soul_now_us() - near_us > LIVE_MISSED_US || !soul_lowest_on() ||
+      soul_now_us() - near_us > LIVE_MISSED_US || !SOUL_KEYS_LEARN() ||
       soul_lp_frozen())
     return 255;
   near_key = 255; // marked once

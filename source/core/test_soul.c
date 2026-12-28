@@ -684,6 +684,7 @@ typedef struct {
   uint8_t d;
   int fired_at;
   int fires;
+  int changes; // scans in which lp_feed said that something learned changed
 } lps_t;
 
 static void lps_init(lps_t *s, uint8_t ap) {
@@ -714,7 +715,7 @@ static void lps_move(lps_t *s, int to, double ms) {
                         true, soul_dead_zone(&eff, s->d), s->d, s->t, false,
                         lp_confirm_us(&s->l));
     // (the let-go distance in use: Rapid Trigger's, or the lift's)
-    lp_feed(&s->k, &s->l, s->d, rt_up ? rt_up : (uint8_t)(eff.it_lift - 1), &s->st, s->t);
+    s->changes += lp_feed(&s->k, &s->l, s->d, rt_up ? rt_up : (uint8_t)(eff.it_lift - 1), &s->st, s->t);
     if (!before && now) {
       s->fires++;
       if (s->fired_at < 0)
@@ -1117,9 +1118,73 @@ static void test_34_rapid_trigger(void) {
   lp_load(&k, &m);
   CHECK(k.more.rt == -5 && k.depth_x16 == 180 * 16 && k.depth_n >= 4 && lp_rt(&k, 11) == 6,
         "3.4: lp_load (%d, %d)", k.more.rt, k.depth_x16);
-  const lp_more_t bad = {.rt = -100, .depth = 0, .back = 0};
+  const lp_more_t bad = {.rt = LP_RT_LOW - 1, .depth = 0, .back = 0};
   lp_load(&k, &bad);
   CHECK(k.more.rt == 0, "3.4: a value it never writes is not used (%d)", k.more.rt);
+  // 4.0: the scan that sees a bounce says so itself (the firmware puts the
+  // values of a locked profile back only when it is told of a change, and
+  // saves only then: a locked key's let-go distance went on growing)
+  {
+    lps_t b;
+    lps_init(&b, 128);
+    b.rt_down = b.rt_up = 11;
+    lps_move(&b, 200, 12);
+    const int before = b.changes;
+    lps_move(&b, 194, 3);
+    lps_move(&b, 200, 3);
+    CHECK(b.k.more.ev[LP_K_RT] == 6 && b.changes > before && b.st.pressed,
+          "4.0: a bounce is told as a change in the scan that sees it (seen %d, %d)",
+          b.k.more.ev[LP_K_RT], b.changes - before);
+    // A bounce is quick: the same rise over 30 ms and back is the finger
+    lps_init(&b, 128);
+    b.rt_down = b.rt_up = 11;
+    for (int i = 0; i < 50; i++) {
+      lps_move(&b, 200, 12);
+      lps_move(&b, 193, 30);
+      lps_move(&b, 200, 30);
+      lps_move(&b, 200, 40);
+      lps_move(&b, 0, 12);
+      lps_move(&b, 0, 20);
+    }
+    CHECK(!b.k.more.ev[LP_K_RT] && lp_rt(&b.k, 11) <= 11,
+          "4.0: a slow lift that did not let go is no bounce (seen %d, lets go after %d)",
+          b.k.more.ev[LP_K_RT], lp_rt(&b.k, 11));
+    // ... and small: a rise of 35 that a wide distance kept down
+    lps_init(&b, 128);
+    b.rt_down = b.rt_up = 40;
+    for (int i = 0; i < 20; i++) {
+      lps_move(&b, 200, 12);
+      lps_move(&b, 165, 4);
+      lps_move(&b, 200, 4);
+      lps_move(&b, 200, 40);
+      lps_move(&b, 0, 12);
+      lps_move(&b, 0, 20);
+    }
+    CHECK(!b.k.more.ev[LP_K_RT], "4.0: a rise of 35 is no bounce (seen %d)", b.k.more.ev[LP_K_RT]);
+  }
+  // 4.0: a key set wide (0.63 mm) learns its way down to the finest
+  // distance, and what it learned is still there after a power cycle (it
+  // stopped being loaded past -29, and at -128 it would have wrapped)
+  {
+    lps_t w;
+    lps_init(&w, 128);
+    w.rt_down = w.rt_up = 40;
+    for (int i = 0; i < 40000 && lp_rt(&w.k, 40) > LP_RT_MIN; i++)
+      lps_press(&w, 200, 12, 40);
+    const int8_t learned = w.k.more.rt;
+    lp_key_t again;
+    lp_learned_t ll;
+    lp_reset_key(&again, &ll);
+    lp_load(&again, &w.k.more);
+    CHECK(lp_rt(&w.k, 40) == LP_RT_MIN && learned == LP_RT_MIN - 40 && again.more.rt == learned,
+          "4.0: let-go 40 learns down to %d and is kept (%d, loaded %d)", LP_RT_MIN, learned,
+          again.more.rt);
+    w.k.more.rt = LP_RT_LOW;
+    w.rt_down = w.rt_up = 200;
+    for (int i = 0; i < 200; i++)
+      lps_press(&w, 250, 12, 40);
+    CHECK(w.k.more.rt == LP_RT_LOW, "4.0: the learned let-go never wraps (%d)", w.k.more.rt);
+  }
 }
 
 // 4.0: the values a key plays with stay clear of what it has seen, before
@@ -2597,6 +2662,10 @@ static void test_208_mark_misclick(void) {
   s.l.speed = LP_SPEED_MAX;
   CHECK(lp_mark_misclick(&s.k, &s.l) && s.l.speed == LP_FIRM_ONLY,
         "2.10 misclick key: strictest step -> firm only");
+  // (4.0: it still makes the key more careful, up to LP_BACK_MAX, and says
+  // so; after that nothing is left to change)
+  for (int i = 0; i < 4; i++)
+    lp_mark_misclick(&s.k, &s.l);
   CHECK(!lp_mark_misclick(&s.k, &s.l) && s.l.speed == LP_FIRM_ONLY,
         "2.08 misclick key: not past the top");
 }

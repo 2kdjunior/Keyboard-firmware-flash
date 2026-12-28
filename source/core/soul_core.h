@@ -1042,6 +1042,11 @@ enum {
 #define LP_LIFT_SPEED 4
 #define LP_RT_MIN 3
 #define LP_RT_MAX 29
+// ... and never more than this much finer than the key's own (lp_more_t.rt is
+// an int8_t; a key set to 0.6 mm still reaches LP_RT_MIN)
+#define LP_RT_LOW (-120)
+// The usual depth of a press is kept again when it has moved this far
+#define LP_DEPTH_BAND 12
 #define LP_RT_GAP 3
 // A step back up is at least this much wider, and goes LP_RT_GAP past the
 // bounce that let the key go in one go (a step lower: one unit finer)
@@ -1051,6 +1056,7 @@ enum {
 #define LP_FLUTTER_US 15000u
 #define LP_FL_SEEN 1u
 #define LP_FL_FAR 2u
+#define LP_FL_SLOW 4u
 // A fast press held this long was meant (a brush has almost no hold, a
 // quick tap you meant does)
 #define LP_HOLD_US 40000u
@@ -1097,8 +1103,11 @@ typedef struct {
   uint8_t fire_raw;    // travel where it fired
   // 4.0: the stroke let go and pressed again at once (LP_FLUTTER_US): bit 0.
   // Bit 1: the press it is in now came after a rise of more than LP_RT_MAX,
-  // which no let-go distance the learner may pick would have held (LP_FL_*)
+  // which no let-go distance the learner may pick would have held. Bit 2:
+  // the pressed key's rise has taken longer than a bounce does (LP_FL_*)
   uint8_t flutter;
+  // (in the padding) when the pressed key began to rise, ms, the low 8 bits
+  uint8_t rise_ms;
   uint32_t still_us;
   uint32_t fire_us;    // when the stroke's first press fired
   uint32_t held_us;    // how long it stayed down that deep

@@ -2896,19 +2896,6 @@ static void matrix_live_shift(const uint8_t *keys, uint32_t n) {
 #define MATRIX_LIVE_PASS false
 #endif
 
-/**
- * @brief Work on one key's new reading
- *
- * @param i Key index
- * @param now_us When the reading was taken (Soul builds)
- * @param lowest Lowest point mode on (Soul builds)
- * @param err Quiet keys (r7): the reading minus the filtered value; the
- * caller (matrix_scan_keys) has run the filter
- */
-#if defined(MATRIX_QUIET_KEYS)
-// (its own function, so the loop over the quiet keys has the registers)
-__attribute__((noinline))
-#endif
 #if defined(SOUL_SETTINGS_OFFSET)
 /**
  * @brief A key that learns changed what it learned in this scan: it is saved
@@ -2941,6 +2928,19 @@ static void matrix_lp_changed(uint32_t i, const lp_learned_t *before,
 }
 #endif
 
+/**
+ * @brief Work on one key's new reading
+ *
+ * @param i Key index
+ * @param now_us When the reading was taken (Soul builds)
+ * @param lowest Lowest point mode on (Soul builds)
+ * @param err Quiet keys (r7): the reading minus the filtered value; the
+ * caller (matrix_scan_keys) has run the filter
+ */
+#if defined(MATRIX_QUIET_KEYS)
+// (its own function, so the loop over the quiet keys has the registers)
+__attribute__((noinline))
+#endif
 static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
 #if defined(MATRIX_QUIET_KEYS)
                             ,

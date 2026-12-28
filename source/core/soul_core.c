@@ -1390,7 +1390,8 @@ void lp_effective_key(const soul_key_t *user, const lp_learned_t *l,
   out->top_dz = (uint8_t)top;
   out->it_point = (uint8_t)point;
   // (the lift lets go at that rise, Rapid Trigger past it: one unit apart)
-  out->it_lift = (uint8_t)(lp_rt(k, (uint8_t)((out->it_lift ? out->it_lift : 8) - 1)) + 1);
+  const uint32_t lift = lp_rt(k, (uint8_t)((out->it_lift ? out->it_lift : 8) - 1)) + 1u;
+  out->it_lift = (uint8_t)(lift < 255 ? lift : 255);
   *firm = (uint8_t)lp_firm(l, k, point);
   // Firm only: the intent point sits on the firm point, which is checked
   // first, so no press fires before it (the speed limit and the let-go stay
@@ -1437,7 +1438,7 @@ void lp_reset_key(lp_key_t *k, lp_learned_t *l) { lp_reset_key_as(k, l, false); 
 KP_SMALL void lp_load(lp_key_t *k, const lp_more_t *m) {
   k->more = *m;
   // (not values this firmware writes: the key's own distances, nothing seen)
-  if (m->rt < -LP_RT_MAX || m->rt > LP_RT_MAX)
+  if (m->rt < LP_RT_LOW || m->rt > LP_RT_MAX)
     k->more.rt = 0;
   if (m->ev[LP_K_SPEED] > LP_EV_SPEED_MAX || m->ev[LP_K_FIRM] > LP_FIRM_MAX ||
       m->ev[LP_K_RT] > LP_RT_MAX)
@@ -1533,14 +1534,17 @@ static void lp_forgive(lp_key_t *k, uint32_t kind) {
 }
 
 // What the key did that was no press: no step lower goes past it
-static void lp_seen(lp_key_t *k, uint32_t kind, uint32_t v) {
+// (true: it is more than the key had seen)
+static bool lp_seen(lp_key_t *k, uint32_t kind, uint32_t v) {
   // (more than the kind's whole range says nothing more, and would take
   // thousands of presses to fade)
   static const uint8_t most[LP_KINDS] = {LP_EV_SPEED_MAX, LP_FIRM_MAX, LP_RT_MAX};
   if (v > most[kind])
     v = most[kind];
-  if (v > k->more.ev[kind])
-    k->more.ev[kind] = (uint8_t)v;
+  if (v <= k->more.ev[kind])
+    return false;
+  k->more.ev[kind] = (uint8_t)v;
+  return true;
 }
 
 // One step of a kind, up (stricter, deeper, wider) or down. `rt`: the Rapid
@@ -1559,7 +1563,7 @@ static bool lp_move(lp_key_t *k, lp_learned_t *l, uint32_t kind, bool up,
     l->firm = firm;
   } else {
     // (wider is lp_bad's own: it knows how far)
-    if (up || rt <= LP_RT_MIN)
+    if (up || rt <= LP_RT_MIN || k->more.rt <= LP_RT_LOW)
       return false;
     k->more.rt--;
   }
@@ -1768,11 +1772,12 @@ KP_SMALL static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t rt,
       if (k->depth_n < 255)
         k->depth_n++;
       // (kept on the keyboard once it is known, and again when it has moved
-      // a little: not on every press, which would wear the flash)
+      // LP_DEPTH_BAND: not on every press, which would have every played
+      // key written at each save)
       const int32_t depth = k->depth_x16 / 16;
       if (k->depth_n >= 4 && depth &&
-          (!k->more.depth || depth > k->more.depth + 3 ||
-           depth + 3 < k->more.depth))
+          (!k->more.depth || depth > k->more.depth + LP_DEPTH_BAND ||
+           depth + LP_DEPTH_BAND < k->more.depth))
         k->more.depth = (uint8_t)depth;
       // Fast or slow, it speaks for both: a clean slow press would have fired
       // sooner with a lower limit, and nothing went wrong at the firm point
@@ -1805,6 +1810,7 @@ KP_SMALL static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t rt,
 
 KP_SMALL bool lp_mark_misclick(lp_key_t *k, lp_learned_t *l) {
   const lp_learned_t before = *l;
+  const lp_more_t more = k->more;
   lp_clamp(l);
   k->misclicks = lp_inc16(k->misclicks);
   // As a misclick after a step lower: one step stricter now, and more
@@ -1812,11 +1818,13 @@ KP_SMALL bool lp_mark_misclick(lp_key_t *k, lp_learned_t *l) {
   const uint32_t kind = k->once & LP_ONCE_PLAIN ? LP_K_FIRM : LP_K_SPEED;
   k->probe[kind] = 1;
   lp_bad(k, l, kind, 0);
-  return memcmp(&before, l, sizeof(before)) != 0;
+  return memcmp(&before, l, sizeof(before)) != 0 ||
+         memcmp(&more, &k->more, sizeof(more)) != 0;
 }
 
 KP_SMALL bool lp_mark_missed(lp_key_t *k, lp_learned_t *l) {
   const lp_learned_t before = *l;
+  const lp_more_t more = k->more;
   lp_clamp(l);
   // As a dropped press: what spoke for a strict key is forgotten
   k->missed = lp_inc16(k->missed);
@@ -1827,7 +1835,8 @@ KP_SMALL bool lp_mark_missed(lp_key_t *k, lp_learned_t *l) {
     l->speed--;
   else
     l->firm = lp_firm_down(l->firm, LP_FIRM_MIN);
-  return memcmp(&before, l, sizeof(before)) != 0;
+  return memcmp(&before, l, sizeof(before)) != 0 ||
+         memcmp(&more, &k->more, sizeof(more)) != 0;
 }
 
 // One scan of a key that learns, whatever decides its presses
@@ -1847,7 +1856,7 @@ static bool lp_scan(lp_key_t *k, lp_learned_t *l, const lp_in_t *st,
   const uint8_t raw = st->raw, rt = st->rt;
   // Values saved by older firmware come into the current bounds (and are
   // saved again)
-  const bool changed = lp_clamp(l);
+  bool changed = lp_clamp(l);
   const uint32_t gate = (uint32_t)l->rest + 2;
   const bool rising = st->pressed && !k->was_pressed;
   const bool falling = !st->pressed && k->was_pressed;
@@ -1903,24 +1912,40 @@ static bool lp_scan(lp_key_t *k, lp_learned_t *l, const lp_in_t *st,
         k->flutter &= (uint8_t)~LP_FL_FAR;
         if (now_us - k->letgo_us < LP_FLUTTER_US) {
           k->flutter |= LP_FL_SEEN;
-          lp_seen(k, LP_K_RT, k->pend);
+          changed |= lp_seen(k, LP_K_RT, k->pend);
         }
       }
     }
     k->ext = raw;
     k->pend = 0;
+    k->flutter &= (uint8_t)~LP_FL_SLOW;
   } else if (st->pressed) {
     // How far the pressed key rises and comes back in its first moments
     // (later the hold guard keeps it down): the finger's bounce, which
-    // Rapid Trigger must stay over
+    // Rapid Trigger must stay over. A bounce is small and quick: a rise of
+    // more than LP_RT_MAX, or one that takes longer than LP_FLUTTER_US to
+    // come back, is the finger's own doing (a lift that did not let go, a
+    // key eased up and pressed down again) and says nothing about it. (Those
+    // walked the distance up, a step for every such lift, and took thousands
+    // of presses to fade.)
+    const uint8_t ms = (uint8_t)(now_us >> 10);
     if (raw + 1u >= k->ext) {
-      lp_seen(k, LP_K_RT, k->pend);
+      if (k->pend && k->pend <= LP_RT_MAX && !(k->flutter & LP_FL_SLOW))
+        changed |= lp_seen(k, LP_K_RT, k->pend);
       k->pend = 0;
+      k->flutter &= (uint8_t)~LP_FL_SLOW;
       if (raw > k->ext)
         k->ext = raw;
-    } else if (now_us - st->down_us < SOUL_HOLD_US &&
-               k->ext - raw > k->pend) {
-      k->pend = (uint8_t)(k->ext - raw);
+    } else if (!k->pend) {
+      if (now_us - st->down_us < SOUL_HOLD_US) {
+        k->rise_ms = ms;
+        k->pend = (uint8_t)(k->ext - raw);
+      }
+    } else {
+      if ((uint8_t)(ms - k->rise_ms) > LP_FLUTTER_US / 1000u)
+        k->flutter |= LP_FL_SLOW;
+      if (k->ext - raw > k->pend)
+        k->pend = (uint8_t)(k->ext - raw);
     }
   } else if (k->fired) {
     // Let go: how far it rises, in case it comes straight back

@@ -627,7 +627,7 @@ void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
   if (pressed && !was_pressed && soul_early_fire(st)) {
     soul_early[1] = soul_early[0];
     soul_early[0].key = (uint8_t)key;
-    soul_early[0].lowest = soul_lowest_on();
+    soul_early[0].lowest = SOUL_KEYS_LEARN();
     soul_early[0].us = now_us;
   }
   const bool held = st->held_back && soul_shadow_on(key);
@@ -650,7 +650,10 @@ SOUL_COLD uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
 #if defined(SOUL_NO_EXTRAS)
   return 255;
 #endif
-  bool lowest = soul_lowest_on();
+  // (4.0: or every key adjusts itself in this profile. Its keys play with
+  // what they learned, so that is what the misclick key must teach: it
+  // wrote the key's own speed limit, which such a key does not play with)
+  bool lowest = SOUL_KEYS_LEARN();
 #if SOUL_ECHO_ON
   if (key == 255) {
     // Echo Guard (2.11): the last key fired while a neighbour's strike was
@@ -872,6 +875,10 @@ SOUL_COLD ROOM_COLD static void soul_lp_load(void) {
 #if !defined(SOUL_NO_LOWEST)
     const uint8_t *rec = soul_more_saved(i);
     lp_load(&soul_lp_keys[i], (const lp_more_t *)rec);
+    // (no room for the block: a point that was learned is not taken for a
+    // fresh one, which a plain key would start again from its own point)
+    if (!SOUL_MORE_KEPT && soul_lp_learned[i].firm != LP_FIRM_DEFAULT)
+      soul_lp_keys[i].more.back |= LP_STARTED;
     intent_state[i].trust = (uint8_t)M_MIN(rec[sizeof(lp_more_t)], SOUL_TRUST_MOST);
 #endif
   }

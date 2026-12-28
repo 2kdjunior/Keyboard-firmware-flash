@@ -132,6 +132,11 @@ static inline bool soul_live_command(const uint8_t *in, uint8_t *out) {
 
 #endif
 
+// 4.0: the keys of the current profile learn: Lowest point mode is on, or
+// every key adjusts itself there
+#define SOUL_KEYS_LEARN()                                                      \
+  (soul_lowest_on() || soul_learn_all(eeconfig->current_profile))
+
 #if SOUL_LIVE_MENU
 // A menu key (SP_LEARN .. SP_NOISE_CHECK, SP_MISCLICK, SP_MISSED, and with
 // SOUL_ONBOARD SP_ACTUATION_DEEPER .. SP_RAPID_TRIGGER_MORE) went down / up.
