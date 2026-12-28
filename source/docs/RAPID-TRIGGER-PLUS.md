@@ -176,7 +176,8 @@ only with a firm hold. Neither: too stiff.
 address has Rapid Trigger + on 8 keys (`rtSlots: 2` or `&rtslots=2`: on 2). Every other level
 answers as old firmware does: INFO [30] = 0, bit 3 dropped, 0xBF refused. The default is still
 today's firmware; `FAKE_DEFAULT_FW` at the top of `app/fake.mjs` is the one constant to change when
-4.0 is the bundled version. Tests write what a key has learned with `transport.rtp.set(key, fields)`
+4.0 is the bundled version. `fw: "3.3"` (`?pretend=3.3`) is the newest from before 4.0 whatever that
+constant says: the tests that need a keyboard without Rapid Trigger + ask for it. Tests write what a key has learned with `transport.rtp.set(key, fields)`
 and hold a key at the bottom with `transport.hand.hold(key, { force })` or `{ push, noise }`;
 `opts.floor` (or `window.pretendFloor`) says how many counts the floor gives.
 
