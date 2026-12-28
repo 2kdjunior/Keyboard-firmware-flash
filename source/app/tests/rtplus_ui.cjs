@@ -37,10 +37,18 @@ const A = 31, D = 33;   // the pretend keyboard's A and D
   const flags = (page, k) => page.evaluate((k) => window.pretendKeyboard.st.soul[0][k].join(), k);
   const flagged = (page) => page.evaluate(() => window.pretendKeyboard.st.soul[0].map((s, k) => (s[0] & 8 ? k : -1)).filter((k) => k >= 0).join());
   const learned = (page, k, f) => page.evaluate(([k, f]) => window.pretendKeyboard.rtp.set(k, f), [k, f]);
-  const save = async (page, re) => { await page.click("#savekeys"); await said(page, re); await page.waitForTimeout(200); };
+  // (the status line may still say "Saved" from the save before: empty it, and wait until nothing is left to save)
+  const save = async (page, re) => {
+    await page.evaluate(() => { document.querySelector("#status").textContent = ""; });
+    await page.click("#savekeys"); await said(page, re);
+    await page.waitForFunction(() => !document.querySelector("#savebar").classList.contains("dirty") && document.querySelector("#savekeys").disabled, null, { timeout: 15000 });
+    await page.waitForTimeout(150);
+  };
 
-  // ---- Today's firmware, and an older one: nothing of it shows
-  for (const q of ["?boxes", "?boxes&pretend=2.28"]) {
+  // ---- Today's firmware, and an older one: nothing of it shows. (The pretend
+  // keyboard as it comes is today's too, until FAKE_DEFAULT_FW in fake.mjs says 4.0)
+  const { FAKE_DEFAULT_FW } = await import("../fake.mjs");
+  for (const q of ["?boxes&pretend=3.3", "?boxes&pretend=2.28", ...(FAKE_DEFAULT_FW === "4.0" ? [] : ["?boxes"])]) {
     const page = await open(q);
     await pick(page, "A");
     await page.click("#moregrp details.more > summary");

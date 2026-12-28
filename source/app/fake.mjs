@@ -29,6 +29,9 @@ import { fake210 } from "./fake210.mjs";
 // kept; command 0xBF). Every other level answers as older firmware does: 0 in
 // both INFO bytes, bit 3 dropped, 0xBF refused. .rtp (4.0 only): what tests
 // may put into a key's slot.
+// opts.fw: "3.3" -> the newest from before 4.0, whatever FAKE_DEFAULT_FW says
+// (today that is the default itself): for tests that need a keyboard without
+// Rapid Trigger +.
 // opts.floor (or window.pretendFloor): how much the floor under a held key
 // gives, for the Pressure check (pressurecheck.mjs): { give, noise, keys: {
 // 33: { give, noise } } }, in counts per unit of the hand's force.
@@ -60,7 +63,7 @@ export function encodeRtpRow(f = {}) {
 export function fakeKeyboard(opts = {}) {
   // 4.0: Rapid Trigger +, on top of everything the newest has
   const rtp = (opts.fw || FAKE_DEFAULT_FW) === "4.0";
-  if (opts.fw === "4.0") opts = { ...opts, fw: "" };
+  if (opts.fw === "4.0" || opts.fw === "3.3") opts = { ...opts, fw: "" };
   const v208 = opts.fw !== "2.07";
   const v209 = v208 && opts.fw !== "2.08";
   const v210 = v209 && opts.fw !== "2.09"; // 2.10: 0xB5 live learning, 0xB7 USB speed

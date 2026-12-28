@@ -123,7 +123,7 @@ const flag = async (kb, p, keys, on = true) => { const s = await kb.soulKeys(p);
 }
 
 // ---- older firmware
-for (const fw of ["", "2.07", "2.11", "2.28", "small"]) {
+for (const fw of ["", "3.3", "2.07", "2.11", "2.28", "small"]) {
   if (fw === "" && FAKE_DEFAULT_FW === "4.0") continue;   // (the default was flipped: then it is the first part above)
   const t = fakeKeyboard({ fw }), kb = new Keyboard(t, N), info = await kb.soulInfo();
   await flag(kb, 0, [A]);

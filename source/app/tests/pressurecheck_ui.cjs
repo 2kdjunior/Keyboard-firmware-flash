@@ -1,6 +1,6 @@
 // "How much does the floor under a key give?" (pressurecheck.mjs, Test >
-// Check keys) with the pretend keyboard as it comes, which has no Rapid
-// Trigger +: the check must work there too. A pretend finger holds the keys;
+// Check keys) with a pretend keyboard from before 4.0 (?pretend=3.3), which
+// has no Rapid Trigger +: the check must work there too. A pretend finger holds the keys;
 // window.pretendFloor says how much the floor gives, window.pretendFinger
 // what the finger gets wrong. A soft floor, a stiff one, one that needs a
 // firm hold, one key that differs, keys picked on Actuation, a key not held
@@ -21,7 +21,7 @@ const A = 31, D = 33;
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("dialog", (d) => d.accept());
-  await page.goto(URL);
+  await page.goto(URL + "?pretend=3.3");
   await page.click("#pretend");
   await page.waitForSelector("#onnow .onbox", { state: "attached" });
   await page.waitForFunction(() => /Soul firmware/.test(document.querySelector("#devfw").textContent));
