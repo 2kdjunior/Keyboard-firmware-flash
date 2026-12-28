@@ -2581,7 +2581,7 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
 #if defined(MT_ALONE)
     // (No key is read live: matrix_track.h)
     if (!lp && now_us - live_last_us > MT_ALONE_US)
-      return f->trend < MT_ALONE ? UINT32_MAX : us;
+      return f->trend < MT_ALONE(f->calm) ? UINT32_MAX : us;
 #endif
     return f->trend < MT_MOVING ? UINT32_MAX : us * MT_OTHERS;
   }

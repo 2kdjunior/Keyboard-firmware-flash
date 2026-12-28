@@ -6,6 +6,7 @@ change that only moves the numbers about does not.
     python3 sa_guard.py delay [ml2 | x68l | mad68 | keychron-q1he-ansi]
     python3 sa_guard.py brush [x68l | mad68]
     python3 sa_guard.py live mad68      # no wrong press at rest, held or typing
+    python3 sa_guard.py off mad68       # always reading switched off (or ml2)
     python3 sa_guard.py two x68l        # two keys at once, default settings
     python3 sa_guard.py noise mad68     # the noise doubles, nobody touches a key
     python3 sa_guard.py fuzz x68l       # random fingers, settings and faults
@@ -61,6 +62,12 @@ NEVER, SLOW = 4, 24
 # 5140 and 5500, 6260 and 2250)
 TWO = {"x68l": {"diagonals": 2690, "strafe": 3130}, "mad68": {"diagonals": 1930, "strafe": 1790},
        "ml2": {"diagonals": 1340, "strafe": 1360}}
+# Always reading switched off (ON=0): us from the true crossing, mean of 500
+# presses at 150 / 200 / 350 mm/s, and pressed of 1,000 touches, all five ways
+# together. These are 3.1.1's own numbers: not later, not more. (Before MT_ALONE
+# and MT_DEEP in Lowest point mode, matrix_track.h, it was up to 0.35 ms later)
+OFF = {"mad68": {"3": ((972, 1197, 1629), 68), "5": ((674, 1174, 1633), 30)},
+       "ml2": {"3": ((749, 1166, 1605), 83), "5": ((536, 1290, 1054), 31)}}
 WAYS = ("brush", "dead stop", "drag", "shift", "knock")
 # The keen settings on other boards, all five ways together, of 1,000 those that
 # never were at the point, or never fast enough there: round 9 before a very
@@ -157,6 +164,20 @@ def two(board):
     ok(not r.ghost and not r.stuck, f"{board}: no key that nobody touched, none left down")
 
 
+def off(board):
+    for kind, (late, touches) in OFF[board].items():
+        env = {"WIRING": board, "KIND": kind, "ON": "0"}
+        rows = [json.loads(x) for x in run("sa_delay_test", 500, 9, JSON="1", SPEEDS="150,200,350", **env).splitlines()
+                if x.startswith("{") and '"press"' in x]
+        ok(len(rows) == 3 and not sum(x["wrong"] for x in rows), f"{board}, kind {kind}: every press is there")
+        for x, most, v in zip(rows, late, (150, 200, 350)):
+            ok(x["mean"] <= most + PLUS, f"{board}, kind {kind}, not always reading, {v} mm/s: press after "
+                                         f"{x['mean']:.0f} us (3.1.1: {most})")
+        n = [float(m[1]) for m in re.finditer(r"\| all +([\d.]+), wrong", run("sa_brush_test", 1000, 9, **env))]
+        ok(len(n) == 5 and sum(n) / 5 <= touches,
+           f"{board}, kind {kind}, not always reading: {sum(n) / 5:.1f} of 1,000 touches press (3.1.1: {touches})")
+
+
 def noise(board):
     # (the first scene of sa_tails_test.c, settings with a point of 0.1 mm)
     from sa_tails import Run
@@ -200,6 +221,8 @@ if __name__ == "__main__":
         keen(sys.argv[2]) if len(sys.argv) > 2 else brush()
     elif what == "two":
         two(sys.argv[2])
+    elif what == "off":
+        off(sys.argv[2])
     elif what == "noise":
         noise(sys.argv[2])
     elif what == "fuzz":
