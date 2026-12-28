@@ -18,6 +18,8 @@
 //   picture()       the keyboard on the page: { layout, codes, name(k) }
 //   done()          the owner is finished: go to the settings
 //   leave()         the owner does not want to add a keyboard after all
+//   moving()        true while the page puts another Soul on it by itself: the
+//                   keyboard comes and goes, and the screen on show stays
 import { waysFor, bestWay, describe, NEED, BADGE, BACK, partOf } from "../route.mjs";
 import { SOUL_USB, identify, notKeyboard, KNOWN_VIDS } from "../devices.mjs";
 import { cleanSerial } from "../kbid.mjs";
@@ -145,6 +147,7 @@ export function mountAddKb(el, env = {}) {
   // Look around and show the right first screen. Never pulls the owner out of
   // a step that expects the keyboard to come and go.
   async function refresh() {
+    if (page.moving?.()) return;
     const run = ++S.run;
     const list = await look(), soulIn = await soulHere();
     if (run !== S.run) return;
@@ -486,8 +489,8 @@ export function mountAddKb(el, env = {}) {
           tick = setInterval(async () => {
             const open = finderOpen();
             seen ||= open;
-            same = soulState()?.setUp ? same + 1 : 0;
-            if (same >= 3 || (seen && !open && !isFlashing() && !page.soul && await soulHere())) go("keys");
+            same = soulState()?.setUp && !page.moving?.() ? same + 1 : 0;
+            if (same >= 3 || (seen && !open && !isFlashing() && !page.moving?.() && !page.soul && await soulHere())) go("keys");
           }, ms.tick);
         },
       };
@@ -511,7 +514,7 @@ export function mountAddKb(el, env = {}) {
           addEventListener("keydown", keyWatch, true);
           // Not set up after all: its keys have to be found first
           let no = 0;
-          tick = setInterval(() => { no = soulState()?.setUp === false ? no + 1 : 0; if (no >= 2 && S.screen === "keys") go("finder"); }, ms.tick);
+          tick = setInterval(() => { no = soulState()?.setUp === false && !page.moving?.() ? no + 1 : 0; if (no >= 2 && S.screen === "keys") go("finder"); }, ms.tick);
         },
       };
     },
@@ -866,7 +869,7 @@ export function mountAddKb(el, env = {}) {
     go(S.ways.some((w) => w.id === "never") ? "never" : "found");
   });
   refresh();
-  return { refresh, add, setPage(p) { page = p || {}; later(); }, get screen() { return S.screen; }, get state() { return S; }, store: st };
+  return { refresh, add, leave, setPage(p) { page = p || {}; later(); }, get screen() { return S.screen; }, get state() { return S; }, store: st };
 }
 
 let app = null, waiting = null;

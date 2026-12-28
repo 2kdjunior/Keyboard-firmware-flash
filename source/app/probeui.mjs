@@ -10,6 +10,7 @@ import { ProbeSession, reportText } from "./probe/probe.mjs";
 import { PROBE_USB, isProbeUsb, isProbeHid } from "./probe/transport.mjs";
 import { parseCopyName, sha256 } from "./probe/backup.mjs";
 import { FIRMWARE, FIRMWARE_AT32 } from "./devices.mjs";
+import { readPart } from "./soulparts.mjs";
 
 const COPIES = "soulhe-probe-copies";     // [{ uid, name, sha, kb, kind, text, when, where }]
 const copyKey = (uid) => `soulhe-probe-copy-${uid}`;
@@ -199,8 +200,8 @@ NRST (Pico GP1, optional) ───  NRST
 
   async function install() {
     const c = session.card;
-    const file = c.soul === "v1" ? V1_FILE.file : FIRMWARE_AT32.file;
-    const fw = desktop?.readBundled ? new Uint8Array(await desktop.readBundled(file)) : new Uint8Array(await (await fetch(file)).arrayBuffer());
+    // (Soul AT32: no key works yet, so the file with the key finder. The page puts the full one on after)
+    const { bytes: fw } = await readPart(c.soul === "v1" ? V1_FILE : FIRMWARE_AT32, "setup", { desktop });
     const plan = session.planInstall(fw);
     if (!confirm(`Install Soul on this chip?\n\nWrites: ${plan.what}.\n\nThe copy you just saved (${session.copy.name}) puts the stock firmware back with one button, from this screen.`)) return;
     await session.install(fw, (f, what) => { bar(f); say(`${what}: ${Math.round(f * 100)}%`); });

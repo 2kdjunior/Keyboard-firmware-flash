@@ -464,11 +464,17 @@ export const STATUS_TEXT = {
 };
 
 // Soul AT32: one build for every Artery AT32F405 board, installed through
-// the chip's ROM recovery mode; the key finder writes its wiring block
-export const FIRMWARE_AT32 = { version: "1.20.0", file: "firmware/soul-at32/Soul-AT32-v1.20.0.bin", kb: 128 };
-// Soul AT32 behind the makers' own updaters (app/casefree.mjs), by vendor
+// the chip's ROM recovery mode; the key finder writes its wiring block.
+// setup: these chips have no room for the key finder and every feature at
+// once, so there are two files (small.mjs soulPart, soulparts.mjs). `file` is
+// for every day (all but the finder), `setup` finds the keys (it has the
+// finder, but no gamepad, no macros and no Lowest point mode). Both keep the
+// key setup and the settings in the same places.
+export const FIRMWARE_AT32 = { version: "1.20.0", file: "firmware/soul-at32/Soul-AT32-v1.20.0.bin", setup: "firmware/soul-at32/Soul-AT32-setup-v1.20.0.bin", kb: 128 };
+// Soul AT32 behind the makers' own updaters (app/casefree.mjs), by vendor.
+// (RongYuan's has room for everything: one file)
 export const FIRMWARE_CASEFREE = {
-  1: { version: "1.20.0", file: "firmware/soul-at32/Soul-AT32-ML2-v1.20.0.bin", maker: "MadLions" },
+  1: { version: "1.20.0", file: "firmware/soul-at32/Soul-AT32-ML2-v1.20.0.bin", setup: "firmware/soul-at32/Soul-AT32-ML2-setup-v1.20.0.bin", maker: "MadLions" },
   2: { version: "1.20.0", file: "firmware/soul-at32/Soul-AT32-RY-v1.20.0.bin", maker: "RongYuan" },
 };
 // MadLions: the start-up test build of Soul-AT32-ML2 (fw/keyboards/

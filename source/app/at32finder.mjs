@@ -32,6 +32,7 @@ import {
 import { decodeWire, describeWire, hasRows, numSites, valueModeOf, withKeys, PHASE, SF, SW, SW_REASON } from "./at32wire.mjs";
 import { keyPos, KEYCODE } from "./at32layouts.mjs";
 import { describeMap, mapKeys, mapPlan } from "./at32maps.mjs";
+import { LEFT } from "./small.mjs";
 
 // Readings of one input spread this far within 32 samples: no Hall sensor at
 // rest does that
@@ -293,8 +294,11 @@ export class At32Finder {
   // which already refused this board, is skipped.
   async discover(progress = () => {}, { engine = this.engine, drive = false } = {}) {
     this.wire = null;
-    // The small Soul images only have the finder that runs on the keyboard (small.mjs OLD_FINDER)
-    if (typeof this.kb.soulInfo === "function" && (await this.kb.soulInfo().catch(() => null))?.leftOut & 32) return this.discoverWire(progress, { drive });
+    const left = typeof this.kb.soulInfo === "function" ? (await this.kb.soulInfo().catch(() => null))?.leftOut || 0 : 0;
+    // The everyday Soul AT32 has no finder at all (small.mjs soulPart): the page puts the setup file on first
+    if (left & LEFT.FINDER) throw new FinderError("The Soul on this keyboard has no key finder in it. Nothing was changed.");
+    // The small Soul images only have the finder that runs on the keyboard
+    if (left & LEFT.OLD_FINDER) return this.discoverWire(progress, { drive });
     if (engine === "wire" || (drive && engine !== "old")) return this.discoverWire(progress, { drive });
     try {
       return await this.discoverSimple(progress);

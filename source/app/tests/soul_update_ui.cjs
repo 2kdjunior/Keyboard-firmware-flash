@@ -14,6 +14,12 @@
 //  J. an auto-build board whose update 2.28 began and did not finish.
 //  K. every Soul AT32 since 1.10, as it was released.
 //  H. the settings can't be kept first: asked, No writes nothing, Yes goes on.
+//  L. the two Soul AT32 files (devices.mjs `setup`): the setup file with its keys
+//     set up: the bar offers the full Soul of the same version; also cut off.
+//  M. an older Soul with no keys set up gets the setup file.
+//  N. the key finder again, cut off while the setup file goes on.
+//  O. Witmod W669 (its updater wipes Soul's pages too): the keys and settings
+//     are read first and go back on with the new Soul; also cut off.
 //  G. nothing to update, a build the program doesn't know, two keyboards.
 // usage: node soul_update_ui.cjs STOCK_66_KEYS.bin   (a pretend stock file from
 //   make_fake_stock.py; app served on 127.0.0.1:$PORT by app/run.py)
@@ -23,6 +29,7 @@ const fsV = require("fs"), dirV = require("path").join(__dirname, "../firmware")
 const AT32V = found(dirV + "/soul-at32", /^Soul-AT32-v([\d.]+)\.bin$/), SOULV = found(dirV, /^Soul68HE-v([\d.]+)\.bin$/);
 const V = (re) => new RegExp(re.source.replaceAll("AT32V", AT32V).replaceAll("SOULV", SOULV), re.flags);
 const { chromium } = require("playwright");
+const S = require("./at32_setup.cjs");
 const fs = require("node:fs"), path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const only = process.env.ONLY?.split(",");
@@ -30,7 +37,7 @@ const FW = path.join(__dirname, "../firmware");
 // An older released file, out of this repository's history
 const old = (commit, name) => execFileSync("git", ["-C", __dirname, "show", `${commit}:source/app/firmware/soul-at32/${name}`], { maxBuffer: 1 << 24 });
 
-const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, unknown = false, noSetup = false, soulWas = "", usbName = kind === "v1" ? (blockB64 ? "Soul V1 HE" : "Soul 68 HE") : "Soul AT32 HE" }) => {
+const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, unknown = false, noSetup = false, noKeys = false, soulWas = "", usbName = kind === "v1" ? (blockB64 ? "Soul V1 HE" : "Soul 68 HE") : "Soul AT32 HE" }) => {
   const L = { connect: [], disconnect: [] }, U = { connect: [], disconnect: [] }, hid = [], usb = [];
   const unb = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
   const log = window.__log = [], later = (ms, f) => setTimeout(f, ms);
@@ -49,18 +56,19 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
 
   // The chip. Soul's own pages (after the program) and everything before the
   // program hold a pattern: an update must leave all of it as it was.
-  const at = { ml2: 0x10000, ry: 0x5000, rec: 0, v1: 0x20000 }[kind], end = { ml2: 0x2f800, ry: 0x28000, rec: 86 * 1024, v1: 0x40000 }[kind];
+  const at = { ml2: 0x10000, ry: 0x5000, rec: 0, v1: 0x20000, w669: 0x4000 }[kind], end = { ml2: 0x2f800, ry: 0x28000, rec: 86 * 1024, v1: 0x40000, w669: 0x36000 }[kind];
   const chip = window.__chip = new Uint8Array(kind === "v1" ? 0x80000 : 256 * 1024);
   for (let i = 0; i < chip.length; i++) chip[i] = (i * 7 + 3) & 255;
   chip.fill(0xff, at, end);
   if (oldB64) chip.set(unb(oldB64), at);
-  if (kind === "rec" && !noSetup) chip.set(new TextEncoder().encode("SOULAT32"), end);
+  if (kind === "w669") chip.set(new TextEncoder().encode("WIT-INF"), 0x21800);
+  if ((kind === "rec" || kind === "w669") && !noSetup) chip.set(new TextEncoder().encode("SOULAT32"), end);
   if (unknown) chip[at + 0x1e8] ^= 1;
   const before = window.__before = chip.slice();
   window.__outside = () => chip.every((v, i) => (i >= at && i < end) || v === before[i]);
   window.__holds = async (file) => { const b = new Uint8Array(await (await fetch("/firmware/" + file)).arrayBuffer()); return b.every((v, i) => chip[at + i] === v); };
 
-  const vendor = { ml2: 1, ry: 2 }[kind] || 0;
+  const vendor = { ml2: 1, ry: 2, w669: 0x69 }[kind] || 0;
   async function soul() {
     const { fakeKeyboard } = await import("/fake.mjs");
     log.push("soul");
@@ -77,13 +85,15 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
       const make = soulWas && !tries ? (o) => window.oldSoul(soulWas, { ...o, left: new Array(64).fill(5) }) : fakeKeyboard;
       if (soulWas) window.oldSoul = (await import("/tests/oldsoul.mjs")).oldSoul;
       const fk = make({ at32: { numKeys: blk.numKeys, keymap: [blk.keymap[0], blk.keymap[1], trns, trns], pairs: [[blk.keys.a, blk.keys.d], [blk.keys.w, blk.keys.s]],
-        extra: async (q) => { const r = await pk.tx(q); if (q[0] === 0xd8) r[21] = vendor; return r; } } });
+        extra: async (q) => { const r = await pk.tx(q); if (q[0] === 0xd8) { r[21] = vendor; if (noKeys) r[2] = 0; } return r; } },
+        part: () => (kind === "ry" ? "" : window.__part(chip, at, kind === "rec" ? "at32" : kind)) });
       answer = async (q) => {
         if (q[0] === 0xe4) { const a = ((q[1] | (q[2] << 8) | (q[3] << 16) | (q[4] << 24)) >>> 0) - 0x08000000, r = new Uint8Array(64); r[0] = 0xe4; r.set(chip.subarray(a, a + q[5]), 1); return r; }
         return q[0] === 0xde || q[0] === 0xca ? pk.tx(q) : fk(q);
       };
     }
     const d = new Dev(0x1209, 1, usbName, [[0xffab, 1]], { report: async (dd, q) => {
+      if (q[0] === 0xd7 && kind === "w669") { log.push("leave:" + q[1]); chip.fill(0xff, 0x10000, 0x10800); later(50, () => { drop(d); later(300, witmod); }); return; }
       if (q[0] === 0xd7) { log.push("leave:" + q[1]); later(50, () => { drop(d); later(300, () => add(updater())); }); return; }
       if (q[0] === 2) { log.push("bootloader"); later(50, () => { drop(d); later(300, () => (kind === "rec" ? recovery() : add(updater()))); }); return; }
       dd.reply(await answer(q));
@@ -100,6 +110,19 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
       dev.controlTransferOut = async (...a) => { if (++n > 60) throw new Error("The device was disconnected."); return out(...a); };
     }
     usb.push(dev); U.connect.forEach((f) => f({ device: dev }));
+  }
+  // Witmod's update mode: its first packet erases everything but its own parts
+  async function witmod() {
+    const { fakeW669 } = await import("/fake_w669.mjs");
+    const W = window.__witmod = fakeW669({ plug: add, unplug: drop, onApp: async (what, mem) => { chip.set(mem.subarray(at), at); await soul(); return null; } });
+    W.mem.set(chip.subarray(at), at);
+    log.push("updater");
+    const dev = W.plugUpdate();
+    if (fail === "write" && !sessionStorage.getItem("witmod")) {
+      sessionStorage.setItem("witmod", "1");
+      const go = dev.sendReport.bind(dev); let n = 0;
+      dev.sendReport = async (...a) => (++n > 300 ? undefined : go(...a));   // stops answering
+    }
   }
   let tries = +(sessionStorage.getItem("tries") || 0);
   const updater = () => {
@@ -128,7 +151,7 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
     } });
   };
   const ready = (async () => {
-    if (sessionStorage.getItem("inUpdater")) { if (kind === "rec") await recovery(); else add(updater()); } else { await soul(); if (two) await soul(); }
+    if (sessionStorage.getItem("inUpdater")) { if (kind === "rec") await recovery(); else if (kind === "w669") await witmod(); else add(updater()); } else { await soul(); if (two) await soul(); }
     log.length = 0;
   })();
   Object.defineProperty(navigator, "hid", { value: { getDevices: async () => (await ready, [...hid]), requestDevice: async () => [], addEventListener: (t, f) => L[t]?.push(f) } });
@@ -148,6 +171,8 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
     p.errs = [];
     p.on("pageerror", (e) => p.errs.push(String(e)));
     p.on("console", (m) => { if (m.type() === "error") p.errs.push(m.text()); });
+    await S.serve(p);
+    await p.addInitScript(S.mock);
     await p.addInitScript(mock, o);
     await p.goto(`http://127.0.0.1:${process.env.PORT || 8768}/?boxes`);
     return p;
@@ -268,6 +293,7 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
       p.errs = [];
       p.on("pageerror", (e) => p.errs.push(String(e)));
       await p.addInitScript(() => { sessionStorage.setItem("inUpdater", "1"); if (!sessionStorage.getItem("put")) { sessionStorage.setItem("put", "1"); localStorage.setItem("soulhe-at32-updating", JSON.stringify({ id: "at32-50524554454E440000000001", name: "MAD 60", setUp: true })); } });
+      await S.serve(p); await p.addInitScript(S.mock);
       await p.addInitScript(mock, { kind: "rec", oldB64: b64(half), noSetup: !setUp });
       await p.goto(`http://127.0.0.1:${process.env.PORT || 8768}/?boxes`);
       await p.click("#at32rec >> text=Finish the update to Soul AT32", { timeout: 20000 });
@@ -275,6 +301,7 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
         await said(p, V(/Done: Soul AT32 AT32V is on the keyboard\. Your keys/));
         ok((await asks(p)) === 1 && /Is this MAD 60\?/.test(await p.evaluate(() => window.__asks[0])), "half of an older Soul, 3.1.1's note: asks if it is that keyboard, then finishes it");
         ok(await p.evaluate(() => window.__outside()), "its key setup and settings are untouched");
+        ok(await p.evaluate((f) => window.__holds(f), "soul-at32/" + S.file("at32", "everyday")), "a note that names no file, keys set up: the everyday file");
       } else {
         await said(p, /its chip holds another firmware\. Nothing was written/);
         ok((await asks(p)) === 0, "no Soul key setup on the chip: still taken for another keyboard");
@@ -416,6 +443,134 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
       await said(p, V(/Done: Soul AT32 AT32V is on the keyboard/));
       ok((await log(p)).endsWith("updater,soul") && await p.evaluate((f) => window.__holds(f), ML2) && await p.evaluate(() => window.__outside()), `${v}: the update goes on, and only the program changed`);
       await clean(p, v);
+    }
+  };
+  // The setup file, and its keys are set up: the everyday one of the same version is due
+  const TWO = { ml2: "ml2", rec: "at32" };
+  parts.L = async () => {
+    for (const kind of ["ml2", "rec"]) {
+      const setup = "soul-at32/" + S.file(TWO[kind], "setup"), full = "soul-at32/" + S.file(TWO[kind]);
+      let p = await open({ kind, oldB64: b64(S.bytes(TWO[kind], "setup")) });
+      await shown(p);
+      ok(/^Your keys are set up, and the full Soul is ready/.test(await text(p, "#updtext")) && await text(p, "#updgo") === "Put it on", `${kind}: the bar offers the full Soul: ${await text(p, "#updtext")}`);
+      ok(/setup version of Soul/.test(await text(p, "#techsmall")) && await p.evaluate(() => document.documentElement.dataset.left === "tricks lowest extras"), `${kind}: the pages say what comes with the full one`);
+      const first = await p.$eval("#devs .dev button", (x) => [x.textContent, x.className]);
+      ok(V(/^Put the full Soul AT32 AT32V on$/).test(first[0]) && first[1] === "primary", `${kind}: the card's first button: ${first}`);
+      await p.click("#updlater");
+      ok(await p.isHidden("#updbar"), `${kind}: Later puts the bar away`);
+      await fw(p); await p.click(`#devs .dev >> text=Put the full Soul AT32`);
+      await said(p, V(/^Done: the full Soul AT32 AT32V is on the keyboard\. Your keys and settings stayed on it\./));
+      ok(await p.evaluate((f) => window.__holds(f), full) && await p.evaluate(() => window.__outside()) && (await asks(p)) === 0, `${kind}: the everyday file is on, nothing outside it touched, no questions`);
+      ok(await p.isHidden("#updbar") && !(await p.$("#techsmall")) && await p.evaluate(() => document.documentElement.dataset.left === ""), `${kind}: every feature is on the pages again`);
+      await clean(p, `${kind}, the full Soul`);
+      // stopped half way, and the program closed: the same file goes on
+      p = await open({ kind, oldB64: b64(S.bytes(TWO[kind], "setup")), fail: "write" });
+      await shown(p);
+      await p.click("#updgo");
+      const again = kind === "rec" ? "#at32rec >> text=Finish the update to Soul AT32" : "#devs .dev >> text=/^Install Soul AT32/";
+      await p.waitForSelector(again, { timeout: 60000, state: "attached" });
+      await p.waitForFunction(() => !document.body.classList.contains("flashing"));
+      await p.evaluate(() => sessionStorage.setItem("inUpdater", "1"));
+      await p.reload();
+      await p.click(again, { timeout: 20000 });
+      await said(p, V(/^Done: (the full )?Soul AT32 AT32V is on the keyboard/));
+      ok(await p.evaluate((f) => window.__holds(f), full) && await p.evaluate(() => window.__outside()), `${kind}: cut off, then finished with the everyday file`);
+      ok(!(await p.evaluate((f) => window.__holds(f), setup)), `${kind}: (not the setup file)`);
+      await clean(p, `${kind}, cut off`);
+    }
+  };
+  parts.M = async () => {
+    for (const [kind, was, v] of [["ml2", ml112, "1\\.12\\.0"], ["rec", b64(old("f679f7c", "Soul-AT32-v1.11.0.bin")), "1\\.11\\.0"]]) {
+      const p = await open({ kind, oldB64: was, noKeys: true });
+      await shown(p);
+      ok(V(new RegExp(`AT32V \\(it has ${v}\\)`)).test(await text(p, "#updtext")), `${kind}, no keys yet: the usual bar: ${await text(p, "#updtext")}`);
+      await p.click("#updgo");
+      await said(p, V(/^Done: Soul AT32 AT32V is on the keyboard/));
+      ok(await p.evaluate((f) => window.__holds(f), "soul-at32/" + S.file(TWO[kind], "setup")), `${kind}, no keys yet: the update puts the setup file on`);
+      ok(await p.isHidden("#updbar") && await p.isVisible("#finderbox"), `${kind}, no keys yet: the key finder is next, no bar`);
+      await clean(p, `${kind}, no keys yet`);
+    }
+  };
+  parts.N = async () => {
+    for (const kind of ["ml2", "rec"]) {
+      const p = await open({ kind, oldB64: b64(S.bytes(TWO[kind])), fail: "write" });
+      await p.waitForSelector("body.connected", { timeout: 20000 }); await fw(p);
+      await p.click("#devs .dev >> text=Forget the wiring and find the keys again");
+      const again = kind === "rec" ? "#at32rec >> text=Finish the update to Soul AT32" : "#devs .dev >> text=/^Install Soul AT32/";
+      await p.waitForSelector(again, { timeout: 60000, state: "attached" });
+      await p.waitForFunction(() => !document.body.classList.contains("flashing"));
+      ok((await asks(p)) === 1 && /setup version of Soul/.test(await p.evaluate(() => window.__asks[0])), `${kind}: asked once before the keyboard restarts`);
+      await p.evaluate(() => sessionStorage.setItem("inUpdater", "1"));
+      await p.reload();
+      await p.click(again, { timeout: 20000 });
+      await said(p, kind === "rec" ? /^Soul is ready to find your keys\. The keys you have still work/ : V(/^Done: Soul AT32 AT32V is on the keyboard/));
+      ok(await p.evaluate((f) => window.__holds(f), "soul-at32/" + S.file(TWO[kind], "setup")) && await p.evaluate(() => window.__outside()), `${kind}: finished with the setup file it began with; the keys were not forgotten`);
+      await shown(p);
+      ok(/full Soul is ready/.test(await text(p, "#updtext")), `${kind}: and the bar offers the full Soul again`);
+      await clean(p, `${kind}, keys again, cut off`);
+    }
+  };
+  // Witmod's update mode wipes Soul's own pages with the program (docs/PROTOCOL.md)
+  parts.O = async () => {
+    const W = await import("../w669.mjs"), { makeStockApp } = await import("../fake_w669.mjs");
+    const stock = await W.stockFromFile(makeStockApp()), other = await W.stockFromFile(makeStockApp({ model: "SI2825HEARGB", boot: Array(16).fill(1) }));
+    const kept = (s) => JSON.stringify({ name: "stock.bin", from: "updater.exe", length: s.length, sha256: s.sha256, known: s.known, modelName: s.modelName, install: s.install, b64: b64(Buffer.from(s.bytes)) });
+    const image = (x) => b64(Buffer.from(W.personalize(new Uint8Array(x), stock.bytes)));
+    const full = image(S.bytes("w669")), setup = image(S.bytes("w669", "setup")), then = image(old("v2.27.0", "Soul-AT32-W669-v1.14.0.bin"));
+    const holds = (p, img) => p.evaluate((t) => { const w = atob(t); for (let i = 0; i < w.length; i++) { const a = 0x4000 + i; if ((a < 0x21800 || a >= 0x22000) && window.__chip[a] !== w.charCodeAt(i)) return false; } return true; }, img);
+    const go = async (o, s = stock) => {
+      const ctx = await b.newContext({ viewport: { width: 1180, height: 900 } });
+      if (s) await ctx.addInitScript((v) => { if (!localStorage.getItem("soulhe-w669-stock")) localStorage.setItem("soulhe-w669-stock", v); }, kept(s));
+      const p = await ctx.newPage();
+      p.errs = [];
+      p.on("pageerror", (e) => p.errs.push(String(e)));
+      p.on("console", (m) => { if (m.type() === "error") p.errs.push(m.text()); });
+      await S.serve(p); await p.addInitScript(S.mock); await p.addInitScript(mock, { kind: "w669", ...o });
+      await p.goto(`http://127.0.0.1:${process.env.PORT || 8768}/?boxes`);
+      return p;
+    };
+    const whole = (p) => p.evaluate(() => window.__outside() && window.__witmod.bad.length === 0 && window.__chip.subarray(0x21800, 0x22000).every((v, i) => v === window.__before[0x21800 + i]));
+    // an update of a keyboard that knows its keys
+    let p = await go({ oldB64: then });
+    await shown(p);
+    ok(V(/AT32V \(it has 1\.14\.0\)/).test(await text(p, "#updtext")), "Witmod bar: " + await text(p, "#updtext"));
+    ok(/Witmod updater/.test(await text(p, "#devs .dev h4")) && !/RongYuan/.test(await text(p, "#devs .dev")), "Witmod card: it says Witmod, and nothing about RongYuan");
+    await p.click("#updgo");
+    await said(p, V(/^Done: Soul AT32 \(W669\) AT32V is on the keyboard\. Your keys and settings stayed on it\./));
+    ok((await log(p)) === "leave:0,updater,soul" && (await asks(p)) === 0, "Witmod: Soul -> update mode -> Soul, no questions: " + await log(p));
+    ok(await holds(p, full) && await whole(p), "Witmod: the everyday file is on, with the keyboard's own info block; keys and settings are back, bootloader and identity record untouched");
+    ok(await p.evaluate(() => localStorage.getItem("soulhe-w669-doing")) === null && await p.isHidden("#updbar"), "Witmod: nothing is left over");
+    await clean(p, "Witmod");
+    // the setup file with its keys set up; the write stops half way
+    p = await go({ oldB64: setup, fail: "write" });
+    await shown(p);
+    ok(/full Soul is ready/.test(await text(p, "#updtext")), "Witmod, setup file: the bar offers the full Soul");
+    await p.click("#updgo");
+    await said(p, /Your keys and settings are kept in this program: press Finish the update/);
+    await p.evaluate(() => sessionStorage.setItem("inUpdater", "1"));
+    await p.reload();
+    await p.waitForSelector("#w669card button >> text=Finish the update to Soul AT32", { timeout: 20000 });
+    ok(/is not finished\. Finish it here: its keys and settings are kept/.test(await text(p, "#w669card .st")), "Witmod, cut off and the program closed: " + await text(p, "#w669card .st"));
+    await p.click("#w669card button >> text=Finish the update to Soul AT32");
+    await p.waitForFunction(() => /^Done: .* with the keys and settings it had/.test(document.querySelector("#w669msg")?.textContent), null, { timeout: 60000 });
+    ok((await asks(p)) === 1 && /In update mode a keyboard can't say which one it is/.test(await p.evaluate(() => window.__asks[0])), "Witmod: asked if it is that keyboard");
+    ok(await holds(p, full) && await p.evaluate(() => new TextDecoder().decode(window.__chip.subarray(0x36000, 0x36008)) === "SOULAT32" && window.__outside()), "Witmod: the everyday file it began with, and the keys and settings");
+    ok(await p.evaluate(() => localStorage.getItem("soulhe-w669-doing")) === null, "Witmod: finished, nothing left over");
+    await clean(p, "Witmod, cut off");
+    // no keys yet: the setup file
+    p = await go({ oldB64: then, noKeys: true });
+    await shown(p); await p.click("#updgo");
+    await said(p, V(/^Done: Soul AT32 \(W669\) AT32V is on the keyboard/));
+    ok(await holds(p, setup), "Witmod, no keys yet: the setup file");
+    await clean(p, "Witmod, no keys yet");
+    // the stock file is the way back, and has to be this keyboard's
+    for (const [s, re, what] of [[null, /Press Keep the stock file in the Witmod box/, "no stock file kept"], [other, /is for another keyboard \(AULA WIN 60 HE/, "another model's stock file"]]) {
+      p = await go({ oldB64: then }, s);
+      await shown(p); await p.click("#updgo");
+      await said(p, re);
+      ok((await log(p)) === "" && await p.evaluate(() => window.__chip.every((v, i) => v === window.__before[i])), `Witmod, ${what}: nothing is sent: ${await text(p, "#status")}`);
+      await p.waitForSelector("#w669card button >> text=/^Keep (the|a different) stock file/", { state: "attached" });
+      await clean(p, `Witmod, ${what}`);
     }
   };
   for (const [n, f] of Object.entries(parts)) if (!only || only.includes(n)) { try { await f(); } catch (e) { ok(false, `${n}: ${e.message}`); } }

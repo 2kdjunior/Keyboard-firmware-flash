@@ -6,6 +6,7 @@
 const { chromium } = require("playwright");
 const fs = require("node:fs"), path = require("node:path");
 const { execFileSync } = require("node:child_process");
+const S = require("./at32_setup.cjs");
 const src = fs.readFileSync(path.join(__dirname, "casefree_ui.cjs"), "utf8");
 const part = (a, b) => src.slice(src.indexOf(a), src.indexOf(b));
 // the model it says can change, and a second board in update mode can be plugged in
@@ -21,7 +22,8 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
     const p = await b.newPage({ viewport: { width: 1180, height: 1000 } });
     p.setDefaultTimeout(30000);
     await p.exposeFunction("__bridge", async () => "");
-    await p.addInitScript(mock, { scenario, ryZipB64: ryZip.toString("base64"), ryStockB64: ryStock.toString("base64"), pkgSliceB64: "" });
+    await S.serve(p); await p.addInitScript(S.mock);
+    await p.addInitScript(mock, { scenario, ml: { files: [S.file("ml2"), S.file("ml2", "setup")] }, ryZipB64: ryZip.toString("base64"), ryStockB64: ryStock.toString("base64"), pkgSliceB64: "" });
     await p.goto(`http://127.0.0.1:${process.env.PORT || 8768}/?boxes`);
     await p.waitForSelector(".dev.casefree");
     return p;
