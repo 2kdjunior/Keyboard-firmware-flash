@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import textwrap
 import unittest
+import unittest.mock
 from pathlib import Path
 
 FLOW = Path(__file__).resolve().parents[3] / ".github/workflows/release.yml"
@@ -21,6 +22,7 @@ a, d = sys.argv[1:], os.environ["FAKE"]
 rel = json.load(open(d + "/releases.json"))
 open(d + "/calls", "a").write(json.dumps(a) + "\n")
 if a[:2] == ["release", "view"]: sys.exit(0 if a[2] in rel else 1)
+if a[:2] == ["release", "create"] and a[a.index("--target") + 1] in os.environ.get("REFUSE", "").split(): sys.exit("HTTP 403: Resource not accessible by integration")
 if a[:2] in (["release", "create"], ["release", "upload"]): sys.exit(0)
 if a[0] == "api":
     m = re.search(r"/releases/tags/(.+)$", a[1])
@@ -91,6 +93,20 @@ class Release(unittest.TestCase):
         self.assertEqual(did[0][2:4], ["v9.10.0", "/tmp/Soul-HE-9.10.0.exe"])
         self.assertIn("commit-of-upload/Soul-HE-9.10.0.exe.sha256", did[0])
         self.assertIn("--latest=true", did[0])
+
+    def test_a_refused_commit_goes_on_the_push(self):
+        own = "commit-of-upload/Soul-HE-9.10.0.exe.sha256"
+        with unittest.mock.patch.dict(os.environ, REFUSE=own):
+            r, did = self.go({})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual([d[d.index("--target") + 1] for d in did], [own, "todays-push"])
+        self.assertEqual(did[0][2:4], did[1][2:4])
+        with unittest.mock.patch.dict(os.environ, REFUSE=own + " todays-push"):
+            r, did = self.go({})
+        self.assertNotEqual(r.returncode, 0)          # refused twice: said, not hidden
+        with unittest.mock.patch.dict(os.environ, REFUSE=own):
+            r, did = self.go({}, checks="failure")
+        self.assertEqual((r.returncode, did), (1, []))   # no way round the checks
 
     def test_there_already(self):
         r, did = self.go({"v9.10.0": self.good("9.10.0")})
