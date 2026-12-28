@@ -686,6 +686,9 @@
     "keys": []
   },
   "_soul": {
+    "defines": {
+      "SOUL_ROOM": "1"
+    },
     "pins_verified": false,
     "at32_universal": true,
     "ldscript": "ch32v30x-soul.ld",

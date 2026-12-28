@@ -2909,7 +2909,7 @@ static void matrix_live_shift(const uint8_t *keys, uint32_t n) {
 // (its own function, so the loop over the quiet keys has the registers)
 __attribute__((noinline))
 #endif
-#if defined(SOUL_SETTINGS_OFFSET) && !defined(SOUL_NO_LOWEST)
+#if defined(SOUL_SETTINGS_OFFSET)
 /**
  * @brief A key that learns changed what it learned in this scan: it is saved
  * later and its light shows it, or, in a locked profile, it is put back
