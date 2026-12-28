@@ -160,8 +160,9 @@ other key (not a layer or menu key) learns its actuation point (from 0.6 mm, or 
 lower) and its Rapid Trigger distances; Rapid Trigger, SOCD and the other switches are never
 turned on or off by it. A locked profile (B5 bit 0) changes nothing. The learned values are
 one set per key for all profiles; what BB adds is kept in a block of its own at the end of
-the settings space (2 bytes 0x4D 0x34, then 6 bytes a key: let-go, depth, how careful,
-3 x seen), so the settings keep version 5.
+the settings space (2 bytes 0x4D 0x34, then 7 bytes a key: let-go, depth, how careful,
+3 x seen, and always reading's "how surely the key is pressed", 0-160), so the settings
+keep version 5.
 
 CF (2.08): the speed byte of each key is the step's limit in units/ms (as before); out[60]
 bit per key in the packet whose step confirms for 1 ms or more, out[61] for 1.5 ms,

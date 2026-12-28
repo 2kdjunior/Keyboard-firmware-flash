@@ -797,22 +797,28 @@ SOUL_COLD_AT32 static bool soul_lp_defaults(void) {
 // it is pressed, how careful it is, what it has seen that was no press), in
 // a block of its own at the very end of the settings space, so
 // soul_settings_t keeps its layout and its version: two bytes that say the
-// block was written (older firmware left 0xFF there), then a lp_more_t per
-// key. Firmware before 2.18 never looks at it.
+// block was written (older firmware left 0xFF there), then per key a
+// lp_more_t and one byte for always reading: how surely the key is pressed
+// (intent_state_t.trust, matrix.c matrix_trust; 0 to TRUST_MOST, saved when
+// the rest of the key's record is and never for itself). Firmware before
+// 2.18 never looks at it.
 #define SOUL_MORE_MAGIC 0x344Du
-#define SOUL_MORE_SIZE (2u + NUM_KEYS * sizeof(lp_more_t))
+#define SOUL_MORE_KEY (sizeof(lp_more_t) + 1u)
+#define SOUL_MORE_SIZE (2u + NUM_KEYS * SOUL_MORE_KEY)
+// (matrix.c TRUST_MOST)
+#define SOUL_TRUST_MOST 160
 #define SOUL_MORE_OFFSET ((uint32_t)(WL_VIRTUAL_SIZE - SOUL_MORE_SIZE) & ~3u)
 _Static_assert(SOUL_SETTINGS_OFFSET + sizeof(soul_settings_t) <= SOUL_MORE_OFFSET,
                "what the keys learned (lp_more_t) runs into the Soul settings");
 
-static const lp_more_t *soul_more_saved(uint32_t key) {
-  return (const lp_more_t *)&wl_cache[SOUL_MORE_OFFSET + 2u + key * sizeof(lp_more_t)];
+static const uint8_t *soul_more_saved(uint32_t key) {
+  return &wl_cache[SOUL_MORE_OFFSET + 2u + key * SOUL_MORE_KEY];
 }
 
 // The block with nothing learned in it (the first start of 2.18, and with
 // the defaults)
 SOUL_COLD ROOM_COLD static bool soul_more_clear(void) {
-  static const uint8_t zero[8 * sizeof(lp_more_t)];
+  static const uint8_t zero[8 * SOUL_MORE_KEY];
   bool ok = true;
   for (uint32_t at = 2; at < SOUL_MORE_SIZE; at += sizeof(zero))
     ok &= wear_leveling_write(SOUL_MORE_OFFSET + at, zero,
@@ -823,12 +829,14 @@ SOUL_COLD ROOM_COLD static bool soul_more_clear(void) {
 
 // One key's part of it, if it differs from what is kept
 static bool soul_more_save(uint32_t key, bool *wrote) {
-  const lp_more_t *m = &soul_lp_keys[key].more;
-  if (memcmp(m, soul_more_saved(key), sizeof(*m)) == 0)
+  uint8_t rec[SOUL_MORE_KEY];
+  memcpy(rec, &soul_lp_keys[key].more, sizeof(lp_more_t));
+  if (memcmp(rec, soul_more_saved(key), sizeof(lp_more_t)) == 0)
     return true;
+  rec[sizeof(lp_more_t)] = intent_state[key].trust;
   *wrote = true;
   return wear_leveling_write(
-      SOUL_MORE_OFFSET + 2u + key * (uint32_t)sizeof(lp_more_t), m, sizeof(*m));
+      SOUL_MORE_OFFSET + 2u + key * (uint32_t)SOUL_MORE_KEY, rec, sizeof(rec));
 }
 #endif
 
@@ -845,7 +853,9 @@ SOUL_COLD ROOM_COLD static void soul_lp_load(void) {
     lp_reset_key_as(&soul_lp_keys[i], &l, !soul_is_home(i));
     soul_lp_learned[i] = soul_settings->learned[i];
 #if !defined(SOUL_NO_LOWEST)
-    lp_load(&soul_lp_keys[i], soul_more_saved(i));
+    const uint8_t *rec = soul_more_saved(i);
+    lp_load(&soul_lp_keys[i], (const lp_more_t *)rec);
+    intent_state[i].trust = (uint8_t)M_MIN(rec[sizeof(lp_more_t)], SOUL_TRUST_MOST);
 #endif
   }
 }
