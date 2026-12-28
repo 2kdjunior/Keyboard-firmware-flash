@@ -403,7 +403,9 @@
       "SOUL_ANY": 1,
       "SOUL_ANY_START": 1,
       "SOUL_KP_KEYS": 1,
-      "SOUL_NOISE_KEYS": 1, "SOUL_ROOM": 1
+      "SOUL_NOISE_KEYS": 1, "SOUL_ROOM": 1,
+      "SOUL_RTP": 0,
+      "SOUL_RTP_SLOTS": 2
     },
     "size_opt": ["soul_finder", "soul_wiring", "commands", "eeconfig", "migration", "soul_rescue", "soul_any", "soul_any_start", "wear_leveling", "flash", "crc32", "usb_descriptors", "xinput", "advanced_keys", "soul_live", "deferred_actions", "usbd_control", "keycodes", "board", "usbd", "tusb*", "hid_device", "hid", "tusb_fifo", "timer"],
     "ldscript": "soul-any-cm.ld"
