@@ -7,6 +7,7 @@ build's own emulator test, with its clock counted in C (fast.py) and a finger
 on its keys. make(build, root) -> a scenario.Rig."""
 import ctypes
 import importlib.util
+import json
 import math
 import subprocess
 import sys
@@ -320,6 +321,50 @@ class At32Info(Rig):
         return out if out[0] == data[0] else None
 
     def read(self, a, n): return self.e.mem(a, n)
+    def now(self): return 0.0
+
+
+SOUL_V1 = {"soul-v1-k68": "auto-105c", "soul-v1-k66": "auto-1057"}
+
+
+class SoulV1Info(Rig):
+    """soul-v1-k66, soul-v1-k68: the MadLions boards' emulator (hmk_emu.py)
+    calls the firmware's functions; it has no clock and no interrupt, and
+    nothing in the tree says how long this board's scan takes. So: the image
+    with a board's block filled in (app/tests/autobuild_prep.mjs made it, as
+    for check_autobuild_emu.py) is started, and commands are handed to
+    command_task: INFO and the 0xBF answer only."""
+    kind = "commands only"
+
+    def __init__(self, root, build, cases):
+        if not cases:
+            raise SystemExit(f"{build}: give cases=DIR, the folder app/tests/autobuild_prep.mjs wrote")
+        sys.path[:0] = [str(root / "fw/keyboards/mad60he/tests")]
+        from hmk_emu import Board
+        spec = json.loads((Path(cases) / "cases.json").read_text())
+        case = spec["cases"][SOUL_V1[build]]
+        elf = Path(case["dir"]) / "firmware.elf"
+        b = self.b = Board(elf)
+        b.run(None, 3_000_000)
+        assert b.r32(0x2001FFFC) != 0x96969696, "the image with its board block starts (it did not go to the updater)"
+        self.name, self.S = build, b.syms
+        self.sizes = sizes(elf, *SIZED)
+        self.note = (f"hmk_emu.py's start of the image with the board block '{SOUL_V1[build]}' ({case['numKeys']} keys); "
+                     f"commands only (this emulator has no clock: the scan is not run)")
+
+    def command(self, *data, most_ms=0):
+        b, S = self.b, self.S
+        b.uc.mem_write(S["in_buf"], bytes(data).ljust(64, b"\0"))
+        b.uc.mem_write(S["out_buf"], bytes(64))
+        b.uc.mem_write(S["command_response_pending"], b"\0")
+        b.uc.mem_write(S["command_request_pending"], b"\1")
+        b.run(S["command_task"], 2_000_000)
+        assert not b.uc.mem_read(S["command_request_pending"], 1)[0], "command_task took the command"
+        b.uc.mem_write(S["command_response_pending"], b"\0")
+        out = bytes(b.uc.mem_read(S["out_buf"], 64))
+        return out if out[0] == data[0] else None
+
+    def read(self, a, n): return bytes(self.b.uc.mem_read(a, n))
     def now(self): return 0.0
 
 
@@ -975,7 +1020,9 @@ def wooting(root, build, slow=None):
     return r
 
 
-def make(build, root, slow=None):
+def make(build, root, slow=None, cases=None):
+    if build in SOUL_V1:
+        return SoulV1Info(root, build, cases)
     if build in ("soul-ch32v", "soul-ch32v-96k"):
         return ch32v(root, build, slow)
     if build == "soul-ch58x":

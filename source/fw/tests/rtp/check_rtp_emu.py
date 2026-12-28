@@ -7,6 +7,7 @@
     python3 fw/tests/rtp/check_rtp_emu.py BUILD [root=<checkout with build/BUILD>]
         [quick=1] [slow=<cycles an instruction>] [only=ref] [out=<file>] [before=<file>]
         [more=<taps past the first 14 the key may take to learn, 26>] [verbose=1]
+        [cases=<folder of app/tests/autobuild_prep.mjs: soul-v1-k66, soul-v1-k68>]
 
 only=ref out=F: the taps without the flag only, their times written to F (run
 on a checkout from before the feature); before=F: (a) is compared with them.
@@ -31,7 +32,7 @@ def main():
     build = ARGS[0]
     root = Path(OPT.get("root", HERE.parents[2])).resolve()
     began = time.time()
-    rig = rigs.make(build, root, int(OPT["slow"]) if "slow" in OPT else None)
+    rig = rigs.make(build, root, int(OPT["slow"]) if "slow" in OPT else None, OPT.get("cases"))
     if rig is None:
         print(f"{build}: no emulator runs this build's scan")
         sys.exit(2)

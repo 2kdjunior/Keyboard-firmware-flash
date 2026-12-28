@@ -359,6 +359,13 @@ def find_tests() -> list[Test]:
     for kb in RTP:
         add(Test(f"{kb}/rtp", "slow", ["python3", "fw/tests/rtp/check_rtp_emu.py", kb], "fw/tests/rtp/check_rtp_emu.py",
                  builds=[kb], needs=["py:unicorn"], tree=True, timeout=7200))
+    # (Soul V1: its emulator has no clock, so the commands only; its images need a board's block first)
+    add(Test("soul-v1/rtp", "emu", ["sh", "-c",
+             'node app/tests/autobuild_prep.mjs "$TMPDIR/cases" build "$0" "$1" && '
+             'python3 fw/tests/rtp/check_rtp_emu.py soul-v1-k68 cases="$TMPDIR/cases" && '
+             'python3 fw/tests/rtp/check_rtp_emu.py soul-v1-k66 cases="$TMPDIR/cases"',
+             "{stock}", "{fake}"], "fw/tests/rtp/check_rtp_emu.py", builds=["soul-v1-k66", "soul-v1-k68"],
+             needs=["py:unicorn", "stock", "fake"], tree=True, timeout=600))
 
     # Every build a test needs, as a test of its own (and boards nobody tests)
     used = {b for t in tests for b in t.builds}
