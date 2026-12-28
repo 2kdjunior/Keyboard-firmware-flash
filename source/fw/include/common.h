@@ -31,6 +31,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+// ROOM_COLD: cold code on a build at its flash limit
+#include "soul_room.h"
+
 #if defined(__has_include)
 #if __has_include("config.h")
 // Include additional configuration if available
