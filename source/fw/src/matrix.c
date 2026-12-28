@@ -2962,8 +2962,15 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
   if (raw_distance >= MT_DEEP) {
 #if defined(MATRIX_LIVE)
     // (.. by how far it is ahead, where it is read live)
+    // (Only one that is out of its noise. One that was not, with a very shallow
+    // point, fell back into it at the next reading and pressed twice: 1 of 90
+    // strokes, sa_shift_test.c hands)
     if (live_pace == LIVE_PACE_NEAR && !strict_us)
+#if defined(MATRIX_NOISE_FLOOR)
+      intent_state[i].sure = !matrix_in_noise(i, in_noise);
+#else
       intent_state[i].sure = true;
+#endif
     else if (live_pace != LIVE_PACE_SLOW)
       confirm_us = strict_us;
 #if defined(MT_BY_PLACE)
