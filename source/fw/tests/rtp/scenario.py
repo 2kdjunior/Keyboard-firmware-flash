@@ -474,6 +474,7 @@ class Scenario:
         self.out["ref"] = {n: [[t.press for t in ref[k]], [t.letgo for t in ref[k]]]
                            for n, k in (("K", K), ("M", M), ("X", X), ("G", G))}
         self.out["scan"] = [scan0, None, read0, None]
+        sd = self.sd = max(0.1, spread([[t.press for t in v] for v in ref.values()]))
         if self.only == "ref":
             return
 
@@ -483,7 +484,6 @@ class Scenario:
         # or take what so few taps can tell (2.5 standard errors) and `tol`;
         # for a let-go: within what the taps without the flag showed, and `tol`
         usual = ref[K] + ref[X]
-        sd = self.sd = max(0.1, spread([[t.press for t in v] for v in ref.values()]))
         say(f"   presses without the flag lie {sd:.2f} ms apart (standard deviation, each key about its own mean)")
         pool = {K: (usual + ref[G], usual), X: (usual + ref[G], usual), M: (ref[M], ref[M]), G: (usual + ref[G], ref[G])}
 
