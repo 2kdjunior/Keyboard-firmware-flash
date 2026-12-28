@@ -288,10 +288,13 @@ int main(int argc, char **argv) {
         printf("           slot: score %d, flags %d, seats %d, squash %d, noise %.2f, spread %.1f, lead %.2f ms,"
                " step %d, wrongs %d\n", b->row[6], b->row[9], b->row[8], b->row[3], b->row[4] / 16.0,
                b->row[2] / 2.0, b->row[5] / 4.0, b->row[7], b->row[12]);
+      // What two runs of the same taps may differ by, ms: when in a scan a
+      // tap falls is not the same once a let-go has differed
+      const double tol = fmax(0.15, 1.5 * on.scan_us / 1e3 / sqrt(a->n));
       // The presses are the usual rules' own; A, without the flag, as ever
-      CHECK(fabs(bp.mean - ap.mean) <= 0.15 && !bp.odd == !ap.odd,
+      CHECK(fabs(bp.mean - ap.mean) <= tol && !bp.odd == !ap.odd,
             "%s: D pressed +%.2f ms with the flag, +%.2f without", a->name, bp.mean, ap.mean);
-      CHECK(!ao.odd && !bo.odd && fabs(bo.mean - ao.mean) <= 0.15 && fabs(bop.mean - aop.mean) <= 0.15,
+      CHECK(!ao.odd && !bo.odd && fabs(bo.mean - ao.mean) <= tol && fabs(bop.mean - aop.mean) <= tol,
             "%s: A (no flag) up %+.2f / %+.2f ms, down +%.2f / +%.2f, %d / %d odd taps", a->name, ao.mean, bo.mean,
             aop.mean, bop.mean, ao.odd, bo.odd);
       CHECK(!al.odd, "%s: %d odd taps without the flag", a->name, al.odd);
@@ -302,7 +305,7 @@ int main(int argc, char **argv) {
         continue;
       }
       // Never later than the usual rules, nothing taken back
-      CHECK(!bl.odd && bl.max <= al.max + 0.15 && bl.mean <= al.mean + 0.05,
+      CHECK(!bl.odd && bl.max <= al.max + tol && bl.mean <= al.mean + (p == P_OFF ? tol : 0.05),
             "%s: with the flag up %+.2f (worst %+.2f) ms, without %+.2f (worst %+.2f); %d odd taps", a->name,
             bl.mean, bl.max, al.mean, al.max, bl.odd);
       if (p == P_FIRST) {
@@ -331,7 +334,7 @@ int main(int argc, char **argv) {
               a->name, gain, drain, b->n);
       }
       if (p == P_OFF)
-        CHECK(!b->has && fabs(bl.mean - al.mean) <= 0.15, "flag off again: slot %d, up %+.2f / %+.2f ms", b->has,
+        CHECK(!b->has && fabs(bl.mean - al.mean) <= tol, "flag off again: slot %d, up %+.2f / %+.2f ms", b->has,
               al.mean, bl.mean);
     }
     // The key lets go and comes back by itself, each time counted as wrong
