@@ -34,7 +34,9 @@ PC model, default settings, 120 to 350 mm/s, after some hundred clean presses:
 
 - Works where presses can come early (Intent Trigger, Ultra Click, Lowest point mode) on every keyboard with Always
   reading. A plain key presses at its point as before: there is no such wait.
-- Kept only while the keyboard has power. It starts careful again after that.
+- Kept on the keyboard with what a key learned (Soul 2.18): it is written when that key's learned values are, in Lowest
+  point mode or with "Let every key adjust itself" on. In a profile with neither, and on the files that have no such
+  values (the small and the setup files, `soul-n32g`, the movable N32G43x file), it starts careful again after unplugging.
 - Tried and left out: reading the keys you play with before they move. On the fast boards it won nothing in play, on
   the X68 it made the other keys later.
 
