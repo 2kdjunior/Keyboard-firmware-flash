@@ -293,6 +293,7 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
       p.errs = [];
       p.on("pageerror", (e) => p.errs.push(String(e)));
       await p.addInitScript(() => { sessionStorage.setItem("inUpdater", "1"); if (!sessionStorage.getItem("put")) { sessionStorage.setItem("put", "1"); localStorage.setItem("soulhe-at32-updating", JSON.stringify({ id: "at32-50524554454E440000000001", name: "MAD 60", setUp: true })); } });
+      await S.serve(p); await p.addInitScript(S.mock);
       await p.addInitScript(mock, { kind: "rec", oldB64: b64(half), noSetup: !setUp });
       await p.goto(`http://127.0.0.1:${process.env.PORT || 8768}/?boxes`);
       await p.click("#at32rec >> text=Finish the update to Soul AT32", { timeout: 20000 });
@@ -300,6 +301,7 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
         await said(p, V(/Done: Soul AT32 AT32V is on the keyboard\. Your keys/));
         ok((await asks(p)) === 1 && /Is this MAD 60\?/.test(await p.evaluate(() => window.__asks[0])), "half of an older Soul, 3.1.1's note: asks if it is that keyboard, then finishes it");
         ok(await p.evaluate(() => window.__outside()), "its key setup and settings are untouched");
+        ok(await p.evaluate((f) => window.__holds(f), "soul-at32/" + S.file("at32", "everyday")), "a note that names no file, keys set up: the everyday file");
       } else {
         await said(p, /its chip holds another firmware\. Nothing was written/);
         ok((await asks(p)) === 0, "no Soul key setup on the chip: still taken for another keyboard");
