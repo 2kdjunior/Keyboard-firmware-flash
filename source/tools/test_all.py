@@ -254,7 +254,7 @@ def find_tests() -> list[Test]:
     known = {"core/test_soul.c", "core/test_speed_window.c", "core/test_matrix_filter2.c", "core/test_travel.c"}
     for f in sorted((ROOT / "core").glob("test_*.c")):       # a new one: built on its own, with the core
         if rel(f) not in known:
-            add(Test("core/" + f.stem, "core", ["sh", "-c", f'cc -std=gnu11 -O1 -g -Icore -Ifw/include -o "$TMPDIR/t" {rel(f)} core/soul_core.c -lm && "$TMPDIR/t"'], rel(f), quick=True))
+            add(Test("core/" + f.stem, "core", ["sh", "-c", f'cc -std=gnu11 -O1 -g -Icore -Ifw/include -o "$TMPDIR/t" {rel(f)} core/soul_core.c core/soul_rtp.c -lm && "$TMPDIR/t"'], rel(f), quick=True))
     for f in sorted((ROOT / "tools/tests").glob("test_*.py")):
         add(Test("tools/" + f.stem, "core", ["python3", rel(f)], rel(f), needs=["py:unicorn"] if "unicorn" in f.read_text() else [], quick=True))
 

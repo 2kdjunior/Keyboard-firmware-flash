@@ -1,0 +1,334 @@
+/*
+ * Rapid Trigger + (see soul_rtp.h).
+ */
+#include "soul_rtp.h"
+
+#include <string.h>
+
+#if SOUL_RTP
+
+rtp_slot_t rtp_slots[SOUL_RTP_SLOTS];
+
+// Only the first lines of rtp_step run for every reading. The rest runs once
+// a millisecond for a held key, or once a press: small, not fast (the room in
+// the fullest firmware files pays for the rest)
+#if defined(__GNUC__) && !defined(__clang__) &&                                \
+    (defined(__arm__) || defined(__riscv))
+#pragma GCC push_options
+#pragma GCC optimize("Os", "no-move-loop-invariants", "no-schedule-insns2")
+#define RTP_COLD_OPTIONS 1
+#define RTP_COLD __attribute__((noinline))
+#else
+#define RTP_COLD
+#endif
+
+// rtp_level's `in`: RTP_LIVE_* and
+enum {
+  RTP_IN_CLASSIC = 1u << 4, // the usual rules have the key pressed
+  RTP_IN_BOTTOM = 1u << 5,  // the travel says "bottom"
+  RTP_IN_VETO = 1u << 6,    // no pressure let-go now (a knock on the desk)
+};
+
+// A count for this key: its own noise, within the limits
+static int32_t rtp_q(const rtp_slot_t *s) {
+  const int32_t q = s->noise;
+  return q < RTP_NOISE_MIN   ? RTP_NOISE_MIN
+         : q > RTP_NOISE_MAX ? RTP_NOISE_MAX
+                             : q;
+}
+
+void rtp_forget(rtp_slot_t *s) {
+  const uint8_t key1 = s->key1;
+  const int8_t trim = s->trim;
+  memset(s, 0, sizeof(*s));
+  s->key1 = key1;
+  s->trim = trim;
+  s->step = RTP_STEP_FIRST;
+  s->noise = RTP_NOISE_FIRST;
+}
+
+rtp_slot_t *rtp_take(uint32_t key) {
+  rtp_slot_t *s = rtp_slot(key);
+  if (!s) {
+    // (a free slot has key1 0: the slot of "key -1")
+    s = rtp_slot(UINT32_MAX);
+    if (s) {
+      s->trim = 0;
+      s->key1 = (uint8_t)(key + 1u);
+      rtp_forget(s);
+    }
+  }
+  return s;
+}
+
+// Back on the floor (or never off it): settle again, with a fresh history
+static void rtp_land(rtp_slot_t *s) {
+  s->state = RTP_LAND;
+  s->settle = 0;
+  s->have = 0;
+  s->ms = 0;
+  s->acc = 0;
+  s->held = 0;
+  s->bits &= (uint8_t)~RTP_B_FIRED;
+}
+
+// The stem has left the floor
+static RTP_COLD void rtp_left(rtp_slot_t *s, uint16_t now, bool out) {
+  s->state = RTP_OFF_FLOOR;
+  s->off_at = now;
+  if (out)
+    s->bits |= RTP_B_OUT;
+}
+
+// A pressure let-go that was none: the key is down again, and this key gets
+// stricter
+static RTP_COLD void rtp_wrong(rtp_slot_t *s) {
+  if (s->bits & RTP_B_OUT) {
+    s->bits &= (uint8_t)~RTP_B_OUT;
+    if (s->wrongs < 255)
+      s->wrongs++;
+  }
+  s->score = (uint8_t)(s->score > RTP_WRONG ? s->score - RTP_WRONG : 0);
+  s->clean = 0;
+  if (s->score <= RTP_SCORE_OFF)
+    s->flags &= (uint8_t)~RTP_ON;
+  if (s->step < RTP_STEPS - 1)
+    s->step++;
+  rtp_land(s);
+}
+
+// The usual rules have let go: what this let-go teaches
+static RTP_COLD void rtp_end(rtp_slot_t *s, uint16_t now) {
+  const int32_t q = rtp_q(s);
+  // A let-go from the floor that went up fast, and is still going. The level
+  // being gathered counts too: the usual rules can let go within a millisecond
+  // or two of the stem's start, before one whole level shows it
+  bool fast = (s->bits & RTP_B_FAST) && (uint16_t)(now - s->fast_at) <= 80u;
+  if (!fast && s->n && s->prev)
+    fast = (int32_t)(s->sum / s->n) - (int32_t)s->prev <= -RTP_FAST * q;
+  if ((s->bits & RTP_B_SEEN) && fast && s->state >= RTP_HOLD) {
+    const int32_t seat = s->slow;
+    const int32_t e = seat - (int32_t)s->seat;
+    const int32_t a = e < 0 ? -e : e;
+    if (s->seat && a <= 2 * (RTP_OFF * q + (int32_t)s->spread * 16)) {
+      s->odd = 0;
+      s->seat = (uint16_t)((int32_t)s->seat + (e + (e < 0 ? -2 : 2)) / 4);
+      const int32_t a2 = a / 8 > 255 ? 255 : a / 8; // half counts
+      s->spread = (uint8_t)((3 * (int32_t)s->spread + a2 + 2) / 4);
+      if (s->seats < 255)
+        s->seats++;
+    } else if (!s->seat || ++s->odd >= 4) {
+      // The first one. Or far from what it knew (another switch, a big
+      // drift, a hold in mid-air): the fourth in a row is the new seat
+      if (s->seat) {
+        s->score = 0;
+        s->flags = 0;
+      }
+      s->seat = (uint16_t)seat;
+      s->seats = 1;
+      s->spread = 0;
+      s->odd = 0;
+    }
+    if (s->seat && s->held) {
+      int32_t sq = ((int32_t)s->held - (int32_t)s->seat) / 16;
+      sq = sq < 0 ? 0 : sq > 255 ? 255 : sq;
+      s->squash = (uint8_t)((3 * (int32_t)s->squash + sq + 2) / 4);
+    }
+    // Pressure saw it first, and it was a let-go: the stem left the floor, or
+    // the usual rules let go before a whole level could show that
+    if ((s->bits & RTP_B_FIRED) && s->state >= RTP_FIRED) {
+      uint32_t won = (uint16_t)(
+          (s->state == RTP_OFF_FLOOR ? s->off_at : now) - s->fire);
+      if (won >= RTP_LEAD_MIN) {
+        if (won > 255)
+          won = 255;
+        s->lead = (uint8_t)(s->lead ? (3u * s->lead + won + 2u) / 4u : won);
+        if (s->score < RTP_SCORE_MAX)
+          s->score++;
+        if (s->score >= RTP_SCORE_ON)
+          s->flags |= RTP_ON;
+        // A long clean run: one step back towards where it started
+        if (++s->clean >= RTP_CLEAN) {
+          s->clean = 0;
+          if (s->step > RTP_STEP_FIRST)
+            s->step--;
+        }
+      }
+    }
+  }
+  memset((uint8_t *)s + offsetof(rtp_slot_t, state), 0,
+         sizeof(*s) - offsetof(rtp_slot_t, state));
+}
+
+// A level is full (or the press starts or ends): the rules
+static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
+  if (!(in & RTP_IN_CLASSIC)) {
+    rtp_end(s, now);
+    return false;
+  }
+  if (!(s->bits & RTP_B_RUN)) {
+    // The press starts: its first reading is in (rtp_step)
+    s->bits |= RTP_B_RUN;
+    s->bin = now;
+    return true;
+  }
+  const int32_t q = rtp_q(s);
+  const uint16_t level = (uint16_t)(s->sum / s->n);
+  s->sum = 0;
+  s->n = 0;
+  s->bin = (uint16_t)(s->bin + RTP_BIN);
+  if ((uint16_t)(now - s->bin) >= RTP_BIN)
+    s->bin = now;
+  const int32_t d = s->prev ? (int32_t)level - (int32_t)s->prev : 0;
+  const uint16_t before = s->prev;
+  s->prev = level;
+
+  const bool live1 = (in & RTP_LIVE_FLOOR) && s->seats >= RTP_SEATS_MIN &&
+                     s->spread <= RTP_SPREAD_MAX;
+  const int32_t squash_min = RTP_SQUASH_MIN * q + (int32_t)s->spread * 16;
+  const int32_t off = squash_min + (RTP_OFF - RTP_SQUASH_MIN) * q;
+  const int32_t slow = RTP_SLOW * q;
+  const int32_t seat = s->seat;
+  const bool fast = d <= -2 * slow; // (RTP_FAST is twice RTP_SLOW)
+  if (fast && !(s->bits & RTP_B_FAST))
+    s->fast_at = now;
+  s->bits = (uint8_t)(fast ? s->bits | RTP_B_FAST : s->bits & ~RTP_B_FAST);
+  // On the floor: at or under the seat (pressure only pushes it deeper);
+  // until the seat is known, where the travel says "bottom"
+  const bool on_floor =
+      seat ? (int32_t)level + off >= seat : (in & RTP_IN_BOTTOM) != 0;
+  if (d > -slow && on_floor && s->state >= RTP_HOLD) {
+    s->slow = level;
+    s->bits |= RTP_B_SEEN;
+  }
+
+  switch (s->state) {
+  case RTP_LAND:
+    if (!on_floor) {
+      s->state = RTP_IDLE;
+    } else if (d < slow && d > -slow) {
+      if (++s->settle >= RTP_SETTLE_MS)
+        s->state = RTP_HOLD;
+    } else {
+      s->settle = 0;
+    }
+    break;
+
+  case RTP_HOLD: {
+    // How much the level wanders here, of itself
+    const int32_t a = d < 0 ? -d : d;
+    s->noise = (uint8_t)((15 * (int32_t)s->noise + (a > 48 ? 48 : a) + 8) / 16);
+    s->acc += level;
+    if (++s->ms >= RTP_BLOCK_MS) {
+      s->at = (uint8_t)((s->at + 1u) % RTP_RING);
+      s->ring[s->at] = (uint16_t)(s->acc / RTP_BLOCK_MS);
+      s->acc = 0;
+      s->ms = 0;
+      if (s->have < RTP_RING)
+        s->have++;
+    }
+    // The held level: the oldest block, once there are two
+    if (s->have >= RTP_HELD_FIRST)
+      s->held = s->ring[(s->at + RTP_RING - (s->have - 1u)) % RTP_RING];
+    if (!on_floor) {
+      // Off the floor with no pressure let-go before it
+      rtp_left(s, now, live1 && fast);
+      break;
+    }
+    if (!seat || !s->held || (in & RTP_IN_VETO))
+      break;
+    const int32_t squash = (int32_t)s->held - seat;
+    if (squash < squash_min)
+      break;
+    // How much of the squash must be gone (sixteenths), by step: 50 to 81%
+    int32_t step = (int32_t)s->step + s->trim;
+    step = step < 0 ? 0 : step >= RTP_STEPS ? RTP_STEPS - 1 : step;
+    const int32_t need = squash * (8 + step) / 16;
+    if ((int32_t)s->held - (int32_t)level >= need &&
+        (int32_t)s->held - (int32_t)before >= need * 3 / 4) {
+      // Most of the push has gone, and quickly: the finger is leaving
+      s->state = RTP_FIRED;
+      s->bits |= RTP_B_FIRED;
+      s->fire = now;
+      s->low = level;
+      if ((in & RTP_LIVE_PRESSURE) && (s->flags & RTP_ON))
+        s->bits |= RTP_B_OUT;
+    }
+    break;
+  }
+
+  case RTP_FIRED: {
+    if (level < s->low)
+      s->low = level;
+    // (ticks: a quarter ms)
+    uint32_t check = 2u * s->lead + 32u;
+    check = !s->lead || check > 4u * RTP_CHECK_MAX_MS ? 4u * RTP_CHECK_MAX_MS
+            : check < 4u * RTP_CHECK_MIN_MS           ? 4u * RTP_CHECK_MIN_MS
+                                                      : check;
+    int32_t back = ((int32_t)s->held - seat) * RTP_BACK / 16;
+    if (back < RTP_BACK_MIN * q)
+      back = RTP_BACK_MIN * q;
+    if (!on_floor)
+      // The stem has left: it was a let-go
+      rtp_left(s, now, live1 && fast);
+    else if ((int32_t)level - (int32_t)s->low >= back ||
+             (uint16_t)(now - s->fire) >= check)
+      // The push is back: pressed again, by the finger. Or the stem still
+      // sits on the floor: it never was a let-go
+      rtp_wrong(s);
+    break;
+  }
+
+  case RTP_OFF_FLOOR:
+    if (seat ? (int32_t)level + off / 2 >= seat : (in & RTP_IN_BOTTOM) != 0) {
+      // Down on the floor again without the usual rules having let go
+      s->bits &= (uint8_t)~RTP_B_OUT;
+      rtp_land(s);
+    } else if (live1 && fast) {
+      s->bits |= RTP_B_OUT;
+    }
+    break;
+
+  case RTP_IDLE:
+  default:
+    if (on_floor)
+      rtp_land(s);
+    break;
+  }
+  return !(s->bits & RTP_B_OUT);
+}
+
+#if defined(RTP_COLD_OPTIONS)
+#pragma GCC pop_options
+#endif
+
+// (keys 0..254: the firmware's key numbers are a byte, 255 = none)
+rtp_slot_t *rtp_slot(uint32_t key) {
+  for (uint32_t i = 0; i < SOUL_RTP_SLOTS; i++)
+    if (rtp_slots[i].key1 == (uint8_t)(key + 1u))
+      return &rtp_slots[i];
+  return NULL;
+}
+
+bool rtp_step(rtp_slot_t *s, uint16_t adc, bool classic, bool at_bottom,
+              uint8_t live, bool veto, uint32_t now_us) {
+  const uint16_t now = (uint16_t)(now_us >> RTP_TICK_SHIFT);
+  if (classic) {
+    // (the first reading of a press too: the sum is empty between presses)
+    s->sum += (uint32_t)adc << 4;
+    s->n++;
+    if ((s->bits & RTP_B_RUN) && (uint16_t)(now - s->bin) < RTP_BIN &&
+        s->n != 255)
+      return !(s->bits & RTP_B_OUT);
+  } else if (!(s->bits & RTP_B_RUN)) {
+    return false;
+  }
+  return rtp_level(s,
+                   (uint32_t)(live & (RTP_LIVE_FLOOR | RTP_LIVE_PRESSURE)) |
+                       (classic ? RTP_IN_CLASSIC : 0u) |
+                       (at_bottom ? RTP_IN_BOTTOM : 0u) |
+                       (veto ? RTP_IN_VETO : 0u),
+                   now);
+}
+
+#endif // SOUL_RTP

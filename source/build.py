@@ -662,7 +662,7 @@ def main() -> None:
     srcs = sorted(glob.glob(str(FW / "src" / "*.c")))
     srcs += sorted(glob.glob(str(FW / "src" / "hardware" / driver / "*.c")))
     # Soul logic, shared with the PC tests in core/
-    srcs += [str(FW.parent / "core" / "soul_core.c")]
+    srcs += [str(FW.parent / "core" / "soul_core.c"), str(FW.parent / "core" / "soul_rtp.c")]
     tusb_srcs = [
         tusb / "tusb.c", tusb / "common" / "tusb_fifo.c", tusb / "device" / "usbd.c",
         tusb / "device" / "usbd_control.c", tusb / "class" / "hid" / "hid_device.c",

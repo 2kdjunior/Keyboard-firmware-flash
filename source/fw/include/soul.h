@@ -66,8 +66,10 @@ typedef struct __attribute__((packed)) {
   // Select settle the keyboard proved for itself (Soul AT32 for MadLions V2,
   // SCAN op 21): bits 0-5 microseconds, bits 6-7 ADC sample time; 0 = default
   uint8_t scan_settle;
+  // Rapid Trigger + (4.0, soul_plus.h): SOUL_RTP_* options, 0 = both rules
+  uint8_t rtp_opts;
   // Kept 0 for later versions
-  uint8_t reserved5[13];
+  uint8_t reserved5[12];
   // The switches the owner picked (3.0, command 0xBD): their curve
   // (distance.h k, in eighths) and full travel (20 um), 0 = the standard ones
   // (4.0 mm)

@@ -30,6 +30,7 @@
 #endif
 #include "soul.h"
 #include "soul_live.h"
+#include "soul_plus.h"
 #include "soul_events.h"
 #include "wear_leveling.h"
 
@@ -2049,6 +2050,8 @@ static void matrix_frame_begin(void) {
   soul_bump_begin(&soul_bump, now_us);
   // Neighbour shadow from the last frame (2.08)
   soul_scan_begin(now_us);
+  // Rapid Trigger +: the keys that have it (looked up four times a second)
+  soul_rtp_frame(now_us);
   frame_lp_active = false;
 #if SOUL_LIVE
   frame_lp_trim = soul_learn_trim(eeconfig->current_profile);
@@ -3311,6 +3314,26 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
     }
   }
 #if defined(SOUL_SETTINGS_OFFSET)
+#if SOUL_RTP_ON
+  // Rapid Trigger + (4.0): a key held on the floor may let go before the
+  // rules above do, when the finger eases off it. They keep their own state
+  // (intent_state, key_dir), so it is never later than them; what is reported
+  // is its answer. Keys with Rapid Trigger on only.
+  rtp_slot_t *const rtp = soul_rtp_key(i);
+  if (rtp) {
+    const bool rtp_can = !plain && !rt_off && actuation->rt_down != 0;
+    // (the reading before the filter = filtered + err)
+    const int32_t rtp_raw = (int32_t)key_matrix[i].adc_filtered + err;
+    const bool rtp_out = rtp_step(
+        rtp, (uint16_t)(rtp_raw < 0 ? 0 : rtp_raw),
+        rtp_can && (intent ? key_matrix[i].is_pressed
+                           : key_matrix[i].key_dir == KEY_DIR_DOWN),
+        raw_distance >= 255 - 2 * SOUL_HOLD_BOTTOM, soul_rtp_live,
+        soul_bump.active, now_us);
+    if (rtp_can)
+      key_matrix[i].is_pressed = rtp_out;
+  }
+#endif
   if (soul_kp.running && key_matrix[i].is_pressed != was_pressed)
     kp_logical(&soul_kp, (uint8_t)i, key_matrix[i].is_pressed,
                intent && soul_early_fire(&intent_state[i]), now_us);

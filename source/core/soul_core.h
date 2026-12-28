@@ -54,7 +54,10 @@ enum {
   SOUL_KEY_PRINT = 1u << 1,
   // Ultra Click: Intent Trigger on, intent point locked at 0.10 mm
   SOUL_KEY_ULTRA = 1u << 2,
-  SOUL_KEY_FLAGS = 0x07,
+  // Rapid Trigger + (4.0, soul_rtp.h): a held key lets go when the finger
+  // eases off, before the key rises (keys with Rapid Trigger on)
+  SOUL_KEY_RTP = 1u << 3,
+  SOUL_KEY_FLAGS = 0x0F,
 };
 
 // Full key travel in micrometres, for the fixed Ultra Click point. 4.0 mm is
