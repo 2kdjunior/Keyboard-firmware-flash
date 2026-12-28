@@ -14,6 +14,9 @@ import { fake210 } from "./fake210.mjs";
 // opts.instant: { extra(out) } -> a pretend Soul Instant 68 (INFO byte 25 = 5;
 // commands it does not know, 0xBA and READ_MEMORY among them, go to extra)
 // opts.fw: "2.07" -> a keyboard on 2.07 (no 2.08 commands, INFO byte 24 = 0)
+// opts.part: "setup" | "everyday" -> one of the two Soul AT32 files of a chip
+// with no room for everything (small.mjs soulPart), or a function that says
+// which one is on it now: a pretend install changes it
 // opts.options: its saved libhmk options (16 bits; .options() reads them back,
 // the Windows key lock is bit 4)
 // opts.serial: the chip ID it answers GET_SERIAL with (24 hex digits; null =
@@ -271,6 +274,8 @@ export function fakeKeyboard(opts = {}) {
     const id = out[0];
     r[0] = id;
     const refuse = () => { r[0] = 0xff; return r; };
+    const part = typeof opts.part === "function" ? opts.part() : opts.part;
+    if (part === "setup" && ((id >= 0xcf && id <= 0xd1) || (id >= 136 && id <= 141))) return refuse();
     if (opts.fw === "small" && ([0xcf, 0xd0, 0xd1, 0xd2, 0xd3, 0xd4, 0xb1, 0xb9].includes(id) || (id >= 136 && id <= 141))) return refuse();
     switch (id) {
       case CMD.FIRMWARE_VERSION: r[1] = 0x01; r[2] = 0x02; break;
@@ -326,6 +331,8 @@ export function fakeKeyboard(opts = {}) {
         if (onboard && fx) { r[29] = 1; const um = (st.sw.t20 || 200) * 20; r[18] = um & 255; r[19] = um >> 8; }
         // ?pretend=small: a small Soul image (small.mjs), which refuses what it leaves out
         if (opts.fw === "small") { r[21] = 0; r[28] = 0; r[58] = 0x53; r[59] = 0x4c; r[60] = 63; }
+        if (part === "setup" || part === "everyday") { r[58] = 0x53; r[59] = 0x4c; r[60] = part === "setup" ? 7 : 64; }
+        if (part === "setup") r[21] = 0;   // (as fw/ does without Lowest point mode)
         if (opts.instant) r[25] = 5;
         break;
       }

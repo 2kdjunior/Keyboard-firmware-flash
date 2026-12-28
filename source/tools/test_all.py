@@ -94,6 +94,8 @@ ALSO = {
 }
 # One file, several runs: name -> [(suffix, environment)]
 RUNS = {
+    "casefree_ui": [("", {"ONLY": "A-H"}), ("twofiles", {"ONLY": "I"})],
+    "soul_update_ui": [("", {"ONLY": "A,B,C,D,E,F,G,H,I,J,K"}), ("twofiles", {"ONLY": "L,M,N,O"})],
     "at32_wire_ui": [(b, {"BOARD": b}) for b in ("keychron", "rypower", "rydrive", "rydriveadc", "ryrows")],
     "at32_lights_ui": [("bridge", {}), ("js", {"MOCK": "js"})],
 }
