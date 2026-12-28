@@ -12,6 +12,7 @@
 // usage: node instant_ui.cjs   (app served on 127.0.0.1:$PORT by app/run.py)
 //   ONLY=A,C runs those parts; SHOTS=DIR saves pictures
 const { chromium } = require("playwright");
+const S = require("./at32_setup.cjs");
 const only = process.env.ONLY?.split(",");
 const SHOTS = process.env.SHOTS;
 
@@ -130,6 +131,7 @@ const mock = (o) => {
       const was = ((parseInt(crc, 16) ^ 0x55) >>> 0).toString(16).padStart(8, "0");
       await r.fulfill({ response: res, body: t.replace("INSTANT_BUILDS = {", `INSTANT_BUILDS = { "${was}": "0.0.9",`) });
     });
+    await S.serve(p);
     await p.addInitScript(mock, o);
     await p.goto(url);
     p.txt = async (s) => ((await p.textContent(s)) || "").replace(/\s+/g, " ").trim();

@@ -510,7 +510,8 @@
 
 <script type="module">
 import { Keyboard, webHidTransport, toMm, toUnits, USB, SOCD, SOCD_RESULT, KP_APPLY_INTENT, KP_APPLY_DEAD_ZONES, KP_APPLY_ULTRA, AK, DKS, dksBits } from "./protocol.mjs";
-import { showSmall, smallNote } from "./small.mjs";
+import { showSmall, smallNote, soulPart, setupNote, LEFT } from "./small.mjs";
+import { partFor } from "./soulparts.mjs";
 import { fakeKeyboard } from "./fake.mjs";
 import { retireTournament, GONE_TEXT, STUCK_TEXT } from "./tournoff.mjs";
 import { identify, KEYBOARDS, FIRMWARE, STATUS_TEXT, SOUL_USB, MADLIONS_VID, OTHER_VENDORS, OTHER_BOARDS, KNOWN_VIDS } from "./devices.mjs";
@@ -598,6 +599,7 @@ const paintHooks = [];
 // 2.06 game keys: Lowest point mode, Quick Stop, Multi-tap, full-press keys
 let echoGuardOn = false; // 2.11: this build has Echo Guard (0xB8)
 let leftOut = 0; // 3.0: what this keyboard's small Soul leaves out (small.mjs)
+let leftBits = 0; // the same as the keyboard says it, with what only the key finder needs to know (kbPart)
 let learnsBottomOn = false; // Check my keys makes this keyboard learn its bottoms (calib.mjs)
 let proofOn = false; // 2.11: this build has the Proof Recorder (0xB9)
 let gameKeys = false, v207 = false, v208 = false, lp = { bits: 0, keys: [] }, qs = { mask: 0, ms: 40, count: 0 }, multi = [], aks = [];
@@ -1649,18 +1651,19 @@ async function drawScan(my) {
       const link = kb || at32Kb;
       const vendor = at32ui.info?.vendor || 0;
       const sc = SOUL_CHIPS[soulChipOf(soulOf(k)?.productName)];   // Soul CH32V / HPM / M480 share the AT32 screens
-      title = vendor ? `Soul AT32 (${vendor === 1 ? "MadLions" : "RongYuan"} updater, set up by the key finder)` : `${sc.name} (${sc.chip.split(" ")[0]} chip, set up by the key finder)`;
+      title = vendor === 0x69 ? "Soul AT32 (Witmod updater, set up by the key finder)" : vendor ? `Soul AT32 (${vendor === 1 ? "MadLions" : "RongYuan"} updater, set up by the key finder)` : `${sc.name} (${sc.chip.split(" ")[0]} chip, set up by the key finder)`;
       if (vendor === 0x20) title = "Soul N32H (Luminkey updater, set up by the key finder)";
       noPrimary = true;
       state = BOARD.at32 ? `Soul AT32 is on it, set up for "${esc(BOARD.name)}" by the key finder. Its settings are in the pages on the left.`
         : "Soul AT32 is on it, but the key finder has not run yet: no key works until it has (below).";
-      if (soulUpd) { state += updateLine(); actions.push(updateAction()); noPrimary = soulUpd.state !== "older"; }
+      if (soulUpd) { state += updateLine(); actions.push(updateAction()); noPrimary = !["older", "setup"].includes(soulUpd.state); }
       if (BOARD.at32) actions.push(["Forget the wiring and find the keys again", () => at32ui.forget(link)]);
       if (vendor === 0x20) {
         const N32H = await import("./nationsui.mjs");
         if (my !== scanTurn) return scanLast;
         actions.push(...N32H.nationsSoulActions(link, { scan }));
       }
+      else if (vendor === 0x69) state += " The way back to the stock firmware is in the Witmod box on this page.";
       else if (vendor) actions.push(...cfui.soulActions(link, vendor));
       else actions.push(["Restart in recovery mode (to put the stock firmware back)", () => at32ui.toRecovery(link, soulOf(k)?.productName)]);
     } else if (k.kind === "soul" && BOARD.generic && kb) {
@@ -2687,6 +2690,11 @@ const at32ui = createAt32UI({
   setBusy: (on) => { busy = on; },
   connectSoul: () => connectSoul().catch((e) => status(e.message, "bad")),
   onFound: () => shell.stay(),
+  rescan: () => scan(),
+  part: () => kbPart(),
+  swap: (part, why) => swapSoul(part, why),
+  soulBack: async () => { const d = kb || at32Kb ? null : await waitFor(isSoulDev, 4000); if (d) await attach(d).catch(() => {}); return !!(kb || at32Kb); },
+  moving: (on) => { swapping = on; if (on) return; showUpdate(); if (!kb && !at32Kb) shell.letGo(); },
   onLights: () => at32LightTab(true).catch((e) => status(e.message, "bad")),
 });
 // Soul AT32: the Lights page has the light finder (#lightbox) on it, and the
@@ -2945,10 +2953,45 @@ function forgetKeyboardState() {
 // never through the stock firmware. soulUpd: what is on it and what this
 // program has, read when the keyboard connects.
 //   { name, from (version, or null when it can't be told), to, state: "older"
-//     | "same" | "newer" | "unknown", go() }
+//     | "same" | "newer" | "unknown" | "setup" (the setup file, and its keys are
+//     set up: the everyday one of the same version is due), go() }
 // null: a pretend keyboard, or a board whose own box installs its Soul
 // (Keychron / Lemokey, NuPhy, Wooting).
-let soulUpd = null, updHidden = "";
+let soulUpd = null, updHidden = "", swapping = false;
+// The Soul AT32 files that go on this keyboard (null: none here)
+const soulFw = async (vendor) => (vendor === 0x69 ? (await import("./w669.mjs")).FIRMWARE_W669 : vendor ? FIRMWARE_CASEFREE[vendor] : FIRMWARE_AT32);
+// Which of the two Soul AT32 files is on it (small.mjs soulPart). Only where
+// there are two: the small images of other chips leave the same things out
+function kbPart() {
+  const vendor = at32ui.info?.vendor || 0;
+  const two = vendor ? vendor === 0x69 || !!FIRMWARE_CASEFREE[vendor]?.setup : soulChipOf(kbDevice?.productName) === "at32";
+  return two ? soulPart(leftBits) : "whole";
+}
+// Puts one of them on the keyboard, in place. why: soulparts.mjs partTitle
+async function putSoul(part, why = "") {
+  const link = kb || at32Kb, vendor = at32ui.info?.vendor || 0;
+  if (vendor === 0x69) return (await import("./w669ui.mjs")).update(link, { part, why, page: { status, flashShow, connectSoul, link: () => kb || at32Kb,
+    keyboard: () => (kbId ? { id: kbId, name: kbName } : null), dropKeyboard: () => { kb = null; kbDevice = null; at32Kb = null; } } });
+  return vendor ? cfui.soulUpdate(link, vendor, { part, why }) : at32ui.update(link, { part, why });
+}
+// The program changes from one to the other by itself (at32ui.mjs), and comes
+// back with the keyboard connected, or throws
+async function swapSoul(part, why) {
+  if (busy || !(kb || at32Kb)) throw new Error("The keyboard is not connected, or still busy.");
+  const was = swapping;
+  busy = swapping = true;
+  $("updbar").classList.add("hidden");
+  try {
+    if ((await hidDevices()).filter(isSoulDev).length > 1) throw new Error("Two Soul keyboards are plugged in. Unplug the other one first, so it is clear which one is meant.");
+    await putSoul(part, why);
+    if (!(kb || at32Kb)) throw new Error("The keyboard has not come back yet. Unplug it and plug it back in.");
+    if (kbPart() !== "whole" && kbPart() !== part) throw new Error("The keyboard still runs the Soul it had.");
+  } finally {
+    busy = false; swapping = was; flashShow(false);
+    await scan();
+    showUpdate();
+  }
+}
 async function readSoulUpdate(info, soulVer) {
   soulUpd = null;
   const link = kb || at32Kb;
@@ -2958,12 +3001,13 @@ async function readSoulUpdate(info, soulVer) {
     const v = await instantVersion(link);
     soulUpd = { name: BOARD.name, from: v.from, to: FIRMWARE_INSTANT.version, state: v.state, keeps: v.state === "newer" ? "check" : undefined, go: () => instantui.update(kb) };
   } else if (info.at32) {
-    const fw = vendor ? FIRMWARE_CASEFREE[vendor] : FIRMWARE_AT32;
+    const fw = await soulFw(vendor), setUp = at32ui.info?.state === 1;
     if (!fw) return;
     const from = buildVersion(await buildOnKeyboard(link, vendor));
     const d = from ? compareVersions(from, fw.version) : 0;
-    soulUpd = { name: "Soul AT32", from, to: fw.version, keeps: from && d <= 0 ? settingsKept(vendor, from) : "check", state: !from ? "unknown" : d < 0 ? "older" : d > 0 ? "newer" : "same",
-      go: () => (vendor ? cfui.soulUpdate(kb || at32Kb, vendor) : at32ui.update(kb || at32Kb)) };
+    if (vendor === 0x69) import("./w669ui.mjs").then((m) => m.soulHere({ id: kbId, version: from || "" })).catch(() => {});   // its box: the way back
+    soulUpd = { name: fw.name || "Soul AT32", from, to: fw.version, keeps: from && d <= 0 ? settingsKept(vendor, from) : "check", state: d < 0 ? "older" : d > 0 ? "newer" : kbPart() === "setup" && setUp ? "setup" : from ? "same" : "unknown",
+      go: () => putSoul(partFor(at32ui.info?.state === 1), soulUpd?.state === "setup" ? "full" : "") };
   } else {
     // Without a board block only the MAD68 HE Limited's own build, by its USB
     // name: Keychron, NuPhy and Wooting builds have none either
@@ -3025,20 +3069,24 @@ async function runSoulUpdate() {
 // keeps: at32version.mjs settingsKept (none: always kept). An older Soul over a
 // newer one starts its settings over when the newer one saves them another way
 const staysWords = (keeps, all) => (keeps === false ? "keys stay set up" : keeps === "check" ? "keys stay set up, but check your settings after" : all);
+const updKey = () => `${kbId} ${soulUpd?.to}${soulUpd?.state === "setup" ? " full" : ""}`;
 function showUpdate() {
-  const on = soulUpd?.state === "older" && !!(kb || at32Kb) && updHidden !== `${kbId} ${soulUpd.to}`;
+  const full = soulUpd?.state === "setup", on = (full || soulUpd?.state === "older") && !swapping && !!(kb || at32Kb) && updHidden !== updKey();
   $("updbar").classList.toggle("hidden", !on);
-  if (on) $("updtext").textContent = `A newer Soul is ready for this keyboard: ${soulUpd.to} (it has ${soulUpd.from}). It goes straight on, and your ${staysWords(soulUpd.keeps, "keys and settings stay")}. Keep it plugged in while it does.`;
+  $("updgo").textContent = full ? "Put it on" : "Update now";
+  if (on && full) $("updtext").textContent = `Your keys are set up, and the full Soul is ready for this keyboard. It adds the gamepad, macros, full press, Quick Stop, Multi-tap and Lowest point mode. It takes about 20 seconds, and your ${staysWords(soulUpd.keeps, "keys and settings stay")}. Keep it plugged in while it goes on.`;
+  else if (on) $("updtext").textContent = `A newer Soul is ready for this keyboard: ${soulUpd.to} (it has ${soulUpd.from}). It goes straight on, and your ${staysWords(soulUpd.keeps, "keys and settings stay")}. Keep it plugged in while it does.`;
 }
 $("updgo").addEventListener("click", runSoulUpdate);
-$("updlater").addEventListener("click", () => { updHidden = `${kbId} ${soulUpd?.to}`; showUpdate(); });
+$("updlater").addEventListener("click", () => { updHidden = updKey(); showUpdate(); });
 // The card's line and button
 const updateLine = () => (!soulUpd ? "" : soulUpd.state === "older" ? ` It has ${soulUpd.name} ${soulUpd.from}; ${soulUpd.to} is ready to go on.`
+  : soulUpd.state === "setup" ? " It still has the setup version of Soul, which finds the keys. The full one is ready to go on."
   : soulUpd.state === "same" ? ` It has the newest one this program has (${soulUpd.to}).`
   : soulUpd.state === "newer" ? ` It has ${soulUpd.name} ${soulUpd.from}, newer than this program's ${soulUpd.to}: get the newest Soul HE.`
   : ` This program can't tell which ${soulUpd.name} it has, maybe a newer one; it comes with ${soulUpd.to}.`);
-const updateAction = () => [soulUpd.state === "older" ? `Update to ${soulUpd.name} ${soulUpd.to}` : `${soulUpd.state === "same" ? "Reinstall" : "Install"} ${soulUpd.name} ${soulUpd.to}`,
-  async () => { if (!soulUpd) return; if (soulUpd.state === "older" || confirm(`Put ${soulUpd.name} ${soulUpd.to} on the keyboard${soulUpd.state === "newer" ? `, over the newer ${soulUpd.from}` : ""}?\n\nYour ${staysWords(soulUpd.keeps, "keys and settings stay on it")}. It takes under a minute; keep it plugged in.`)) await runSoulUpdate(); }];
+const updateAction = () => [soulUpd.state === "setup" ? `Put the full ${soulUpd.name} ${soulUpd.to} on` : soulUpd.state === "older" ? `Update to ${soulUpd.name} ${soulUpd.to}` : `${soulUpd.state === "same" ? "Reinstall" : "Install"} ${soulUpd.name} ${soulUpd.to}`,
+  async () => { if (!soulUpd) return; if (["older", "setup"].includes(soulUpd.state) || confirm(`Put ${soulUpd.name} ${soulUpd.to} on the keyboard${soulUpd.state === "newer" ? `, over the newer ${soulUpd.from}` : ""}?\n\nYour ${staysWords(soulUpd.keeps, "keys and settings stay on it")}. It takes under a minute; keep it plugged in.`)) await runSoulUpdate(); }];
 const isSoulDev = (d) => d.vendorId === SOUL_USB.vendorId && d.productId === SOUL_USB.productId && hasPage(d, SOUL_USB.usagePage);
 // Connect to this Soul keyboard (once: several ways in may ask at the same time)
 let justInstalled = false;
@@ -3180,7 +3228,9 @@ async function connected(transport, isPretend, device = null) {
   proofOn = !!info.proof;
   const minor = info.soul ? +info.soul.split(".")[1] : v207 ? 7 : gameKeys ? 6 : 4;
   if (minor !== soulMinor) { soulMinor = minor; fillKc(); drawPalette(); }
-  leftOut = info.leftOut || 0; showSmall(leftOut);
+  leftBits = info.leftOut || 0;
+  leftOut = leftBits & ~LEFT.FINDER;   // (no key finder: nothing on these pages)
+  showSmall(leftOut);
   let noPicture = false;
   if (info.at32) {
     // Soul AT32: the wiring comes from the key finder; until it has run,
@@ -3224,7 +3274,8 @@ async function connected(transport, isPretend, device = null) {
   travelUm = info.travelUm || 4000; ultraPoint = info.ultraPoint;
   // Tournament mode is gone: off on a keyboard an older program left it on
   $("techsmall")?.remove();
-  if (leftOut) $("techfacts").insertAdjacentHTML("afterend", `<p class="note" id="techsmall">${smallNote}</p>`);
+  if (leftOut) $("techfacts").insertAdjacentHTML("afterend", `<p class="note" id="techsmall">${kbPart() === "setup" ? setupNote : smallNote}</p>`);
+  if (kbPart() === "setup" && !gameKeys) showSmall(leftOut | LEFT.EXTRAS);   // Quick Stop and Multi-tap come with the full one
   const tm = await retireTournament(kb, info, BOARD.numLayers);
   if (tm.was || tm.stuck) $("tmgonetext").textContent = tm.stuck ? STUCK_TEXT : GONE_TEXT;
   $("tmgone").classList.toggle("hidden", !(tm.was || tm.stuck));
@@ -3364,7 +3415,7 @@ const program = createProgram({ $, desktop, status, woke,
 wireFeedback({ desktop, info: program.info, details: async () => (kb ? testReport(ctx208, { keyTest: keyTestResult, speed: usbLink.words, calib, ghost, events: eventLog, firmware: $("devfw").textContent, program: document.title, settings: setupName() }) : ""),
   about: () => ({ keyboard: kb || at32Kb ? `${kbName || kbDevice?.productName || ""}${pretend ? " (pretend)" : ""}` : "", version: kb || at32Kb ? $("devfw").textContent : "", step: ["live", "check", "fired"].includes(page) ? "Test page" : "" }) });
 // The wizard for any other keyboard, when this program has it (app/addkb)
-shell.addKb({ scan, connectSoul, link: () => kb || at32Kb, soul: () => (at32Kb ? { setUp: false } : kb && document.body.classList.contains("connected") ? { setUp: true, finds: !!BOARD.at32 } : null),
+shell.addKb({ scan, connectSoul, link: () => kb || at32Kb, moving: () => swapping, soul: () => (at32Kb ? { setUp: false } : kb && document.body.classList.contains("connected") ? { setUp: true, finds: !!BOARD.at32 } : null),
   // Finished: the old settings first when they wait to be brought across, else the first steps on Actuation
   picture: () => (kb && !pretend ? { layout: BOARD.layout, codes: keymap[0] || BOARD.defaultKeymap[0], name: keyName } : null),
   findAgain: () => at32ui.forget(kb || at32Kb), done: () => { $("nextstep").classList.remove("hidden"); $("caliboffer").innerHTML = "";

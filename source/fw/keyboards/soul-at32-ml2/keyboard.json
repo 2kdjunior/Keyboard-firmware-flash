@@ -845,6 +845,7 @@
   },
   "_soul": {
     "defines": {
+      "SOUL_NO_FINDER": "1",
       "SOUL_SPEED_MIN_DT_US": "200u",
       "SOUL_ROOM": "1"
     },

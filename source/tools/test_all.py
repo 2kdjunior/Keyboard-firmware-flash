@@ -83,17 +83,19 @@ ARGS = {
 # Checks that also read a build. "also": they pass without it (and say so),
 # so they run once in their group and once more, in "emu", with the build.
 NEEDS = {
-    "casefree_check": ["soul-at32", "soul-at32-ml2", "soul-at32-ry"],
+    "casefree_check": ["soul-at32", "soul-at32-ml2", "soul-at32-ml2-setup", "soul-at32-ry"],
     "at32_keyprint_ui": ["soul-at32-ry"],
 }
 ALSO = {
     "bytech_check": ["soul-bytech"], "hpmisp_check": ["soul-hpm"], "mchose_check": ["soul-n32g"],
     "nations_check": ["soul-n32h"], "nuvoton_check": ["soul-m480"], "ry6602_check": ["soul-ch58x"],
-    "w669_check": ["w669-at32"], "wooting60_check": ["wooting-60he-plus"], "wooting80_check": ["wooting-80he"],
+    "w669_check": ["w669-at32", "w669-at32-setup"], "wooting60_check": ["wooting-60he-plus"], "wooting80_check": ["wooting-80he"],
     "sparklink_check": ["soul-hpm-sparklink"],
 }
 # One file, several runs: name -> [(suffix, environment)]
 RUNS = {
+    "casefree_ui": [("", {"ONLY": "A-H"}), ("twofiles", {"ONLY": "I"})],
+    "soul_update_ui": [("", {"ONLY": "A,B,C,D,E,F,G,H,I,J,K"}), ("twofiles", {"ONLY": "L,M,N,O"})],
     "at32_wire_ui": [(b, {"BOARD": b}) for b in ("keychron", "rypower", "rydrive", "rydriveadc", "ryrows")],
     "at32_lights_ui": [("bridge", {}), ("js", {"MOCK": "js"})],
 }
@@ -101,7 +103,7 @@ RUNS = {
 # rest get their own folder's build and its firmware.elf
 E = "{b:%s}/firmware.elf"
 EMU = {
-    "soul-at32/tests/check_vendor_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"]), ("soul-at32-ry", [E % "soul-at32-ry"])],
+    "soul-at32/tests/check_vendor_emu.py": [(k, [E % k]) for k in ("soul-at32-ml2", "soul-at32-ml2-setup", "soul-at32-ry")],
     "soul-at32/tests/kp_emu.py": [("soul-at32-ry", [E % "soul-at32-ry"])],
     "soul-at32/tests/chain_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"]),
                                      ("soul-at32", [E % "soul-at32", "--only", "faults,timing,live,behind"], "_plain")],
@@ -113,6 +115,7 @@ EMU = {
                                          ("soul-at32-ml2", [E % "soul-at32-ml2", "hold=1", "--check"], "_held"),
                                          ("soul-at32-ry", [E % "soul-at32-ry", "--check"]),
                                          ("w669-at32", [E % "w669-at32", "--check"])],
+    "w669-at32/tests/check_w669_emu.py": [(k, [E % k]) for k in ("w669-at32", "w669-at32-setup")],
     "mad68he-limited/tests/check_31_live_emu.py": [("mad68he-limited", [E % "mad68he-limited", "--short"]),
                                                    ("mad68he-limited", [E % "mad68he-limited"], "_long")],
     "soul-ch32v/tests/check_ch32v_emu.py": [(k, ["{b:%s}" % k]) for k in

@@ -2,10 +2,14 @@
 // Soul AT32, put the saved copy back) and the key finder wizard.
 //
 // ctx: { $, status(text, kind), desktop, flashShow(on, title, frac, text),
-//        setBusy(on), connectSoul(), sleepMs(ms), onLights(),
+//        setBusy(on), connectSoul(), sleepMs(ms), onLights(), rescan(),
 //        onFound() (the keys are saved, the keyboard restarts),
 //        keyboard() -> { id, name } of the Soul keyboard connected, or null,
-//        link() -> the connection to that keyboard, or null }
+//        link() -> the connection to that keyboard, or null,
+//        part() -> which Soul AT32 file is on it (small.mjs soulPart),
+//        swap(part, why) puts the other one on in place (soulparts.mjs) and
+//        comes back connected, or throws; moving(on): while that goes on;
+//        soulBack() -> is that keyboard running Soul again? }
 //
 // The whole-chip copy belongs to one keyboard: the copy saved in this
 // session goes to the Soul AT32 keyboard that comes up after the install
@@ -22,6 +26,7 @@ import { decodeBlock, siteStep, siteAddr, siteInput } from "./at32block.mjs";
 import { readyMapFor, readyLights } from "./at32maps.mjs";
 import { shapeKeys, SHAPE_IDS, ENTER_KINDS, shapeId, shapeName, likelyEnter, keyPos, withHeights, withLiveFn } from "./at32layouts.mjs";
 import { FIRMWARE_AT32 } from "./devices.mjs";
+import { partFor, partTitle, readPart } from "./soulparts.mjs";
 import { readFlash, buildOnKeyboard, buildOfFile, buildVersion } from "./at32version.mjs";
 import {
   At32Lights, LightError, mapLights, buildLights, wiringPins, readWiring, lightsReport, lightingAvailable, decodeLight, LIGHT_OPS,
@@ -39,9 +44,10 @@ const STOCK_KEY = "soulhe-at32-stock";        // the newest whole-chip copy of a
 const STOCK_META = "soulhe-at32-stock-meta";  // { name, size, kind, sha, when, file, kb, kbName }; file: it is in Documents too
 const OTHERS_KEY = "soulhe-at32-stock-others"; // [{ ...the same, data }]: stock copies with no file, and the last copy of a chip with Soul on it
 const FOUND_KEY = (serial) => `soulhe-finder-${serial}`; // the last key finder run on this keyboard (to go on with, or to put one key right later): { wiring, shape, enter, name, i, extras, skipped, keys: [{ index, place, delta }] }
-const UPDATING_KEY = "soulhe-at32-updating";  // { id, name, setUp, setup, build } while an update is not finished
+const UPDATING_KEY = "soulhe-at32-updating";  // { id, name, setUp, setup, build, part, why } while an update is not finished
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
 const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+const SWAP_NOTE = "The key finder is in the setup version of Soul, so that goes on first. The keyboard restarts by itself: about 20 seconds, leave it plugged in. When your keys are set up, the full Soul comes back on by itself.";
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const $q = (el, sel) => el.querySelector(sel);
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -79,8 +85,8 @@ async function sha256(bytes) {
 
 // Soul's own image, or half of one, is no way back to stock
 const isStock = (c) => !["soul", "part", "instant"].includes(c.kind);
-// The first page is empty or Soul's (soul: its image), whole or cut off
-const startsCut = (chip, soul) => chip.subarray(0, PAGE).every((v, i) => v === 0xff || v === soul[i]);
+// The first page is empty or Soul's (souls: its images), whole or cut off
+const startsCut = (chip, souls) => [[], ...souls].some((soul) => chip.subarray(0, PAGE).every((v, i) => v === 0xff || v === soul[i]));
 
 // Both say which keyboard they are for (USB ID), and it is not the same one.
 // The maker's own start program is the same on all of these.
@@ -95,19 +101,19 @@ function otherModel(now, copy) {
 //   "blank"  nothing on it can tell
 //   "mixed"  some of it is the copy's, some is not (another one of the same model?)
 //   "other"  none of it is the copy's
-function fit(now, copy, soul) {
-  const cut = startsCut(now, soul), soulOn = cut || describeDump(now).kind === "soul", began = now.subarray(0, PAGE).some((v) => v !== 0xff);
+function fit(now, copy, souls) {
+  const cut = startsCut(now, souls), soulOn = cut || describeDump(now).kind === "soul", began = now.subarray(0, PAGE).some((v) => v !== 0xff);
   let mine = 0, not = 0;
   for (let at = 0; at < now.length; at += PAGE) {
-    let empty = true, bare = true, own = true, ours = true;
+    let empty = true, bare = true, own = true;
     for (let i = at; i < at + PAGE; i++) {
       const b = now[i];
       if (copy[i] !== 0xff) bare = false;
       if (b === 0xff) continue;
       empty = false;
       if (b !== copy[i]) own = false;
-      if (b !== soul[i]) ours = false;
     }
+    const ours = souls.some((soul) => { for (let i = at; i < at + PAGE; i++) if (now[i] !== 0xff && now[i] !== soul[i]) return false; return true; });
     const past = at >= FIRMWARE_AT32.kb * 1024;   // Soul never writes here
     if (empty) { if (past && soulOn && began && !bare) not++; } else if (ours) continue; else if (own) mine++; else if (past || !soulOn) not++;
   }
@@ -119,9 +125,10 @@ export function createAt32UI(ctx) {
   // The whole-chip copy read in THIS session: Soul only goes on after one
   let session = null; // { bytes, size, kind, sha, name, installed, kb, kbName }
   let dfuBusy = false;
-  // { id, name, setUp, setup, build }: sent to recovery mode for a newer Soul
-  // AT32, not finished yet. Kept, so it can be finished after the program was
-  // closed. setup, build: its key setup page and its program, to know it again
+  // { id, name, setUp, setup, build, part, why }: sent to recovery mode for
+  // another Soul AT32, not finished yet. Kept, so it can be finished after the
+  // program was closed. setup, build: its key setup page and its program, to
+  // know it again. part, why: the file it is getting, and what for
   let updating = null;
   try { updating = JSON.parse(localStorage.getItem(UPDATING_KEY) || "null"); } catch { /* unreadable */ }
   function setUpdating(v) {
@@ -290,7 +297,7 @@ export function createAt32UI(ctx) {
     const dfu = await openDfu(dev);
     const bytes = await readAll(dfu, "Saving the whole chip");
     let what = describeDump(bytes);
-    if (what.kind !== "empty" && what.kind !== "instant" && what.kind !== "soul" && startsCut(bytes, await soulImage().catch(() => new Uint8Array(0))))
+    if (what.kind !== "empty" && what.kind !== "instant" && what.kind !== "soul" && startsCut(bytes, await soulImages().catch(() => [])))
       what = { kind: "part", text: "Its start is empty or half written, so this is not a copy of the stock firmware." };
     if (what.kind === "empty") {
       dfuBusy = false; ctx.setBusy(false); ctx.flashShow(false);
@@ -329,7 +336,7 @@ export function createAt32UI(ctx) {
     if (session.kind === "instant") throw new Error("This is a Soul Instant 68. Soul AT32 can't read its keys: press Load Soul Instant 68. Nothing was written.");
     if (!confirm(`Install Soul AT32 ${FIRMWARE_AT32.version}?\n\nThe chip's own program is replaced. The copy you just saved (${session.name}) puts it back with one button, from this same recovery mode.\n\nAfter it restarts, the key finder asks you to press every key once.`)) return;
     dfuBusy = true; ctx.setBusy(true);
-    const fw = desktop ? await desktop.readBundled(FIRMWARE_AT32.file) : new Uint8Array(await (await fetch(FIRMWARE_AT32.file)).arrayBuffer());
+    const { bytes: fw } = await readPart(FIRMWARE_AT32, "setup", { desktop });   // no key works yet: the one with the key finder
     const dfu = await openDfu(dev);
     const size = FIRMWARE_AT32.kb * 1024;
     if (dfu.layout.size < size) throw new Error(`This chip has ${dfu.layout.size / 1024} KB; Soul AT32 needs ${FIRMWARE_AT32.kb} KB. Nothing was written.`);
@@ -352,29 +359,33 @@ export function createAt32UI(ctx) {
     render();
   }
 
-  const bundled = async () => (desktop ? desktop.readBundled(FIRMWARE_AT32.file) : new Uint8Array(await (await fetch(FIRMWARE_AT32.file)).arrayBuffer()));
-
-  // The first 128 KB of a chip with Soul AT32 freshly on it
-  async function soulImage() {
-    const image = new Uint8Array(FIRMWARE_AT32.kb * 1024).fill(0xff);
-    image.set((await bundled()).subarray(0, image.length));
-    return image;
+  // The first 128 KB of a chip with Soul AT32 freshly on it, for each of the two files
+  async function soulImages() {
+    const list = [];
+    for (const part of ["everyday", "setup"]) {
+      const image = new Uint8Array(FIRMWARE_AT32.kb * 1024).fill(0xff);
+      image.set((await readPart(FIRMWARE_AT32, part, { desktop })).bytes.subarray(0, image.length));
+      list.push(image);
+    }
+    return list;
   }
 
   // A newer Soul AT32 on a keyboard that already runs it: Soul restarts in the
   // chip's recovery mode by itself (no BOOT pad), and only the program part is
-  // written, so the key setup and settings after it stay.
-  async function update(kb) {
+  // written, so the key setup and settings after it stay. The other of the two
+  // files goes on the same way. part: which one (none: what the keyboard needs,
+  // soulparts.mjs partFor); why: soulparts.mjs partTitle
+  async function update(kb, { part, why = "" } = {}) {
     if ((await recoveryDevices()).length) throw new Error("Another keyboard is plugged in and in recovery mode. Unplug it first, so the update goes to the right keyboard. Nothing was changed.");
-    const fw = await bundled();
-    if (fw.length > PROGRAM_KB * 1024) throw new Error("This Soul AT32 file is too big to go on by itself. Nothing was changed.");
     const setUp = lastInfo?.state === 1;
+    const fw = await readPart(FIRMWARE_AT32, part || partFor(setUp), { desktop, must: why === "keys" });
+    if (fw.bytes.length > PROGRAM_KB * 1024) throw new Error("This Soul AT32 file is too big to go on by itself. Nothing was changed.");
     const page = await readFlash(kb, SETUP_AT, PAGE).catch((e) => { if (setUp) throw e; return null; });
     if (setUp && new TextDecoder().decode(page.subarray(0, 8)) !== "SOULAT32"
       && !confirm(`This keyboard's Soul AT32 is very old and keeps its key setup in another place, so the keys have to be set up again after the update.\n\nUpdate to ${FIRMWARE_AT32.version} anyway?`)) return;
-    setUpdating({ ...(ctx.keyboard?.() || {}), setUp, setup: page && await sha256(page), build: await buildOnKeyboard(kb, 0) });
+    setUpdating({ ...(ctx.keyboard?.() || {}), setUp, setup: page && await sha256(page), build: await buildOnKeyboard(kb, 0), part: fw.part, why });
     recoveryFrom = ctx.keyboard?.() || null;
-    ctx.flashShow(true, `Updating to Soul AT32 ${FIRMWARE_AT32.version}`, 0, "Restarting the keyboard in recovery mode");
+    ctx.flashShow(true, partTitle(why, "Soul AT32", FIRMWARE_AT32.version), 0, "Restarting the keyboard in recovery mode");
     try { await kb.cmd(2); } catch { /* restarting */ }   // libhmk COMMAND_BOOTLOADER
     let dev = null;
     for (let t = 0; t < 15000 && !dev; t += 250) { await ctx.sleepMs(250); [dev] = await recoveryDevices(); }
@@ -389,7 +400,7 @@ export function createAt32UI(ctx) {
     const name = updating.name || "the keyboard Soul was being updated on";
     const chip = await dfu.read(0x08000000, 0x8000 + PAGE);
     if (describeDump(chip).kind === "instant") throw new Error("The keyboard in recovery mode is a Soul Instant 68, not the one being updated. Nothing was written.");
-    const build = buildOfFile(chip, 0), begun = startsCut(chip, soul);
+    const build = buildOfFile(chip, 0), begun = startsCut(chip, [soul]);
     const page = await dfu.read(SETUP_AT, PAGE);
     // (a key setup there: half of a Soul this program doesn't carry, from an update an older one began)
     if (!begun && build !== updating.build && !buildVersion(build) && new TextDecoder().decode(page.subarray(0, 8)) !== "SOULAT32") {
@@ -401,9 +412,10 @@ export function createAt32UI(ctx) {
     return confirm(`Is this ${name}?\n\nThe program can't tell from what is on its chip. Press OK only if you are sure: the update is finished then. On another keyboard it would replace the firmware without a copy of it.`);
   }
   async function finishUpdate(dev) {
-    const title = `Updating to Soul AT32 ${FIRMWARE_AT32.version}`, { setUp } = updating;
+    const { setUp, why = "" } = updating, title = partTitle(why, "Soul AT32", FIRMWARE_AT32.version);
     dfuBusy = true; ctx.setBusy(true);
-    const fw = await bundled();
+    // The file it began with (an older program's update doesn't say: by what the keyboard needs)
+    const { bytes: fw, part } = await readPart(FIRMWARE_AT32, updating.part || partFor(setUp), { desktop, must: why === "keys" });
     const dfu = await openDfu(dev);
     const image = new Uint8Array(PROGRAM_KB * 1024).fill(0xff);
     image.set(fw);
@@ -422,11 +434,12 @@ export function createAt32UI(ctx) {
     await ctx.sleepMs(1500);
     ctx.flashShow(false);   // before it connects: that sets which buttons work
     await ctx.connectSoul();
-    dfuBusy = false; ctx.setBusy(false);
+    dfuBusy = false; ctx.setBusy(false); ctx.rescan?.();   // (no card was drawn while it was busy)
     const now = ctx.link?.(), kept = setUp && now && lastInfo?.state === 1;
     if (!now) status(`Soul AT32 ${FIRMWARE_AT32.version} is written and checked. If the keyboard does not show up, unplug it and plug it back in.`, "ok");
     else if (setUp && !kept) status(`Soul AT32 ${FIRMWARE_AT32.version} is on, but it could not use the old key setup: set the keys up again below.`, "bad");
-    else status(`Done: Soul AT32 ${FIRMWARE_AT32.version} is on the keyboard.${kept ? " Your keys and settings stayed on it." : ""}`, "ok");
+    else if (part === "setup" && why === "keys") status(`Soul is ready to find your keys.${kept ? " The keys you have still work until then: press Forget the wiring and find the keys again." : ""}`, "ok");
+    else status(`Done: ${why === "full" ? "the full " : ""}Soul AT32 ${FIRMWARE_AT32.version} is on the keyboard.${kept ? " Your keys and settings stayed on it." : ""}`, "ok");
     render();
   }
 
@@ -437,9 +450,9 @@ export function createAt32UI(ctx) {
     if (!right.length) throw new Error(`That copy is ${all[0].bytes.length / 1024} KB but this chip holds ${size / 1024} KB: it is from a different keyboard. Nothing was written. Pick the copy you saved from this one.`);
     const now = await dfu.read(0x08000000, size, (f) => ctx.flashShow(true, "Checking the chip", f, `Is it the keyboard this copy is from? ${Math.round(f * 100)}%`));
     ctx.flashShow(false);
-    const soul = await soulImage().catch(() => new Uint8Array(0)), from = recoveryFrom, onChip = describeDump(now), here = (c) => same(c.bytes, now);
+    const souls = await soulImages().catch(() => []), from = recoveryFrom, onChip = describeDump(now), here = (c) => same(c.bytes, now);
     const order = ["same", "blank", "mixed", "other"], own = (c) => !!(c.kb && from && c.kb === from.id);
-    const rated = right.map((c) => ({ c, is: otherModel(now, c.bytes) ? "other" : fit(now, c.bytes, soul) }))
+    const rated = right.map((c) => ({ c, is: otherModel(now, c.bytes) ? "other" : fit(now, c.bytes, souls) }))
       .sort((a, b) => order.indexOf(a.is) - order.indexOf(b.is) || own(b.c) - own(a.c));
     // What is on the chip already is only put back when there is nothing else
     let list = rated.filter((r) => !here(r.c));
@@ -452,7 +465,7 @@ export function createAt32UI(ctx) {
         : is === "other" ? "This chip does not match this copy, so it looks like another keyboard.\n\n" : "";
       if (is !== "same") onlyOne(await recoveryDevices(), "in recovery mode");   // it can't say which one it is
       if (!doubt && (picked || c === session || own(c))) return c;
-      if (is === "other" && isStock(onChip) && !startsCut(now, soul) && ![session, ...savedCopies()].some((k) => k && here(k)))
+      if (is === "other" && isStock(onChip) && !startsCut(now, souls) && ![session, ...savedCopies()].some((k) => k && here(k)))
         throw new Error("This chip holds another firmware than the copy, so it looks like another keyboard. Nothing was written. Unplug it and plug in the right one. If this is the right one, press Save the whole chip first, then try again.");
       if (confirm(`${doubt}${picked ? `This copy is the file you picked (${c.name}).` : `${c.kb ? `This copy was saved from ${c.kbName || "another keyboard"}` : "The program doesn't know which keyboard this copy was saved from"}${c.when ? ` (${c.when})` : ""}.`}\n\nPut it back only if this chip is that same keyboard. Is it?`)) return c;
     }
@@ -579,20 +592,34 @@ export function createAt32UI(ctx) {
     const shapes = () => { const now = $("fshape").value || was?.shape || SHAPE_IDS[0]; $("fshape").innerHTML = SHAPE_IDS.map((id) => `<option value="${id}"${id === now ? " selected" : ""}>${esc(shapeName(shapeId(id, $("fenter").value)))}</option>`).join(""); };
     shapes(); $("fenter").addEventListener("change", shapes);
     startButtons(true);
-    // (a run that ends after the keyboard came back has nothing to say any more)
-    const me = fs, fail = (e) => { if (!fs || fs === me) finderFail(e); };
-    $("fstart").addEventListener("click", () => startFinder().catch(fail));
-    $("fresume").addEventListener("click", () => startFinder(unfinished()).catch(fail));
+    $("fstart").addEventListener("click", () => beginFinder(false));
+    $("fresume").addEventListener("click", () => beginFinder(true));
     $("fpic").addEventListener("click", (e) => { const d = e.target.closest("[data-i]"); if (d && fs?.abort && fs.picking) { fs.to = +d.dataset.i; fs.abort.abort(); } });
-    $("fmap")?.addEventListener("click", () => useReadyMap(map).catch(fail));
+    $("fmap")?.addEventListener("click", () => runFinder(() => useReadyMap(map)));
     $("fskip").addEventListener("click", () => { if (fs) { fs.skip = true; fs.abort?.abort(); } });
     $("fback").addEventListener("click", () => { if (fs) { fs.back = true; fs.abort?.abort(); } });
     $("ffinish").addEventListener("click", () => { if (fs) { fs.finish = true; fs.abort?.abort(); } });
     $("fstop").addEventListener("click", () => { if (fs) { fs.stop = true; fs.abort?.abort(); } });
     $("freport").addEventListener("click", () => saveReport(finder).catch((e) => { ctx.setBusy(false); ctx.flashShow(false); status("The finder report stopped: " + e.message, "bad"); }));
+    if (ctx.part?.() === "everyday") $("freport").parentElement.classList.add("hidden");   // (nothing in it can look at the pins)
     const why = { 2: "Its saved wiring is damaged.", 3: "A pin of its saved wiring failed the safety check at start (something else drives it).",
       4: "Its column counter has no reset line and could not line itself up with the keys at start." }[info.state];
     status(why ? `Soul AT32 is on the keyboard but does not scan: ${why} Run the key finder again.` : map ? "Soul AT32 is on the keyboard. Set up its keys below." : "Soul AT32 is on the keyboard. Run the key finder to set it up.", why ? "bad" : "ok");
+  }
+
+  // (a run that ends after the keyboard came back has nothing to say any more)
+  function runFinder(go) { const me = fs; return go().catch((e) => { if (!fs || fs === me) finderFail(e); }); }
+  // The everyday Soul AT32 has no key finder in it. The setup one goes on
+  // first, in place, and this card is drawn again for it: same shape, same name
+  async function beginFinder(resume) {
+    if (ctx.part?.() === "everyday") {
+      const chosen = ["fshape", "fenter", "fname"].map((id) => $(id).value);
+      if (!confirm(`Get Soul ready to find your keys?\n\n${SWAP_NOTE}`)) return;
+      try { await ctx.swap("setup", "keys"); } catch (e) { status(`The key finder could not start. ${e.message}`, "bad"); return; }
+      if (!fs || ctx.part() === "everyday") return;
+      ["fenter", "fshape", "fname"].forEach((id, i) => { $(id).value = chosen[[1, 0, 2][i]]; if (!i) $(id).dispatchEvent(new Event("change")); });
+    }
+    await runFinder(() => startFinder(resume ? unfinished() : null));
   }
 
   async function saveReport(finder) {
@@ -705,7 +732,7 @@ export function createAt32UI(ctx) {
     if ($("fname").value === "My keyboard") $("fname").value = map.name;
     await finish();
     // Connected again with its keys: the lights straight after
-    if (lt?.map && canChip() && !lt.info.saved) await turnOnLights().catch(lightsFail);
+    if ((!ctx.link || ctx.link()) && lt?.map && canChip() && !lt.info.saved) await turnOnLights().catch(lightsFail);
   }
 
   // was: an unfinished run to go on with (unfinished)
@@ -872,14 +899,32 @@ export function createAt32UI(ctx) {
     $("fask").textContent = "Saved. The keyboard restarts with its keys working.";
     status(`Key finder done: ${fs.keys.length} keys saved on the keyboard. Reconnecting…`, "ok");
     hideFinder();
-    await ctx.sleepMs(2000);
-    ctx.setBusy(false);   // not before: the restart would connect by itself and skip what is next
-    await ctx.connectSoul();
+    const more = ctx.part?.() === "setup";
+    if (more) ctx.moving?.(true);
+    try {
+      await ctx.sleepMs(2000);
+      ctx.setBusy(false);   // not before: the restart would connect by itself and skip what is next
+      await ctx.connectSoul();
+      if (more && ctx.link?.() && lastInfo?.state === 1) await fullSoul();
+    } finally { if (more) ctx.moving?.(false); }
+  }
+
+  // The keys are found, so the setup file has done its work: the everyday one
+  // goes on by itself, in place. The keys work with either.
+  async function fullSoul() {
+    status("Your keys are set up. Now the full Soul goes on: about 20 seconds, leave the keyboard plugged in.", "ok");
+    try { await ctx.swap("everyday", "full"); } catch (e) {
+      if (await ctx.soulBack?.()) status(`Your keys are set up and they work, but the full Soul is not on yet. ${e.message} To try again, press Put it on at the top of this page.`, "bad");
+      else status(`Your keys are saved on the keyboard, but the full Soul is not on yet, and the keyboard does not type until it is. ${e.message} Leave it plugged in and press the first button on its card on this page. Your keys stay.`, "bad");
+    }
   }
 
   // Soul AT32 card actions (Home page, keyboard connected and set up)
   async function forget(kb) {
-    if (!confirm("Forget this keyboard's wiring and set up its keys again?\n\nNo key works until that is done. Your Soul settings are reset.")) return;
+    const swap = ctx.part?.() === "everyday";
+    if (!confirm(`Forget this keyboard's wiring and set up its keys again?\n\nNo key works until that is done. Your Soul settings are reset.${swap ? `\n\n${SWAP_NOTE}` : ""}`)) return;
+    // First, while the keys still work: if that fails, nothing is forgotten
+    if (swap) { await ctx.swap("setup", "keys"); kb = ctx.link(); }
     const f = new At32Finder(kb);
     await f.forget();
     await showFinder(f, await f.info());

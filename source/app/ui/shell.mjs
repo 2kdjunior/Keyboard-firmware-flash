@@ -137,6 +137,9 @@ export function createShell({ $, goPage }) {
   // The key finder just ended in the wizard: its last step, press every key, comes
   // next, also when Soul was put on another day
   function stay() { if ($("addkb").offsetParent) busy = true; }
+  // The keyboard waits for its firmware: its card on the page says how to go on,
+  // so the wizard lets go of it
+  function letGo() { if (wiz?.leave) wiz.leave(); else leave(); }
   // A Soul keyboard connected: true when the wizard put it there and still has steps to show
   function wizardStays() { document.body.classList.toggle("adding", busy); return busy; }
   $("addother").addEventListener("click", async () => {
@@ -148,5 +151,5 @@ export function createShell({ $, goPage }) {
     el.scrollIntoView({ block: "start" });
   });
 
-  return { status, profiles, addKb, stay, wizardStays, guiding };
+  return { status, profiles, addKb, stay, letGo, wizardStays, guiding };
 }

@@ -38,7 +38,7 @@ from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_MEM_WRITE, UC_MODE_MCLASS
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_SP
 
 ELF = Path(sys.argv[1]).resolve()
-RAW = ELF.with_name("w669-at32.bin")
+RAW = ELF.with_name(ELF.parent.name + ".bin")
 ROOT = Path(__file__).resolve().parents[4]
 spec = importlib.util.spec_from_file_location("w669_extract", ROOT / "tools" / "w669_extract.py")
 wx = importlib.util.module_from_spec(spec)

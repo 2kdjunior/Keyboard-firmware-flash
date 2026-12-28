@@ -21,11 +21,16 @@
 //  G. A keyboard already in RongYuan's update mode (3151:502A, program
 //     erased): Install a firmware file takes the maker's update file too.
 //  H. Other keyboards plugged in next to the one that is written.
+//  I. MAD Light 60 HE: the two Soul AT32 files (devices.mjs `setup`), from the
+//     fresh install to the full Soul, and the key finder again.
 // The Soul AT32 that starts is the real finder code (sa_bridge).
 // usage: node casefree_ui.cjs   (app served on 127.0.0.1:8768 by app/run.py)
+//   ONLY=A-H or ONLY=I runs that half
 const { chromium } = require("playwright");
 const { spawn, execFileSync } = require("node:child_process");
 const path = require("node:path");
+// The two Soul AT32 files for MadLions keyboards (devices.mjs `setup`)
+const S = require("./at32_setup.cjs");
 
 const root = path.resolve(__dirname, "../..");
 const T = path.join(root, "fw/keyboards/soul-at32/tests");
@@ -111,8 +116,22 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
       if (q[0] === 0xd8) r[21] = vendor;
       return r;
     };
-    const fk = fakeKeyboard({ at32: { numKeys: 110, extra } });
+    const part = () => (vendor === 1 ? window.__part(chip, 0x10000, "ml2") : "");
+    (window.__soulParts ||= []).push(part());
+    // Its keys are set up: the keyboard as its wiring block says
+    let at32 = { numKeys: 110, extra };
+    if (ml.keys) {
+      const { Keyboard } = await import("/protocol.mjs"), { At32Finder } = await import("/at32finder.mjs"), { decodeBlock } = await import("/at32block.mjs");
+      const f = new At32Finder(new Keyboard(bridgeTx, 110)), info = await f.info();
+      window.__log.push("keys:" + info.state);
+      if (info.state === 1) {
+        const blk = decodeBlock(await f.readBlock()), trns = new Array(blk.numKeys).fill(1);
+        at32 = { numKeys: blk.numKeys, keymap: [blk.keymap[0], blk.keymap[1], trns, trns], pairs: [[blk.keys.a, blk.keys.d], [blk.keys.w, blk.keys.s]], extra };
+      }
+    }
+    const fk = fakeKeyboard({ at32, part });
     const d = new Dev(0x1209, 0x0001, "Soul AT32 HE", [[0xffab, 1]], { report: async (dd, q) => {
+      if (q[0] === 1 && ml.keys) { later(50, () => { drop(d); later(300, () => soulBoots(vendor, toUpdater)); }); return; }
       if (q[0] === 0xd7) {
         window.__log.push("leave:" + q[1]);
         if (q[1] === 1) await window.__bridge("M ry");   // Soul's own pages wiped
@@ -149,7 +168,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
     dv.setUint32(10, img.length); file.set(img, 14);
     let s = 0; for (const b of img) s = (s + b) >>> 0; dv.setUint32(14 + img.length, (0x55555555 - s) >>> 0);
     window.__ml2Stock = img;
-    let soulBytes = null, testBytes = null;
+    let testBytes = null;
     const stock = () => new Dev(0x373b, pid, name, [[1, 6], [0xff60, 0x61]], { report: async (d, p) => {
       if (p[0] === 0x96 && p[1] === 0x96 && p[2] === 0x96 && p[3] === 0x98) { window.__log.push("to-updater"); later(300, () => { drop(d); if (ml.second) add(new Dev(0x373b, boot, "MadLions updater", [[0xff, 1]], { report: () => { window.__log.push("second"); } })); add(updater()); }); }
     } });
@@ -164,14 +183,16 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
           if (a < 0x10000 || a + p[7] > 0x10000 + pages * 2048) { window.__log.push("bad-addr"); return; }
           chip.set(p.subarray(9, 9 + p[7]), a);
         }
+        if (p[1] === 0x03 && window.__cut && ++window.__cut > 400) return;   // stops answering half way
+        if (p[1] === 0x01) window.__cut = window.__cut > 400 ? 0 : window.__cut;
         const r = new Uint8Array(64); r[0] = 0xaa; r[1] = p[1]; r[63] = p[63];
         // the erase is answered once it is done: 33.5 ms a page on the real MAD Light 60 HE
         if (p[1] === 0x02) setTimeout(() => d.reply(r), 33.5 * pages); else d.reply(r);
         if (p[1] === 0x96) later(200, async () => {
           drop(d);
           if (ml.gone) return void window.__log.push("gone");
-          soulBytes ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-ML2-v1.20.0.bin")).arrayBuffer());
-          if (same(chip.subarray(0x10000), soulBytes)) soulBoots(1, () => add(updater()));
+          const files = window.__soulFiles ??= await Promise.all(ml.files.map(async (f) => new Uint8Array(await (await fetch("/firmware/soul-at32/" + f)).arrayBuffer())));
+          if (files.some((f) => same(chip.subarray(0x10000), f))) soulBoots(1, () => add(updater()));
           else if (same(chip.subarray(0x10000), img)) { window.__log.push("stock-back"); add(stock()); }
           else if (same(chip.subarray(0x10000), testBytes ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-ML2-test-v1.20.0.bin")).arrayBuffer()))) {
             // The start-up test build: Soul comes up, or the updater again after ml.away ms
@@ -182,7 +203,8 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
         });
       } });
     };
-    add(stock());
+    if (ml.soulOn) window.__ready = fetch("/firmware/soul-at32/" + ml.soulOn).then((r) => r.arrayBuffer()).then((x) => { chip.set(new Uint8Array(x), 0x10000); return soulBoots(1, () => add(updater())); });
+    else add(stock());
     // keyboards that were there all along: a Soul one, and a MadLions one on its stock firmware
     if (ml.gone) { add(new Dev(0x1209, 0x0001, "Soul 68 HE", [[0xffab, 1]])); add(new Dev(0x373b, 0x1057, "MAD68 HE", [[1, 6]])); }
     window.soulDesktop = {
@@ -253,8 +275,15 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
     saveFirmware: async (kind, name, bytes) => { (window.__saved ||= []).push({ kind, name, size: bytes.length }); return "C:\\Users\\you\\Documents\\Soul HE\\stock-backup"; },
     saveInfo: async (name, text) => { (window.__info ||= []).push(text); return "C:\\x"; }, saveSettings: async () => "C:\\x", onCatcher() {}, openCatcher: async () => {},
   });
-  Object.defineProperty(navigator, "hid", { value: { getDevices: async () => [...hid], requestDevice: async () => [], addEventListener: (t, f) => L[t] && L[t].push(f) } });
-  window.confirm = () => true;
+  Object.defineProperty(navigator, "hid", { value: { getDevices: async () => (await window.__ready, [...hid]), requestDevice: async () => [], addEventListener: (t, f) => L[t] && L[t].push(f) } });
+  window.__asks = []; window.confirm = (t) => { window.__asks.push(t); return true; };
+  // What the page said, and the wizard's screens, one after the other
+  window.__said = []; window.__screens = [];
+  addEventListener("DOMContentLoaded", () => new MutationObserver(() => {
+    const t = document.querySelector("#status")?.textContent, s = document.querySelector("#addkb [data-screen]")?.dataset.screen;
+    if (t && window.__said.at(-1) !== t) window.__said.push(t);
+    if (s && window.__screens.at(-1) !== s) window.__screens.push(s);
+  }).observe(document.body, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["data-screen"] }));
 };
 
 (async () => {
@@ -270,20 +299,24 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
     await (await p.$("#home .dev")).screenshot({ path: `${SHOTS}/${name}` });
     await p.evaluate(() => document.querySelectorAll("[data-ring]").forEach((e) => { e.style.outline = ""; delete e.dataset.ring; }));
   };
-  const page = async (scenario, ml) => {
-    await br.line("M ry");
+  const page = async (scenario, ml = {}, query = "?boxes") => {
+    await br.line(ml.keys ? "M ml60" : "M ry");
     const p = await b.newPage({ viewport: { width: 1180, height: 1000 }, deviceScaleFactor: SHOTS ? 2 : 1 });
     p.errs = [];
     p.on("pageerror", (e) => p.errs.push(String(e)));
     p.on("console", (m) => { if (m.type() === "error") p.errs.push(m.text()); });
     await p.exposeFunction("__bridge", (l) => br.line(l));
-    await p.addInitScript(mock, { scenario, ml, ryZipB64: ryZip.toString("base64"), ryStockB64: ryStock.toString("base64"), pkgSliceB64: pkgSlice.toString("base64") });
-    await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/?boxes");
+    await S.serve(p);
+    await p.addInitScript(S.mock);
+    await p.addInitScript(mock, { scenario, ml: { files: [S.file("ml2"), S.file("ml2", "setup")], ...ml }, ryZipB64: ryZip.toString("base64"), ryStockB64: ryStock.toString("base64"), pkgSliceB64: pkgSlice.toString("base64") });
+    await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/" + query);
     return p;
   };
   const text = async (p, sel) => (await p.textContent(sel)).replace(/\s+/g, " ");
   const waitStatus = (p, re, timeout = 60000) => p.waitForFunction((s) => new RegExp(s).test(document.querySelector("#status").textContent), re.source, { timeout });
 
+  const only = process.env.ONLY;   // "A-H" or "I": that half
+  if (only !== "I") {
   // A. MadLions MAD68 HE V2
   {
     const p = await page("ml2");
@@ -307,8 +340,9 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
     await p.waitForSelector("#finderbox:not(.hidden)", { timeout: 30000 });
     const log = await p.evaluate(() => window.__log);
     ok(log.includes("to-updater") && log.includes("soul:1") && !log.includes("bad-addr"), "stock -> MadLions updater -> Soul AT32 started: " + log.join(","));
-    ok(log.some((l) => l === `erase:${Math.ceil(require("fs").statSync(require("path").join(__dirname, "../firmware/soul-at32/Soul-AT32-ML2-v1.20.0.bin")).size / 2048)}`), "updater told to erase the image's pages (2 KB each)");
+    ok(log.some((l) => l === `erase:${Math.ceil(S.bytes("ml2", "setup").length / 2048)}`), "updater told to erase the image's pages (2 KB each)");
     ok((await p.textContent("#devname")) === "Soul AT32 (not set up)", "Soul AT32 is up, the key finder is next");
+    ok((await p.evaluate(() => window.__soulParts.join())) === "setup", "it is the setup file: the one with the key finder");
     ok(await p.evaluate(() => { for (let i = 0; i < 0x10000; i++) if (window.__chip[i] !== (i < 0x4000 ? (i * 7) & 255 : 0xff)) return false; return true; }), "nothing below 0x08010000 (bootloader, EasyFlash) was written");
     card = await text(p, "#devs .dev");
     ok(/MadLions updater/.test(card) && /Put the stock MadLions firmware back/.test(card) && /Save a copy of the whole chip/.test(card), "Soul card: back to stock, update mode, whole-chip copy");
@@ -615,6 +649,102 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
     const log = await p.evaluate(() => window.__log);
     ok(re.test(await text(p, "#status")) && !log.includes("second") && log.some((l) => /^erase/.test(l)) === !!ml.gone, `H: ${what} ${await text(p, "#status")}`);
     await p.close();
+  }
+  }
+
+  // I. The two files on a MAD Light 60 HE, whose key map is ready made: the setup
+  //    file, the keys, and the everyday file by itself; the keys again; that
+  //    last step cut off. Then the same in the wizard
+  if (only !== "A-H") {
+    const { READY_MAPS, mapKeys } = await import("../at32maps.mjs");
+    const map = READY_MAPS[0], keys = mapKeys(map), light = { pid: 0x10f6, boot: 0x2085, name: "MAD Light 60 HE", keys: true };
+    const checkKeys = async (p) => {
+      await p.click("#fmap");
+      for (const l of map.check) {
+        await p.waitForFunction((x) => document.querySelector("#fask")?.textContent === `Press ${x} all the way down, then let go.`, l, { timeout: 15000 });
+        const s = keys.find((k) => k.label === l).site, before = await p.textContent("#fask");
+        for (let hold = 170; ; hold *= 2) {
+          await br.line(`P ${s} 100`); await p.waitForTimeout(hold); await br.line(`P ${s} 0`);
+          if (await p.waitForFunction((t) => document.querySelector("#fask")?.textContent !== t, before, { timeout: 4 * hold + 1500 }).then(() => true, () => false)) break;
+          if (hold > 3000) throw new Error(`${l} pressed five times and not seen`);
+        }
+      }
+    };
+    const parts = (p) => p.evaluate(() => window.__soulParts.join());
+    const wait = async (p, re, ms) => { try { await waitStatus(p, re, ms); } catch { throw new Error(`I: waited for ${re}, status: ${await text(p, "#status")}; log ${await p.evaluate(() => window.__log.join())}`); } };
+    const press = (p, re) => p.evaluate((r) => [...document.querySelectorAll("#devs .dev button")].find((b) => new RegExp(r).test(b.textContent)).click(), re);
+    let p = await page("ml2", light);
+    await p.click(".dev.casefree >> text=1. Save the stock firmware");
+    await waitStatus(p, /Saved the stock firmware 1\.03/);
+    await p.click(".dev.casefree >> text=Install Soul AT32 (no case opening)");
+    await p.waitForSelector("#finderbox:not(.hidden) #fmap", { timeout: 30000 });
+    await checkKeys(p);
+    await p.waitForFunction(() => window.__said.some((t) => /^Done: the full Soul AT32 .* Your keys and settings stayed on it\.$/.test(t)), null, { timeout: 60000 });
+    ok(await p.evaluate(() => window.__said.includes("Your keys are set up. Now the full Soul goes on: about 20 seconds, leave the keyboard plugged in.")), "I: the keys are checked, and it says that the full Soul goes on now");
+    ok(await parts(p) === "setup,setup,everyday" && (await p.evaluate(() => window.__log)).filter((l) => /^(leave|keys)/.test(l)).join() === "keys:0,keys:1,leave:0,keys:1", "I: setup file, keys, everyday file with the same keys: " + await parts(p) + " " + await p.evaluate(() => window.__log.join()));
+    ok(await p.isHidden("#updbar") && await p.textContent("#devname") === "MAD Light 60 HE", "I: nothing is left to put on");
+    await p.waitForFunction(() => /The lights are on/.test(document.querySelector("#status").textContent), null, { timeout: 20000 });
+    ok(true, "I: the lights come on after that");
+    // The keys again: asked once, and the setup file goes on first
+    await p.evaluate(() => { window.__asks = []; });
+    await press(p, "^Forget the wiring");
+    await p.waitForSelector("#finderbox:not(.hidden) #fmap", { timeout: 60000 });
+    const asked = await p.evaluate(() => window.__asks);
+    ok(asked.length === 1 && /setup version of Soul/.test(asked[0]) && (await parts(p)).endsWith(",everyday,setup"), "I: find the keys again: asked once, the setup file first");
+    await p.evaluate(() => { window.__cut = 1; });
+    await checkKeys(p);
+    await wait(p, /^Your keys are saved on the keyboard, but the full Soul is not on yet, and the keyboard does not type until it is\./);
+    await p.waitForSelector("#devs .dev button >> text=/^Install Soul AT32 [\\d.]+$/", { timeout: 15000 });
+    ok(await p.evaluate(() => Object.values(JSON.parse(localStorage.getItem("soulhe-cf-soul-parts"))).join()) === "everyday", "I: cut off half way: which file it was getting is kept");
+    await press(p, "^Install Soul AT32");
+    await wait(p, /^Done: Soul AT32 .* is on the keyboard/);
+    ok((await parts(p)).endsWith(",setup,setup,everyday") && await p.textContent("#devname") === "MAD Light 60 HE", "I: Install puts the everyday file on, and the keys work: " + await parts(p));
+    ok(p.errs.length === 0, "I: no page errors " + JSON.stringify(p.errs));
+    await p.close();
+
+    // The key finder on an everyday file that knows no keys
+    p = await page("ml2", { ...light, soulOn: S.file("ml2") });
+    await p.waitForSelector("#finderbox:not(.hidden) #fstart", { timeout: 30000 });
+    ok(await p.isHidden("#freport"), "I: the everyday file has no key finder: no finder report either");
+    await p.selectOption("#fshape", "60fn"); await p.fill("#fname", "Desk");
+    await p.evaluate(() => { window.confirm = (t) => { window.__asks.push(t); return false; }; });
+    await p.click("#fstart"); await p.waitForFunction(() => window.__asks.length === 1);
+    ok((await p.evaluate(() => window.__log.join())) === "soul:1,keys:0" && await p.isEnabled("#fstart"), "I: No: nothing is sent, and Start is still there");
+    await p.evaluate(() => { window.confirm = (t) => { window.__asks.push(t); return true; }; });
+    await p.click("#fstart");
+    await p.waitForFunction(() => /^Press Esc/.test(document.querySelector("#fask")?.textContent), null, { timeout: 90000 });
+    ok(await parts(p) === "everyday,setup" && (await p.evaluate(() => window.__asks.length)) === 2 && await p.inputValue("#fshape") === "60fn" && await p.inputValue("#fname") === "Desk", "I: Yes: the setup file goes on, and the finder starts by itself with the same shape and name");
+    ok(p.errs.length === 0, "I: no page errors " + JSON.stringify(p.errs));
+    await p.close();
+    // but a ready-made key map goes straight on
+    p = await page("ml2", { ...light, soulOn: S.file("ml2") });
+    await p.waitForSelector("#finderbox:not(.hidden) #fmap", { timeout: 30000 });
+    await checkKeys(p);
+    await wait(p, /The lights are on/);
+    ok(await parts(p) === "everyday,everyday" && (await p.evaluate(() => window.__asks.length)) <= 1, "I: a ready-made key map goes on the everyday file as it is");
+    await p.close();
+
+    // In the wizard: its screen stays while the keyboard comes and goes
+    for (const cut of [0, 1]) {
+      p = await page("ml2", { ...light, soulOn: S.file("ml2", "setup") }, "");
+      await p.waitForSelector("#addkb #finderbox:not(.hidden) #fmap:not([disabled])", { timeout: 40000 });
+      await p.evaluate((c) => { window.__cut = c; window.__screens = ["finder"]; }, cut);
+      await checkKeys(p);
+      if (!cut) {
+        await p.waitForSelector('#addkb [data-screen="keys"]', { timeout: 90000 });
+        ok(await parts(p) === "setup,setup,everyday" && (await p.evaluate(() => window.__screens.join())) === "finder,keys", "I: wizard: the full Soul goes on while the key finder's screen stays, then every key is checked: " + await p.evaluate(() => window.__screens.join()));
+      } else {
+        await wait(p, /the keyboard does not type until it is/);
+        const go = p.locator("#devs .dev button", { hasText: /^Install Soul AT32 [\d.]+$/ });
+        await go.waitFor({ timeout: 15000 });
+        ok(true, "I: wizard, cut off: the keyboard's card shows, with the button that puts it on");
+        await go.click();
+        await p.waitForFunction(() => window.__soulParts.at(-1) === "everyday" && /^Done: Soul AT32/.test(document.querySelector("#status").textContent), null, { timeout: 60000 });
+        ok(true, "I: wizard, cut off: that puts the everyday file on");
+      }
+      ok(p.errs.length === 0, "I: wizard: no page errors " + JSON.stringify(p.errs));
+      await p.close();
+    }
   }
   fs.rmSync(pkgDir, { recursive: true, force: true });
   await b.close();

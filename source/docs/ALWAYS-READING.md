@@ -38,6 +38,21 @@ PC model, default settings, 120 to 350 mm/s, after some hundred clean presses:
 - Tried and left out: reading the keys you play with before they move. On the fast boards it won nothing in play, on
   the X68 it made the other keys later.
 
+## New in 4.0: keys you only hold give way
+
+Hold W and shift, tap A and D: until now the held keys took their turn in the quick readings, though nothing about
+them changes. Now, while a key moves and for 30 ms after, keys that are down and still are left to the normal
+reading (every keyboard whose sensors take turns; the MAD68 HE and others read fast enough without it).
+
+PC model, two keys held, Rapid Trigger at 0.1 mm, 150 mm/s:
+
+| Keyboard | Let go, 3.3.0 | 4.0 | Press again, 3.3.0 | 4.0 |
+|---|---|---|---|---|
+| X68 HE | 1.01 ms | 0.20 ms | 1.50 ms | 0.25 ms |
+| MAD Light 60 HE | 0.05 ms | 0.00 ms | | |
+
+Letting go of a held key while another one is tapped is not later than it was.
+
 ## The 14 without it
 
 | Keyboards | Why not | What they get instead |

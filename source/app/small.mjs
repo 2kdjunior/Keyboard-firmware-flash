@@ -6,7 +6,7 @@
 // the terms of the GNU General Public License as published by the Free Software
 // Foundation, either version 3 of the License, or (at your option) any later
 // version. See <https://www.gnu.org/licenses/>.
-export const LEFT = { GAMEPAD: 1, TRICKS: 2, LOWEST: 4, NEIGHBOURS: 8, EXTRAS: 16, OLD_FINDER: 32 };
+export const LEFT = { GAMEPAD: 1, TRICKS: 2, LOWEST: 4, NEIGHBOURS: 8, EXTRAS: 16, OLD_FINDER: 32, FINDER: 64 };
 const WORD = { TRICKS: "tricks", LOWEST: "lowest", NEIGHBOURS: "neighbours", EXTRAS: "extras" };
 // What goes with each of them on the page
 const GONE = {
@@ -16,6 +16,14 @@ const GONE = {
   extras: ["#cardqs", "#cardmt", "#gd-misclick"],
 };
 export const smallNote = "This keyboard runs the small Soul, because its chip or its maker's updater has no room for the full one. Some features are left out: lights, the gamepad, macros, full press, Quick Stop, Multi-tap and Lowest point mode.";
+
+// Soul AT32 on chips with no room for everything comes as two files
+// (devices.mjs `setup`). Which one is this?
+//   "setup"     it has the key finder; no gamepad, no macros, no Lowest point mode
+//   "everyday"  everything but the key finder
+//   "whole"     one file with both: RongYuan, and every release before there were two
+export const soulPart = (bits) => (bits & LEFT.FINDER ? "everyday" : (bits & 7) === 7 ? "setup" : "whole");
+export const setupNote = "This keyboard still has the setup version of Soul, which finds the keys. The gamepad, macros, full press, Quick Stop, Multi-tap and Lowest point mode come with the full Soul: it goes on with one press, and your keys and settings stay.";
 
 export const leftWords = (bits) => Object.entries(WORD).filter(([k]) => bits & LEFT[k]).map(([, w]) => w);
 

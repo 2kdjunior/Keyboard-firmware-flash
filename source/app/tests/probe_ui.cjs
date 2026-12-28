@@ -6,6 +6,7 @@
 // refused.
 // usage: node probe_ui.cjs   (app served on 127.0.0.1:$PORT, default 8768, by app/run.py)
 const { chromium } = require("playwright");
+const S = require("./at32_setup.cjs");
 const PORT = process.env.PORT || 8768;
 
 const mock = () => {
@@ -40,6 +41,7 @@ const mock = () => {
     const p = await ctx.newPage();
     p.on("pageerror", (e) => errs.push(String(e)));
     p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
+    await S.serve(p);
     await p.goto(`http://127.0.0.1:${PORT}/?boxes&${q}`);
     await p.waitForSelector("#probeui", { state: "attached" });
     await p.click("#moreways > summary");
@@ -122,12 +124,12 @@ const mock = () => {
   ok(/Soul AT32/.test(await p.textContent("#probeinstall")), "the button says Soul AT32");
   await p.click("#probeinstall");
   await waitStatus(p, /Soul AT32 is on/);
-  const at = await p.evaluate(async () => {
-    const f = new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-v1.20.0.bin")).arrayBuffer());
+  const at = await p.evaluate(async (name) => {
+    const f = new Uint8Array(await (await fetch("/firmware/soul-at32/" + name)).arrayBuffer());
     const m = window.__dev.chip.mem, s = window.__stock;
     return f.every((v, i) => m[i] === v) && m.subarray(f.length, 0x20000).every((v) => v === 0xff) && m.subarray(0x20000).every((v, i) => v === s[0x20000 + i]);
-  });
-  ok(at, "Soul AT32 written in the first 128 KB, nothing past it touched");
+  }, S.file("at32", "setup"));
+  ok(at, "the setup file of Soul AT32 (it finds the keys) written in the first 128 KB, nothing past it touched");
   await p.click("#proberestore");
   await waitStatus(p, /saved copy is back/);
   ok(await p.evaluate(() => window.__dev.chip.mem.every((v, i) => v === window.__stock[i])) && await bad(p) === 0, "AT32: stock back byte for byte, no USD write, no bank erase");

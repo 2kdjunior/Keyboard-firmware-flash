@@ -3,7 +3,11 @@
 //
 //  - behind a maker's updater: the CRC in the "SOUL" image header, at the
 //    vector table + 0x1E0 in every build (fw/include/soul_vendor.h);
-//  - recovery-mode build: it has no header, so two pieces of its program.
+//  - recovery-mode build: it has no header, so two pieces of its program;
+//  - W669: two pieces as well. (Its header's CRC counts the keyboard's own info
+//    block, which goes in at the install: another number on every model.)
+// The setup file and the everyday file of one version (devices.mjs) are two
+// builds with the same version here; small.mjs soulPart tells them apart.
 // app/at32builds.mjs turns that number into a version.
 import { AT32_BUILDS } from "./at32builds.mjs";
 import { VENDOR, RY_APP } from "./casefree.mjs";
@@ -12,6 +16,7 @@ import { V2 } from "./flasher.mjs";
 const HEADER_AT = 0x1e0;
 const SAMPLES = [[0, 240], [0x8000, 240]];   // tools/gen_at32_builds.py has the same
 const FLASH = 0x08000000;
+const W669 = 0x69, SAMPLED = { 0: FLASH, [W669]: 0x08004000 };   // (as app/w669.mjs, which only loads for such a keyboard)
 const APP = { [VENDOR.madlions]: V2.base, [VENDOR.rongyuan]: RY_APP };
 const le32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
 const hex8 = (v) => v.toString(16).padStart(8, "0");
@@ -36,21 +41,21 @@ export async function readFlash(kb, addr, n) {
 }
 
 const headerKey = (h, vendor) => (le32(h, 0) === 0x4c554f53 && le32(h, 12) === vendor ? `${vendor}:${hex8(le32(h, 8))}` : null);
-const sampleKey = (parts) => `0:${hex8(crc32(parts.flatMap((p) => [...p])))}`;
+const sampleKey = (parts, vendor) => `${vendor}:${hex8(crc32(parts.flatMap((p) => [...p])))}`;
 
 // The build on the keyboard, and the build in a Soul AT32 file: the same key
 // for the same build. null when it can't be told.
 export async function buildOnKeyboard(kb, vendor) {
   try {
-    if (vendor) return APP[vendor] ? headerKey(await readFlash(kb, APP[vendor] + HEADER_AT, 16), vendor) : null;
+    if (!(vendor in SAMPLED)) return APP[vendor] ? headerKey(await readFlash(kb, APP[vendor] + HEADER_AT, 16), vendor) : null;
     const parts = [];
-    for (const [off, n] of SAMPLES) parts.push(await readFlash(kb, FLASH + off, n));
-    return sampleKey(parts);
+    for (const [off, n] of SAMPLES) parts.push(await readFlash(kb, SAMPLED[vendor] + off, n));
+    return sampleKey(parts, vendor);
   } catch { return null; }
 }
 export function buildOfFile(bytes, vendor) {
-  if (vendor) return headerKey(bytes.subarray((vendor === VENDOR.rongyuan ? 0x200 : 0) + HEADER_AT), vendor);
-  return sampleKey(SAMPLES.map(([off, n]) => bytes.subarray(off, off + n)));
+  if (!(vendor in SAMPLED)) return headerKey(bytes.subarray((vendor === VENDOR.rongyuan ? 0x200 : 0) + HEADER_AT), vendor);
+  return sampleKey(SAMPLES.map(([off, n]) => bytes.subarray(off, off + n)), vendor);
 }
 export const buildVersion = (key) => (key && AT32_BUILDS[key]) || null;
 
@@ -59,7 +64,7 @@ export const buildVersion = (key) => (key && AT32_BUILDS[key]) || null;
 // the settings area got 2 KB shorter in 1.10) or false (they moved in 1.5).
 // A version that can't be told: "check", never a promise.
 export function settingsKept(vendor, from) {
-  if (!vendor) return true;
+  if (!vendor || vendor === W669) return true;   // (W669: in the same place since its first release)
   if (!from) return "check";
   return compareVersions(from, "1.5") < 0 ? false : compareVersions(from, "1.10") < 0 ? "check" : true;
 }

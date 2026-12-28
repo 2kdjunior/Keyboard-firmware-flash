@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import {
   checkApp, infoOf, findStock, stockFromFile, checkSoulImage, personalize, buildStream, plan, guardPacket, dataPacket, endPacket,
   planInstall, flashW669, hidIo, w669Kind, bootDecision, applyPackets, stockRecord, sha256hex, KNOWN_STOCK, WIN68_BOOT_KEYS,
-  APP_BASE, KEEP_START, KEEP_END, SOUL_INFO,
+  APP_BASE, KEEP_START, KEEP_END, SOUL_INFO, FIRMWARE_W669,
 } from "../w669.mjs";
 import { fakeW669, makeStockApp, makeUpdaterExe, makeSoulImage, FakeHid } from "../fake_w669.mjs";
 
@@ -162,6 +162,25 @@ ok(kb.log[kb.log.length - 1] === "app:stock" && eq(skip(back), skip(rec.bytes)) 
   const u = kb3.plugUpdate(); await u.open();
   await flashW669(hidIo(u), p3);
   ok(eq(kb3.mem.subarray(0x36000, 0x36800), page) && kb3.untouched() && kb3.bad.length === 0, "a saved wiring block (0x08036000) goes back in the same write");
+}
+// an update in place: all of Soul's own pages (0x08036000 to the end of the chip)
+{
+  const hid4 = [];
+  const kb4 = fakeW669({ plug: (d) => hid4.push(d), unplug: (d) => hid4.splice(hid4.indexOf(d), 1), stockApp: stock });
+  const own = Uint8Array.from({ length: 0xa000 }, (_, i) => (i * 13 + 5) & 255), pages = [];
+  for (let o = 0; o < own.length; o += 2048) if (o !== 0x5000) pages.push({ addr: 0x08036000 + o, bytes: own.subarray(o, o + 2048) });   // (one is empty: left out)
+  own.fill(0xff, 0x5000, 0x5800);
+  const u = kb4.plugUpdate(); await u.open();
+  await flashW669(hidIo(u), planInstall({ kind: "soul", soul, stock: rec, pages }));
+  ok(eq(kb4.mem.subarray(0x36000, 0x40000), own) && eq(kb4.mem.subarray(0x4000, 0x4000 + p1.image.length), p1.image) && kb4.untouched() && kb4.bad.length === 0, "keys, settings and lights go back with another Soul, up to the last byte of the chip");
+  ok(refuses(() => buildStream(p1.image, { pages: [{ addr: 0x0803f800, bytes: new Uint8Array(2052) }] }), /outside Soul's own area/), "a page past the end of the chip refused");
+}
+// The files this program carries: both leave those pages free
+for (const f of [FIRMWARE_W669.file, FIRMWARE_W669.setup]) {
+  const at = path.join(ROOT, "app", f);
+  if (!fs.existsSync(at)) { console.log(`note ${f}: not bundled yet`); continue; }
+  const b = new Uint8Array(fs.readFileSync(at));
+  ok(checkSoulImage(b).ok && APP_BASE + b.length <= 0x08036000, `${f}: a Soul W669 image that ends before the key setup page`);
 }
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(fails ? `${fails} FAILED` : "all ok");

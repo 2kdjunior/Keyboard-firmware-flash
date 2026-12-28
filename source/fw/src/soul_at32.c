@@ -2725,12 +2725,14 @@ static volatile uint8_t sa_job;
 // Runs a requested finder from the main loop (not from inside the command
 // that asked for it, so the program can keep asking how far it is)
 static void sa_task(void) {
+#if !defined(SOUL_NO_FINDER)
   if (sa_job != SA_JOB_PENDING)
     return;
   sa_job = SA_JOB_RUNNING;
   sa_plan_n = 0;
   const uint8_t r = sw_find(&sw_work, &sw_rep);
   sa_job = r == SW_OK ? SA_JOB_DONE : SA_JOB_FAILED;
+#endif
 }
 
 #if defined(SA_HOST_TEST)
@@ -2890,6 +2892,8 @@ SA_COLD ROOM_COLD static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
     // the drive check), [3..16] pins this board must not have touched (bit
     // per pin id) -> out [1] reason (0 = started). Runs from the main loop;
     // ask with op 6 how far it is.
+    // (Refused where the finder has a file of its own, SOUL_NO_FINDER)
+#if !defined(SOUL_NO_FINDER)
     if (in[2] & ~1u)
       return false;
     if (!sa_finder_free()) {
@@ -2905,6 +2909,9 @@ SA_COLD ROOM_COLD static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
     sa_job = SA_JOB_PENDING;
     out[1] = SA_OK;
     return true;
+#else
+    return false;
+#endif
   }
   case 6: {
     // Status -> out [1] job (0 none, 1 waiting, 2 running, 3 done, 4 failed)

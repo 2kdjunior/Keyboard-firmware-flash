@@ -851,6 +851,7 @@
     "ldscript": "at32f405-soul.ld",
     "flash_kb": 128,
     "defines": {
+      "SOUL_NO_FINDER": "1",
       "SOUL_REBOUND": "0",
       "SOUL_KEEP_CALLS": "1"
     },

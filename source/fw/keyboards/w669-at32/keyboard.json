@@ -845,6 +845,7 @@
   },
   "_soul": {
     "defines": {
+      "SOUL_NO_FINDER": "1",
       "SOUL_ROOM": "1"
     },
     "pins_verified": false,
