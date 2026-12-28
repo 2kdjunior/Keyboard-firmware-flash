@@ -401,7 +401,7 @@ body.marked #kb .k .sub { display:block !important; color:var(--text); }
 .pgroup .row.mixed > label:first-child::after { content:"Keys differ"; display:block; color:var(--warn); font-size:12px; font-weight:400; }
 .pgroup .row .val { font-size:15px; font-weight:500; min-width:0; }
 .modes { display:inline-flex; background:var(--side); border-radius:9px; padding:3px; gap:2px; margin-left:auto; }
-.modes .mode { padding:5px 12px; border-radius:7px; color:var(--dim); font-size:13px; font-weight:500; cursor:pointer; transition:background-color .15s, color .15s; }
+.modes .mode { position:relative; padding:5px 12px; border-radius:7px; color:var(--dim); font-size:13px; font-weight:500; cursor:pointer; transition:background-color .15s, color .15s; }
 .modes .mode b { font-weight:500; } .modes .mode input { position:absolute; opacity:0; pointer-events:none; }
 .modes .mode:has(:checked) { background:var(--s3); color:var(--text); }
 .modes .mode:has(:focus-visible) { outline:2px solid var(--accent); outline-offset:1px; }

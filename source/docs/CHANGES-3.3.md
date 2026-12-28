@@ -134,6 +134,7 @@ neighbours, shifting fingers and knocks (noise 0.8):
 - **Blind test:** with this firmware the number of the profile no longer lights up during the test.
 - **Cancel in Check my keys** now really stops it in the keyboard.
 - **A keyboard unplugged while the program was still reading it** could stay on the pages as if it were connected. In 3.2.0 too.
+- **Small windows without a mouse:** Tab to the press mode could scroll the whole page out of sight. Repaired.
 
 ## Tried and dropped
 
