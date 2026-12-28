@@ -111,6 +111,10 @@ EMU = {
                                             ("soul-at32-ry", [E % "soul-at32-ry", "--early"], "_early"),
                                             ("soul-at32-ry", [E % "soul-at32-ry", "--learn", "--boards", "shift,direct"], "_learn")],
     "soul-at32/tests/lanes_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"])],
+    # Rapid Trigger + (4.0). _scan: a key read once a scan only ("Always reading" off): fails as of 4.0, the
+    # rule does not learn there. soul-at32-ml2, soul-at32 and w669-at32 get theirs when they link again
+    "soul-at32/tests/check_40_rtplus_emu.py": [("soul-at32-ry", [E % "soul-at32-ry"]),
+                                               ("soul-at32-ry", [E % "soul-at32-ry", "dt=1200"], "_scan")],
     "soul-at32/tests/usb_chain_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2", "--check"]),
                                          ("soul-at32-ml2", [E % "soul-at32-ml2", "hold=1", "--check"], "_held"),
                                          ("soul-at32-ry", [E % "soul-at32-ry", "--check"]),
