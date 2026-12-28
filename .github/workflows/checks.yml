@@ -54,12 +54,13 @@ jobs:
             ~/.cache/ms-playwright
             ~/deps
           key: checks-${{ runner.os }}-${{ env.PLAYWRIGHT }}-${{ env.TINYUSB_VERSION }}
-      - name: Playwright, Unicorn, TinyUSB's headers
+      - name: Playwright, Unicorn, pydantic, TinyUSB's headers
         run: |
           set -eu
           npm install --prefix ~/node --prefer-offline --no-audit --no-fund --no-save "playwright@$PLAYWRIGHT"
           ~/node/node_modules/.bin/playwright install --only-shell chromium
-          python3 -m pip install --quiet --user --break-system-packages unicorn==2.1.1
+          # (pydantic: a keyboard's settings, fw/scripts/schema)
+          python3 -m pip install --quiet --user --break-system-packages unicorn==2.1.1 pydantic==2.13.5
           [ -d ~/deps/tinyusb/src ] || {
             git clone --quiet --depth 1 --branch "$TINYUSB_VERSION" --filter=blob:none --sparse https://github.com/hathach/tinyusb ~/deps/tinyusb
             git -C ~/deps/tinyusb sparse-checkout set src
