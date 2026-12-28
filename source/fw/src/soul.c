@@ -2439,7 +2439,11 @@ SOUL_COLD ROOM_COLD bool soul_command(const uint8_t *in, uint8_t *out,
     //     (travel), [7] the most a pressed key rose and came back (travel):
     //     no value goes lower than these allow
     // [8] bit 0-2: that kind is on trial after a step lower; bit 3: the key
-    //     learns as a plain key (no early press) in the current profile
+    //     learns as a plain key (no early press) in the current profile;
+    //     bit 4: the let-go distance in [1] is the lift (no Rapid Trigger);
+    //     bit 5: the speed step is over where the key starts, bit 6: the
+    //     firm point is (they come back a step every 256 clean presses)
+    // [58] the current profile ([1], [2] and bits 3-4 are for it)
     const uint8_t offset = in[1];
     if (offset >= NUM_KEYS)
       return false;
@@ -2449,6 +2453,7 @@ SOUL_COLD ROOM_COLD bool soul_command(const uint8_t *in, uint8_t *out,
         out[2] |= (uint8_t)(1u << p);
     const uint32_t n = M_MIN(6, NUM_KEYS - offset);
     out[3] = (uint8_t)n;
+    out[58] = eeconfig->current_profile;
     const bool all = soul_learn_all(eeconfig->current_profile);
     for (uint32_t i = 0; i < n; i++) {
       const uint32_t key = offset + i;
@@ -2468,7 +2473,13 @@ SOUL_COLD ROOM_COLD bool soul_command(const uint8_t *in, uint8_t *out,
         o[1] = a->rt_down ? lp_rt(k, a->rt_up ? a->rt_up : a->rt_down)
                : lp       ? e.it_lift
                           : 0;
+        if (lp && !a->rt_down)
+          o[8] |= 16;
       }
+      if (soul_lp_learned[key].speed > k->base)
+        o[8] |= 32;
+      if (soul_lp_learned[key].firm >= LP_FIRM_DEFAULT + LP_FIRM_STEP)
+        o[8] |= 64;
       o[3] = k->more.depth;
       o[4] = k->more.back & 0x3F;
       memcpy(&o[5], k->more.ev, 3);
