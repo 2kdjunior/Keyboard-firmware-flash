@@ -3761,7 +3761,9 @@ matrix_scan_turn(const uint8_t *keys, uint32_t n, uint32_t now_us,
  * readings to it: with W and shift down the X68 HE read a key that moves every
  * third time only, and let it go 1 ms later. Where they are on its address they
  * cost no time and stay. The others are read with their column meanwhile, and
- * the first one that starts to rise is back at once.
+ * the first one that starts to rise is back at once. A key that is up and on the
+ * list is one that may just be starting: it stays (a slow press right after
+ * another key was 0.25 ms later without its readings).
  *
  * (ANALOG_LIVE_FAST: the driver itself does that)
  */
@@ -3785,7 +3787,8 @@ MATRIX_COLD static uint32_t matrix_live_pick(uint8_t *keys, uint8_t *from) {
       busy |= 1u << (v->col & 31u);
   }
   for (uint32_t j = 0; j < live_n; j++)
-    if (!busy || busy >> (live[j].col & 31u) & 1u)
+    if (!busy || busy >> (live[j].col & 31u) & 1u ||
+        !key_matrix[live_key[j]].is_pressed)
       keys[n] = live_key[j], from[n++] = (uint8_t)j;
 #endif
   return n;

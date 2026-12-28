@@ -32,12 +32,15 @@ OUT = os.environ.get("OUT", "/tmp/sa_guard")
 # a plain key has no press again)
 DELAY = {
     "ml2": {
-        "plain 1.0 mm": ((414, 121), (78, 39), (45, 31)),
-        "RT 0.05 mm": ((678, -57, 591), (108, 13, 110), (64, 34, 73)),
-        "RT 0.1 mm": ((319, -41, 118), (73, 0, 31), (54, 9, 34)),
-        "defaults": ((235, -17, -77), (769, 9, 27), (916, 12, 22)),
-        "keen": ((2096, -45, 202), (1997, -3, 15), (1015, 11, 31)),
-        "keen, lowest": ((371, -95, 243), (336, -13, -1), (347, 11, 30)),
+        # (Up to 4.0 these were the means of 60 strokes, a lucky lot: 319 for RT 0.1 mm at
+        # 50 mm/s. These are 3.3.0's own over 4,200; 4.0 has the same but for "keen,
+        # lowest" at 150 mm/s, 320 in 3.3.0)
+        "plain 1.0 mm": ((502, -18), (120, 45), (58, 35)),
+        "RT 0.05 mm": ((882, 58, 849), (226, 5, 158), (87, 43, 105)),
+        "RT 0.1 mm": ((517, 10, 226), (115, 10, 62), (57, 19, 46)),
+        "defaults": ((175, 11, -39), (-9, 15, 40), (795, 22, 37)),
+        "keen": ((2310, -15, 228), (1932, 8, 56), (1004, 18, 43)),
+        "keen, lowest": ((503, 11, 258), (133, 16, 67), (219, 18, 50)),
     },
     "x68l": {
         "RT 0.1 mm": ((510, 128, 323), (188, 121, 200), (185, 308, 490)),
@@ -111,7 +114,7 @@ def delay(board):
         env["WIRING"] = board
     # (240 strokes where it is quick: a stroke that falls into a change of the lights
     # waits for it, up to 6 ms on the X68, and two of those in 60 are 150 us more)
-    n = 60 if len(want) > 1 else 240
+    n = 240
     got, name = {}, ""
     for line in run("sa_delay_test", n, 1, JSON="1", **env).splitlines():
         if line.startswith("{"):
@@ -137,7 +140,7 @@ def delay(board):
 
 
 def brush():
-    n = 500
+    n = 2000  # (500 up to 4.0: one more touch in 1,000 than the limit, and none over 16,000)
     seen = 0
     for line in run("sa_brush_test", n, 1).splitlines():
         m = re.match(r"(.+?)  +(brush|dead stop|drag|shift|knock) +\|(.*)\| all +([\d.]+), wrong +[\d.]+ per 1,000(.*)", line)
