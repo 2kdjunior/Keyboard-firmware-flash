@@ -164,19 +164,22 @@ export function encodeLearnedKey(k) {
     (t.speed ? 1 : 0) | (t.slow ? 2 : 0) | (t.letGo ? 4 : 0) | (k.plain ? 8 : 0) | (k.lift ? 16 : 0) | (v.speed ? 32 : 0) | (v.slow ? 64 : 0)];
 }
 // One answer: { layout (1 = the one above), bits (per profile: every key
-// adjusts itself), current (the profile the keyboard is on: byte 58), keys }
-export const LP_MORE_CURRENT = 58;
+// adjusts itself), current (the profile the keyboard is on: byte 58), kept
+// (byte 59: these values survive unplugging; false on the two keyboards whose
+// settings space has no room for them), keys }
+export const LP_MORE_CURRENT = 58, LP_MORE_KEPT = 59;
 export function decodeLearned(r) {
   const keys = [];
   for (let i = 0; i < Math.min(r[3], LP_MORE_KEYS); i++) keys.push(decodeLearnedKey(r, 4 + i * LP_MORE_SIZE));
-  return { layout: r[1], bits: r[2], current: r[LP_MORE_CURRENT], keys };
+  return { layout: r[1], bits: r[2], current: r[LP_MORE_CURRENT], kept: r[LP_MORE_KEPT] === 1, keys };
 }
 // The answer itself (the pretend keyboards and the tests): up to 6 keys
-export function encodeLearned({ bits = 0, current = 0, keys = [] }) {
+export function encodeLearned({ bits = 0, current = 0, kept = true, keys = [] }) {
   const r = new Uint8Array(64), list = keys.slice(0, LP_MORE_KEYS);
   r.set([CMD.LP_MORE, 1, bits & 255, list.length]);
   list.forEach((k, i) => r.set(encodeLearnedKey(k), 4 + i * LP_MORE_SIZE));
   r[LP_MORE_CURRENT] = current;
+  r[LP_MORE_KEPT] = kept ? 1 : 0;
   return r;
 }
 
@@ -393,17 +396,17 @@ export class Keyboard {
   // another way than this program knows.
   async lowestMore() {
     const keys = [];
-    let bits = 0, current = 0;
+    let bits = 0, current = 0, kept = true;
     for (let off = 0; off < this.n;) {
       const a = decodeLearned(await this.cmd(CMD.LP_MORE, off));
       if (a.layout !== 1) return null;
-      bits = a.bits; current = a.current;
+      bits = a.bits; current = a.current; kept = a.kept;
       const part = a.keys.slice(0, this.n - off);
       if (!part.length) break;
       keys.push(...part);
       off += part.length;
     }
-    return { bits, current, keys };
+    return { bits, current, kept, keys };
   }
 
   // 2.08: neighbour guard (a key can't fire early while a neighbour is going

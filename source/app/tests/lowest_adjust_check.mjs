@@ -43,6 +43,7 @@ const W = 17, A = 31, S = 32, D = 33, Q = 16, E = 18, SPACE = 61, FN = 63, ESC =
   const back = decodeLearned(r);
   ok(back.layout === 1 && back.bits === 5 && back.current === 2 && same(back.keys, keys.slice(0, 6)), "and it reads back the same");
   ok(decodeLearned(encodeLearned({ keys: [] })).current === 0 && encodeLearned({ bits: 1, current: 3 })[58] === 3, "the profile is there with no keys too");
+  ok(decodeLearned(encodeLearned({ keys: [] })).kept === true && encodeLearned({ kept: false })[59] === 0 && decodeLearned(encodeLearned({ kept: false, keys })).kept === false, "byte 59: the keyboard keeps these values, or has no room for them");
   const few = decodeLearned(encodeLearned({ bits: 0, keys: keys.slice(0, 2) }));
   ok(few.keys.length === 2, "the last answer of a keyboard has the keys that are left");
   const lie = r.slice(); lie[3] = 200;

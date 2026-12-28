@@ -802,16 +802,28 @@ SOUL_COLD_AT32 static bool soul_lp_defaults(void) {
 // (intent_state_t.trust, matrix.c matrix_trust; 0 to TRUST_MOST, saved when
 // the rest of the key's record is and never for itself). Firmware before
 // 2.18 never looks at it.
+// Where the settings leave no room for it (a settings space of 2 KB:
+// soul-n32g and the movable N32G43x file) nothing of it is
+// kept: those keys learn it again after every power-up (SOUL_MORE_KEPT, and
+// 0xBB says so).
 #define SOUL_MORE_MAGIC 0x344Du
 #define SOUL_MORE_KEY (sizeof(lp_more_t) + 1u)
 #define SOUL_MORE_SIZE (2u + NUM_KEYS * SOUL_MORE_KEY)
 // (matrix.c TRUST_MOST)
 #define SOUL_TRUST_MOST 160
 #define SOUL_MORE_OFFSET ((uint32_t)(WL_VIRTUAL_SIZE - SOUL_MORE_SIZE) & ~3u)
-_Static_assert(SOUL_SETTINGS_OFFSET + sizeof(soul_settings_t) <= SOUL_MORE_OFFSET,
-               "what the keys learned (lp_more_t) runs into the Soul settings");
+enum {
+  SOUL_MORE_KEPT = SOUL_SETTINGS_OFFSET + sizeof(soul_settings_t) + SOUL_MORE_SIZE + 3u <=
+                   WL_VIRTUAL_SIZE
+};
+#if defined(SOUL_MORE_MUST_FIT)
+_Static_assert(SOUL_MORE_KEPT, "what the keys learned (lp_more_t) runs into the Soul settings");
+#endif
 
 static const uint8_t *soul_more_saved(uint32_t key) {
+  static const uint8_t none[SOUL_MORE_KEY];
+  if (!SOUL_MORE_KEPT)
+    return none;
   return &wl_cache[SOUL_MORE_OFFSET + 2u + key * SOUL_MORE_KEY];
 }
 
@@ -820,6 +832,8 @@ static const uint8_t *soul_more_saved(uint32_t key) {
 SOUL_COLD ROOM_COLD static bool soul_more_clear(void) {
   static const uint8_t zero[8 * SOUL_MORE_KEY];
   bool ok = true;
+  if (!SOUL_MORE_KEPT)
+    return true;
   for (uint32_t at = 2; at < SOUL_MORE_SIZE; at += sizeof(zero))
     ok &= wear_leveling_write(SOUL_MORE_OFFSET + at, zero,
                               M_MIN(sizeof(zero), SOUL_MORE_SIZE - at));
@@ -830,6 +844,8 @@ SOUL_COLD ROOM_COLD static bool soul_more_clear(void) {
 // One key's part of it, if it differs from what is kept
 static bool soul_more_save(uint32_t key, bool *wrote) {
   uint8_t rec[SOUL_MORE_KEY];
+  if (!SOUL_MORE_KEPT)
+    return true;
   memcpy(rec, &soul_lp_keys[key].more, sizeof(lp_more_t));
   if (memcmp(rec, soul_more_saved(key), sizeof(lp_more_t)) == 0)
     return true;
@@ -842,8 +858,9 @@ static bool soul_more_save(uint32_t key, bool *wrote) {
 
 SOUL_COLD ROOM_COLD static void soul_lp_load(void) {
 #if !defined(SOUL_NO_LOWEST)
-  uint16_t magic;
-  memcpy(&magic, &wl_cache[SOUL_MORE_OFFSET], 2);
+  uint16_t magic = SOUL_MORE_MAGIC;
+  if (SOUL_MORE_KEPT)
+    memcpy(&magic, &wl_cache[SOUL_MORE_OFFSET], 2);
   if (magic != SOUL_MORE_MAGIC)
     soul_more_clear();
 #endif
@@ -2464,6 +2481,7 @@ SOUL_COLD ROOM_COLD bool soul_command(const uint8_t *in, uint8_t *out,
     const uint32_t n = M_MIN(6, NUM_KEYS - offset);
     out[3] = (uint8_t)n;
     out[58] = eeconfig->current_profile;
+    out[59] = SOUL_MORE_KEPT; // (0: this keyboard learns it again after power-up)
     const bool all = soul_learn_all(eeconfig->current_profile);
     for (uint32_t i = 0; i < n; i++) {
       const uint32_t key = offset + i;
