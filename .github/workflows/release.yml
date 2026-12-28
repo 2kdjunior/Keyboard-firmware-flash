@@ -4,7 +4,8 @@
 # parts: upload/<name>.exe.part1, .part2, ... plus upload/<name>.exe.sha256 and
 # upload/<name>.md (the release notes; its first line is the title).
 # This joins the parts, checks the sha256, and makes release v<version> with
-# the whole .exe attached, on the commit that brought that .exe. Only the
+# the whole .exe attached, on the commit that brought that .exe (or on the push
+# itself, when GitHub refuses that commit). Only the
 # newest version: an older release that is gone stays gone, unless its version
 # is typed in under "Run workflow". A release that is there is checked: a
 # missing .exe is added, another .exe than the one in upload/ is an error.
@@ -126,4 +127,11 @@ jobs:
           tail -n +2 "$notes" > /tmp/notes.md
           latest=true
           if [ "$version" != "$newest" ]; then latest=false; fi
-          gh release create "$tag" "/tmp/$name" --title "$title" --notes-file /tmp/notes.md --target "$COMMIT" --latest="$latest"
+          create() { gh release create "$tag" "/tmp/$name" --title "$title" --notes-file /tmp/notes.md --target "$1" --latest="$latest"; }
+          # GitHub refuses a workflow's release on an older commit (HTTP 403) once
+          # the files in .github/workflows changed after it. Then on this push: the
+          # .exe is the same one, only the tag's source is newer
+          if ! create "$COMMIT"; then
+            echo "::warning::$tag could not be made on $COMMIT, trying $GITHUB_SHA"
+            create "$GITHUB_SHA"
+          fi
