@@ -218,7 +218,7 @@ def noise(offset):
 b.restore(snap)
 assert command(NOISE, 1)[1] == 0
 command(NOISE, 0, N_KEYS, expect=False)
-command(NOISE, 2, expect=False)
+command(NOISE, 3, expect=False)                      # (2 stops "Check my keys" since r9)
 for i in range(1600):                                # 400 ms: T jitters 0 / +4 ADC counts
     step({T_KEY: (i % 2) * 4.5 / 800})
 n, keys = noise(14)

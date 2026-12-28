@@ -79,6 +79,11 @@ static bool mt_slow = true;
 #define MT_MOVING 40
 #define MT_DEEPER 32
 #define MT_QUIET 0
+#if defined(ADC_QUICK_SETTLE) // (Keychron)
+#define MT_ALONE 68
+#else
+#define MT_ALONE 44
+#endif
 // (... and 2 counts more: when the noise doubled at once, 10 keys that nobody
 // touched pressed in 23 s with a point of 0.1 mm, before the floor had learnt
 // it. It costs 70 us there: sa_guard.py noise)
@@ -87,7 +92,18 @@ static bool mt_slow = true;
 #define MT_HOLD(keys) (keys)
 #define MT_OTHERS 2
 #define MT_MOVING 24
+#define MT_ALONE 40
 #endif
+#endif
+// No key is read live at all (always reading switched off, or the driver found
+// its live readings wrong): every key goes by the filter then, and waiting
+// MT_OTHERS times as long was up to 0.8 ms later than 3.1.1 at 200 mm/s, with a
+// tenth of its accidental touches. So: the time of 3.1.1, and a trend of
+// MT_ALONE at least, which costs a real press next to nothing and leaves most of
+// those touches out. Not in Lowest point mode, which is as early as 3.1.1
+// without it. (Not set on a slow scan: it has nothing to win there)
+#if defined(MT_ALONE)
+#define MT_ALONE_US 2000u
 #endif
 // A key this deep (0.38 mm) and over its limit by the filter's speed is a
 // stroke, whatever is still being waited for: a finger that brushes a key or

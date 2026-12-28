@@ -743,7 +743,7 @@ static void start(const settings_t *s, uint32_t seed) {
   boot(s, 1);
   // ("Always reading" in the program: the key filter asks for it too)
   wl_cache[SOUL_SETTINGS_OFFSET + offsetof(soul_settings_t, live_off)] =
-      !live_on;
+      !live_on && !getenv("REFUSED");
   if (getenv("PICK")) { // the switch picked in the program (0xBD), feel kept
     const uint8_t in[8] = {0xBD, 1, (uint8_t)atoi(getenv("PICK")), 0, 1};
     uint8_t out[8];

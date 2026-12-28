@@ -56,13 +56,15 @@ def idle(ms):
         step({})
 
 
-def stroke(depth, key=W, hold_ms=30.0):
-    """A fast press of `key` to `depth` (1.5 ms), held, let go; the travel
-    it first pressed at (None = never)."""
+def stroke(depth, key=W, hold_ms=30.0, ms=1.5):
+    """A fast press of `key` to `depth` in `ms`, held, let go; the travel
+    it first pressed at (None = never). (The shallow one takes 2.5 ms since r9:
+    in 1.5 the finger has stopped before a key without live readings has been
+    fast for long enough, and one that has stopped does not press early.)"""
     fired = None
     for i in range(int((hold_ms + 30) * 4)):
         t = i / 4
-        v = depth * min(1, t / 1.5) if t < hold_ms else max(0.0, depth - (t - hold_ms) * 0.02)
+        v = depth * min(1, t / ms) if t < hold_ms else max(0.0, depth - (t - hold_ms) * 0.02)
         step({key: v})
         if fired is None and pressed(key):
             fired = distance(key)
@@ -111,7 +113,7 @@ b.restore(snap)
 assert command(LP_SET, 0, 1)[1] == 1
 idle(10)
 base = b.snapshot()
-shallow = stroke(0.025)
+shallow = stroke(0.025, ms=2.5)
 deeper = stroke(0.035)
 p = proof(0)
 evs = [e for e in event_log() if e[0] == W and e[4]]
@@ -123,7 +125,7 @@ print(f"47 W fast to {shallow} units fires and the trial would refuse it (event 
 
 # 48.
 b.restore(base)
-stroke(0.025)
+stroke(0.025, ms=2.5)
 m = command(MISCLICK, 255)
 assert m[1] == W and m[2] == 1, list(m[:4])
 p = proof(0)
@@ -156,11 +158,11 @@ print(f"49 misclick while W is held: its stroke is marked when it ends; counts {
 b.restore(base)
 p = proof(3, 0, 1, 0)
 assert p["on"] == 1 and b.uc.mem_read(WL + FLOOR_ON_AT, 1)[0] == 1, p
-on_shallow = stroke(0.025)
+on_shallow = stroke(0.025, ms=2.5)
 on_deeper = stroke(0.035)
 p = proof(3, 0, 0, 0)
 assert p["on"] == 0 and b.uc.mem_read(WL + FLOOR_ON_AT, 1)[0] == 0
-off_shallow = stroke(0.025)
+off_shallow = stroke(0.025, ms=2.5)
 assert on_shallow is None and on_deeper and off_shallow, (on_shallow, on_deeper, off_shallow)
 print(f"50 depth floor on in profile 1 (saved): the shallow stroke no longer fires, the one that goes on to the floor does (at {on_deeper}); "
       f"off: it fires again ({off_shallow})")
