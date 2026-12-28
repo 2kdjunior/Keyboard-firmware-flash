@@ -240,8 +240,13 @@ void soul_live_init(void) {
   memset(&ui, 0, sizeof(ui));
   ui.note_key = 255;
   memset(ui.fl_key, 255, sizeof(ui.fl_key));
+  soul_live_quiet();
+}
+
+void soul_live_quiet(void) {
   ui.profile = eeconfig->current_profile;
   ui.profile_ms = timer_read() - LIVE_PROFILE_MS;
+  ui.pick = false;
 }
 
 static void live_note(uint8_t note, uint8_t key) {

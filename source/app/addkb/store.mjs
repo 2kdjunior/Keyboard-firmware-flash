@@ -59,7 +59,7 @@ export function savedCopy(ls, { vid, pid, devId, box } = {}) {
   if (box === "devs" && vid === 0x373b) return has(stockKey(1, pid)) || has(`soulhe-stock-file-${pid}`) ? { from: "MadLions" } : null;
   if (box === "devs") return devId != null && has(stockKey(2, devId)) ? { from: "RongYuan" } : null;
   const one = { w669: "soulhe-w669-stock", nuphy: "soulhe-nuphy-stock", sonix: "soulhe-sonix-stock", nations: "soulhe-nations-chip", sparklink: "soulhe-sparklink-stock" }[box];
-  if (one) return mine(json(one)) ? { from: box } : null;
+  if (one) return mine(json(one)) || (box === "sonix" && json(`${one}-${keyOf(vid ?? 0, pid ?? 0)}`)) ? { from: box } : null;
   if (box === "wooting") return json(`soulhe-wooting-saved-${(pid & ~0xf).toString(16)}`)?.plan ? { from: box } : null;
   return null;
 }

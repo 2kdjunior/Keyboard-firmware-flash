@@ -63,7 +63,13 @@ static inline uint32_t sa_hw_pin_epoch(void) { return 0; }
 // keys, in the order they are read. A visit is register words worked out
 // once at the start: which select pins move, which inputs the ADC converts,
 // where DMA puts them. The interrupt only copies them into registers.
+#if (defined(SA_CHAIN_PACK) || defined(SA_VISITS_LEAN)) &&                     \
+    NUM_KEYS < SA_MAX_KEYS
+// (Less RAM; with more addresses than that the old walk reads them)
+#define SA_VISITS NUM_KEYS
+#else
 #define SA_VISITS SA_MAX_KEYS // at worst every key has an address of its own
+#endif
 #define SA_CHAIN_COLS ANALOG_MAX_COLUMNS
 #define SA_CHAIN_INPUTS 16 // most keys on one address (the ADC's sequence)
 #define SA_CHAIN_OPS 192
@@ -85,6 +91,11 @@ typedef struct {
   uint8_t n;       // conversions
   uint8_t col;     // the matrix's column its keys belong to
   bool last;       // the last visit of that column
+#if defined(SA_CHAIN_PACK)
+  // The same as the chip wants it, worked out beforehand (sa_hw_chain_pack)
+  uint8_t two;
+  uint32_t reg[5];
+#endif
 } sa_visit_t;
 // A counter or shift register, as in soul_wiring.h
 typedef struct {
@@ -98,7 +109,18 @@ typedef struct {
 // many keys of each, every key converted SA_LIVE_READS times a visit (the
 // matrix gets the average: a key read this often gives the noise as many more
 // chances, research/round8-2026-12-24/R3)
+//
+// SA_LIVE_EVEN: spread evenly, one or two a scan (sa_order_even), and
+// SA_LIVE_PROVED: checked against the scan's own readings all the time, for
+// boards nobody has tried it on (sa_live_agree)
 #define SA_LIVE_SLOTS 6
+#if defined(SA_EARLY_LIVE) && !defined(SA_LIVE_CHECK)
+// (Live readings are compared with the scan's own while you play)
+#define SA_LIVE_CHECK 1
+#endif
+#if defined(SA_LIVE_CHECK) && !defined(SA_LIVE_PROVED)
+#define SA_LIVE_PROVED 1
+#endif
 #define SA_LIVE_KEYS 3
 #define SA_LIVE_READS 4
 #define SA_LIVE_RING 4
@@ -106,10 +128,17 @@ typedef struct {
   uint32_t cyc;  // when it was read
   uint32_t keys; // a key a byte, their number in the top one
   uint16_t v[SA_LIVE_KEYS * SA_LIVE_READS];
+#if defined(SA_EARLY_LIVE)
+  // Read before it had settled: the address read before it (NULL: it waited
+  // as long as any)
+  const sa_visit_t *before;
+#endif
 } sa_live_t;
 // The order everything is read in: a visit, a live slot (SA_SCHED_LIVE + k),
-// or the next live slot in turn (SA_SCHED_TURN)
+// the same after settle_live only (+ SA_SCHED_EARLY), or the next live slot in
+// turn (SA_SCHED_TURN)
 #define SA_SCHED_LIVE 0xF0
+#define SA_SCHED_EARLY 8
 #define SA_SCHED_TURN 0xFF
 #define SA_SCHED_MAX 224
 typedef struct {
@@ -123,12 +152,18 @@ typedef struct {
   uint8_t sched_n, sched_at; // entries, the next one
   volatile uint8_t live_n;   // addresses in live[]
   uint8_t live_next;
+#if defined(SA_USB_LOCK)
+  uint8_t lock; // the one of them read in step with the PC, or SA_NONE
+#endif
   bool live_now; // the address out now is a live one
   volatile uint32_t seq[SA_CHAIN_COLS]; // times read since the start
   volatile uint32_t cyc[SA_CHAIN_COLS]; // sa_hw_cycles() when last read
   // Cycles from the select change to the first sample: only the last stage
   // moved / another one did
   uint32_t settle, settle_bank;
+#if defined(SA_EARLY_LIVE)
+  uint32_t settle_live; // ... to that of an early live reading
+#endif
   uint32_t waited; // ... of the address out now
   uint32_t at;     // when its select lines changed
   const sa_visit_t *out; // the address out now
@@ -144,10 +179,41 @@ typedef struct {
   // address, or a test)
   volatile uint8_t cur;
 } sa_chain_t;
+#if defined(SA_USB_LOCK)
+// In step with the PC (src/hardware/at32f405xx/soul_at32_hw.c), all in cycles
+typedef struct {
+  uint32_t poll;    // from one question of the PC to the next
+  uint32_t frames;  // microframes in it, minus 1
+  uint32_t sof;     // when a poll's first microframe began
+  uint32_t off;     // from there to the PC having the report
+  int32_t work;     // from a reading to its report in the endpoint, over the
+                    // usual SA_LOCK_WORK
+  uint32_t read;    // when the live reading worked on last was in
+  uint32_t at;      // when the next reading should be in
+  uint32_t post[2]; // what a visit takes after its settle (1: a live one)
+  bool left;        // the reading in step is still to come in this poll
+  bool known, on;
+} sa_lock_t;
+extern sa_lock_t sa_lock;
+#define SA_LOCK_MICROFRAME (125u * SA_HW_CYCLES_PER_US)
+#define SA_LOCK_STALE (20000u * SA_HW_CYCLES_PER_US)
+#define SA_LOCK_SKIP 0x100u
+#define SA_LOCK_LIVE 0x101u
+#define SA_LOCK_MANY 0x102u
+void sa_lock_loaded(void);
+// From the USB interrupt: a microframe began / the PC took the report
+void sa_lock_sof(uint32_t now, uint32_t frame);
+void sa_lock_taken(uint32_t now);
+// board.c: the next microframe's start, please
+void sa_lock_ask(void);
+#endif
 // The port's set / clear register of a pin, and its pull register
 volatile uint32_t *sa_hw_chain_port(uint8_t pin);
 volatile uint32_t *sa_hw_chain_pull(uint8_t pin);
 void sa_hw_chain_start(sa_chain_t *h);
+#if defined(SA_CHAIN_PACK)
+void sa_hw_chain_pack(sa_visit_t *v, const sa_visit_t *own);
+#endif
 void sa_hw_chain_stop(void);
 // Between two of these the interrupt waits (a settle gets longer): the live
 // addresses and the order may be changed
@@ -158,6 +224,8 @@ bool sa_hw_chain_on(void);
 void sa_hw_chain_pause(void);
 bool sa_hw_chain_shot(const sa_visit_t *v, uint32_t settle_us, uint16_t *to);
 void sa_hw_chain_resume(void);
+// (soul_chain_dma.h) The core stood still this long: flash was erased
+void sa_port_stood_still(uint32_t cycles);
 // The ADC's codes for its sample times (ADC_SAMPLETIME_*)
 enum {
   SA_SPT_7_5 = 1,

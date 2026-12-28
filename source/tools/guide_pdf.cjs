@@ -20,6 +20,8 @@ function inline(t) {
     .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*\w])\*([^*]+)\*/g, "$1<i>$2</i>")
     .replace(/\u0001(\d+)\u0001/g, (_, i) => `<code>${esc(code[i])}</code>`);
 }
+// The name GitHub gives a heading, so links inside the guide work here too
+const slug = (t) => t.toLowerCase().replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-");
 function markdown(text) {
   const L = text.replace(/\r/g, "").split("\n"), out = [];
   const item = /^(\s*)(?:([-*])|(\d+)\.)\s+(.*)$/;
@@ -40,7 +42,7 @@ function markdown(text) {
   while (i < L.length) {
     const l = L[i]; let m;
     if (!l.trim()) i++;
-    else if ((m = /^(#{1,4})\s+(.*)$/.exec(l))) { out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); i++; }
+    else if ((m = /^(#{1,4})\s+(.*)$/.exec(l))) { out.push(`<h${m[1].length} id="${slug(m[2])}">${inline(m[2])}</h${m[1].length}>`); i++; }
     else if (/^-{3,}$/.test(l)) { out.push("<hr>"); i++; }
     else if (/^>/.test(l)) { const q = []; while (i < L.length && /^>/.test(L[i])) q.push(L[i++].replace(/^>\s?/, "")); out.push(`<blockquote>${markdown(q.join("\n"))}</blockquote>`); }
     else if (/^\|/.test(l)) {
@@ -57,9 +59,10 @@ const CSS = `@page{size:A4;margin:16mm 16mm 18mm}
 h1{font-size:22pt;margin:0 0 8pt}h2{font-size:15pt;margin:20pt 0 6pt;padding-top:8pt;border-top:1px solid #d8dbe4}h3{font-size:12pt;margin:14pt 0 4pt}
 h1,h2,h3{line-height:1.25;break-after:avoid}p,ul,ol{margin:0 0 7pt}ul,ol{padding-left:16pt}li{margin:2pt 0}
 code{font:9.5pt Consolas,"DejaVu Sans Mono",monospace;background:#eef0f5;padding:1px 3px;border-radius:3px}a{color:#3455c9}
-figure{margin:6pt 0 11pt;break-inside:avoid}img{display:block;max-width:100%;max-height:108mm;border-radius:5px;border:1px solid #c9cdd8}
+figure{margin:6pt 0 11pt;break-inside:avoid}img{display:block;max-width:100%;max-height:88mm;border-radius:5px;border:1px solid #c9cdd8}
 blockquote{margin:8pt 0;padding:7pt 10pt;background:#fff6e0;border:1px solid #ecd9a5;border-radius:5px;break-inside:avoid}blockquote p:last-child{margin:0}
-table{width:100%;border-collapse:collapse;margin:4pt 0 10pt;font-size:9.5pt}th,td{text-align:left;vertical-align:top;padding:4pt 6pt;border-bottom:1px solid #d8dbe4}th{background:#f3f4f8}tr{break-inside:avoid}`;
+table{width:100%;border-collapse:collapse;margin:4pt 0 10pt;font-size:9.5pt}th,td{text-align:left;vertical-align:top;padding:4pt 6pt;border-bottom:1px solid #d8dbe4}th{background:#f3f4f8}tr{break-inside:avoid}tbody tr:nth-child(-n+3){break-after:avoid}
+p:has(+table),p:has(+figure),p:has(+ul),:is(ol,ul):has(+figure){break-after:avoid}li,p{break-inside:avoid}`;   // the words stay with their picture or table
 
 (async () => {
   const text = fs.readFileSync(IN, "utf8"), body = markdown(text), title = /^#\s+(.*)$/m.exec(text)?.[1] || "Soul HE";

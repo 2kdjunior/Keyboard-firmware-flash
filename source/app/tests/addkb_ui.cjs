@@ -73,7 +73,7 @@ const world = (opt) => {
       canCarry: (t, b) => ({ ok: b.length < 0x20000, why: "too big" }),
       enter: async (t, link) => {
         if (W.opt.noenter) throw new Error("The keyboard did not go into its update mode.");
-        if (link.of[0].productId !== 0x5678) throw new Error("wrong channel"); W.entered = true;
+        if (link.of[0].productId !== (W.opt.second ? 0x1111 : 0x5678)) throw new Error("wrong channel"); W.entered = true;
         for (const d of [...hid]) W.drop(d); setTimeout(() => W.add(W.updater()), 40);
       },
       replay: async (t, bytes, link, { onProgress }) => {
@@ -85,7 +85,7 @@ const world = (opt) => {
           if (i === 5 && W.opt.cut) { W.opt.cut = false; W.clear(); throw new Error("The keyboard stopped answering half way."); }
         }
         W.writes.push(bytes.length); W.clear(); await wait(40);
-        if (same(bytes, stock)) { if (!W.opt.dead) W.add(W.maker()); } else if (!W.opt.nosoul) W.add(W.soul());
+        if (same(bytes, stock)) { if (!W.opt.dead) W.add(W.opt.second ? W.other() : W.maker()); } else if (!W.opt.nosoul) W.add(W.soul());
       },
     }),
     link: async () => ({ hidLink: (of) => ({ of, close() {} }) }),
@@ -191,6 +191,12 @@ const world = (opt) => {
     await main(p); await scr(p, "ready"); ok(await p.isDisabled(".akb-go"), "and it is where it was, not agreed to yet"); await p.check("#akb-oneway");
     p = await open({ stay: true, start: "soul" }, p); await scr(p, "keys"); ok(await p.evaluate(() => W.ui.state.key === "1234-5678"), "restarted with Soul on it: straight to the keys, still knows which keyboard it is");
     await more(p, "Some keys are wrong"); await scr(p, "back"); ok(/Some keys are wrong/.test(await txt(p)), "wrong keys: a way on");
+    ok(!/Find my keys again/.test(await txt(p)), "no key search to run again: not offered");
+    for (const finds of [false, true]) {   // Soul with its keys built in (MAD68 HE), or found by the key finder
+      await more(p, "Keep Soul"); await scr(p, "keys"); await p.evaluate((finds) => W.ui.setPage({ soul: () => ({ setUp: true, finds }), findAgain: async () => { W.asked = true; } }), finds); await p.waitForTimeout(150);
+      await more(p, "Some keys are wrong"); await scr(p, "back"); const t = await txt(p);
+      ok(/Find my keys again/.test(t) === finds && /key search/.test(t) === finds && /Recalibrate/.test(t) !== finds, finds ? "keys found by the key finder: Find my keys again" : "keys built in: no key search offered, Recalibrate named");
+    }
 
     // A4. what can go wrong
     p = await open({ refuse: "The update is encrypted, so nobody else's firmware can go on." }, p); await scr(p, "pick"); await p.click("[data-pick='0']"); await toLearned(p); await scr(p, "refused");
@@ -236,7 +242,7 @@ const world = (opt) => {
     const start = async (q) => { await scr(q, "pick"); await q.click("[data-pick='0']"); };
     p = await open({}, p); await start(p); await toReady(p); await p.evaluate(() => { W.opt.slow = 60; }); await main(p); await scr(p, "writing"); await p.waitForTimeout(150);
     p = await open({ stay: true, none: true }, p); await scr(p, "wait"); await p.evaluate(() => W.add(W.updater())); await scr(p, "cut");
-    ok(/was closed before this was finished/.test(await txt(p)), "closed while Soul went on: it knows the waiting keyboard"); await tidy(p, "closed half way");
+    ok(/The last try was not finished/.test(await txt(p)), "closed while Soul went on: it knows the waiting keyboard"); await tidy(p, "closed half way");
     await main(p); await scr(p, "keys"); ok(/replay:updater:soul$/.test(await log(p)), "and finishes it");
     p = await open({}, p); await start(p); await toLearned(p); await scr(p, "learned"); await p.evaluate(() => { W.opt.slow = 60; }); await main(p); await scr(p, "proof"); await p.waitForTimeout(150);
     p = await open({ stay: true, none: true }, p); await p.evaluate(() => W.add(W.updater())); await scr(p, "prooffail"); await main(p); await scr(p, "proofgood"); ok(/replay:updater:stock$/.test(await log(p)), "closed during the proof: Try again finishes it");
@@ -244,12 +250,43 @@ const world = (opt) => {
     p = await open({ stay: true, none: true }, p); await p.evaluate(() => { const d = W.maker(); d.productName = "Mystery 75 Pro"; W.add(d); }); await scr(p, "found"); await main(p); await scr(p, "record");
     ok(/Mystery 75 Pro/.test(await txt(p)) && !/replay/.test(await log(p)), "another model with the same USB number: learned on its own, nothing written");
     // A4d. two keyboards with Soul: the learned firmware only goes back on its own
-    const board = (id) => p.evaluate((x) => { const k = { serial: async () => x }; W.ui.setPage({ link: () => k, soul: () => ({ setUp: true }) }); }, id);
+    const board = (id) => p.evaluate((x) => { const k = { serial: async () => x, cmd: async () => { W.keysRead = true; throw new Error("no"); } }; W.ui.setPage({ link: () => k, soul: () => ({ setUp: true }) }); }, id);
     p = await open({}, p); await start(p); await board("0123456789ABCDEF01234567"); await start(p).catch(() => {}); await toReady(p); await main(p); await scr(p, "keys");
     ok(await p.evaluate(() => JSON.parse(localStorage.getItem("soulhe-addkb-learned-1234-5678")).soul === "0123456789ABCDEF01234567"), "the chip's own number is remembered");
     await board("FFFF456789ABCDEF01234567"); await p.waitForTimeout(150); await more(p, "Some keys are wrong"); await scr(p, "back"); await main(p); await p.waitForSelector(".akb-say.akb-bad");
     ok(/another keyboard with Soul/.test(await txt(p)) && !/cmd:d7/.test(await log(p)), "another Soul keyboard: the stock firmware does not go on it");
-    await board("0123456789ABCDEF01234567"); await p.waitForTimeout(150); await main(p); await scr(p, "backdone"); ok(true, "its own: goes back");
+    await more(p, "Keep Soul"); await scr(p, "keys"); await main(p); await scr(p, "done"); await more(p, "Share what I learned"); await p.waitForSelector(".akb-say.akb-good"); ok(!(await p.evaluate(() => W.keysRead)), "nor is its key map shared as this one's");
+    await board("0123456789ABCDEF01234567"); await p.waitForTimeout(150); await more(p, "Share what I learned"); await p.waitForFunction(() => W.keysRead); await more(p, "Put my stock firmware back"); await scr(p, "back"); await main(p); await scr(p, "backdone"); ok(true, "its own: goes back");
+    // A4f. another Soul keyboard comes in while the half written one is out: it is
+    // never taken for it, and the maker's firmware of the one never goes to the other
+    const soulPage = (setUp) => p.evaluate((u) => W.ui.setPage({ soul: () => (W.all().some((d) => d.productId === 1) ? { setUp: u } : null), link: () => null }), setUp);
+    const cutOff = async (setUp) => { p = await open({}, p); await start(p); await toReady(p); await soulPage(setUp); await p.evaluate(() => { W.opt.cut = true; }); await main(p); await scr(p, "cut"); await p.evaluate(() => W.add(W.soul())); };
+    await cutOff(true); await p.waitForTimeout(700); ok(await p.$('.akb[data-screen="cut"]'), "another Soul keyboard, with its keys set up: still on the one that was cut off");
+    await more(p, "Put my stock firmware back"); await scr(p, "backfail"); ok(!/cmd:d7|replay:updater/.test(await log(p)), "nothing is asked of the other one");
+    await p.evaluate(() => W.add(W.updater())); await main(p); await scr(p, "backdone"); ok(/replay:updater:stock$/.test(await log(p)), "the cut off one back in: it gets its firmware");
+    await cutOff(false); await scr(p, "finder"); await soulPage(true); await scr(p, "keys"); await more(p, "Some keys are wrong"); await scr(p, "back"); await main(p); await scr(p, "backdone");
+    ok(/cmd:d7 replay:updater:stock$/.test(await log(p)), "Soul did get on it before it broke off: on to its keys, and its way back works");
+    // A4g. "Add another keyboard" next to a Soul one: one nobody listed is seen too, and one that waits for a firmware
+    p = await open({ start: "soul" }, p); await scr(p, "keys"); await p.evaluate(() => W.ui.add()); await scr(p, "wait"); await p.evaluate(() => W.add(W.maker())); await scr(p, "pick");
+    ok((await p.$$("[data-pick]")).length === 1 && /Mystery 65 HE/.test(await txt(p)), "add another: a keyboard nobody listed shows up next to the Soul one, and only that");
+    // One keyboard with two parts of its maker's kind (other report numbers) is not two; two the same are
+    const part = (id) => `W.add((() => { const d = W.maker(); d.collections = d.collections.map((c) => ({ ...c, inputReports: [{ reportId: ${id} }], outputReports: [], featureReports: [] })); return d; })())`;
+    p = await open({ none: true }, p); await p.evaluate(part(4)); await p.evaluate(part(7)); await start(p); await scr(p, "found"); ok(!/two of these/.test(await txt(p)), "one keyboard with two alike parts is not called two");
+    p = await open({ none: true }, p); await p.evaluate(part(4)); await p.evaluate(part(4)); await start(p); await scr(p, "found"); ok(/two of these are plugged in/.test(await txt(p)), "two of the same still are");
+    const closed = async (opt) => { p = await open({}, p); await start(p); await toReady(p); await p.evaluate(() => { W.opt.slow = 60; }); await main(p); await scr(p, "writing"); await p.waitForTimeout(150); p = await open({ stay: true, none: true, ...opt }, p); await scr(p, "wait"); };
+    await closed({}); await soulPage(true); await p.evaluate(() => W.add(W.soul())); await scr(p, "keys"); ok(await p.evaluate(() => W.ui.state.key === null), "started again with only the other Soul keyboard: it is not called the half written one");
+    await p.evaluate(() => { W.add(W.updater()); W.ui.add(); }); await scr(p, "cut"); await main(p); await scr(p, "keys"); ok(/^replay:updater:soul$/.test(await log(p)), "add another: the one that waits for a firmware is known, and finished");
+    // Two models with the same maker's updater: one done meanwhile doesn't make the program forget the one that still waits
+    await closed({ second: true });
+    await p.evaluate(() => { const l = JSON.parse(localStorage.getItem("soulhe-addkb-learned-1234-5678")), from = { vid: 0x4321, pid: 0x1111, name: "Other 75 HE", collections: [{ usagePage: 1, usage: 6 }, { usagePage: 0xff00, usage: 1 }] };
+      l.name = l.usbName = "Other 75 HE"; l.proven = false; l.template.enter = { ...l.template.enter, from }; localStorage.setItem("soulhe-addkb-learned-4321-1111", JSON.stringify(l)); localStorage.setItem("soulhe-addkb-stock-4321-1111", localStorage.getItem("soulhe-addkb-stock-1234-5678")); W.add(W.other()); });
+    await scr(p, "found"); await main(p); await scr(p, "learned"); await main(p); await scr(p, "proofgood");
+    await p.evaluate(() => W.clear()); p = await open({ stay: true, none: true }, p); await scr(p, "wait"); await p.evaluate(() => W.add(W.updater())); await scr(p, "cut");
+    ok(/Mystery 65 HE/.test(await txt(p)) && !/Other 75/.test(await txt(p)), "two models with one updater: the one that waits is still the one that was cut off");
+    // A4h. half written, and this version has no Soul for it, or the copy is damaged: never "works as before"
+    await closed({ nofit: true }); await p.evaluate(() => W.add(W.updater())); await scr(p, "backfail"); ok(!/works as before/.test(await txt(p)), "half written and no Soul for it: says so"); await main(p); await scr(p, "backdone"); ok(true, "and its own firmware goes back");
+    await closed({}); await p.evaluate(() => { localStorage.setItem("soulhe-addkb-stock-1234-5678", "null"); W.add(W.updater()); }); await scr(p, "needstock");
+    await give(() => main(p), { name: "stock.bin", mimeType: "application/octet-stream", buffer: stockBuf }); await scr(p, "learned"); await main(p); await scr(p, "proofgood"); ok(/replay:updater:stock$/.test(await log(p)), "half written and the copy damaged: the file you bring goes on the waiting keyboard");
     // A4e. a shared file that is not safe
     p = await open({ vet: true }, p); await start(p); await scr(p, "found"); await p.click(".akb-fold summary"); await give(() => p.click("[data-open-learned]"), file("x.json", shared)); await p.waitForSelector(".akb-say.akb-bad");
     ok(/not safe/.test(await txt(p)) && !(await p.evaluate(() => localStorage.getItem("soulhe-addkb-learned-1234-5678"))), "a file that would harm: refused, nothing kept");
@@ -293,6 +330,19 @@ const world = (opt) => {
         await main(p); await scr(p, "found");
         ok(home === await p.evaluate(() => [...document.getElementById("home").children].map((x) => x.id).join()) && await p.evaluate(() => document.getElementById("devs").parentElement.id === "home"), `${name}: the old boxes are back where they were`);
         ok(!p.errs.length, `${name}: no page errors ${p.errs}`);
+        await p.close();
+      }
+      // The same USB number, but the keyboard answers with a model on another chip:
+      // nothing is saved or written, and the wizard goes to the way that is left
+      {
+        const p = await b.newPage({ viewport: { width: 1100, height: 900 } });
+        await p.addInitScript(mock, { scenario: "ry-other", ryZipB64: "", ryStockB64: "", pkgSliceB64: "" });
+        await p.goto(URL + "/"); await scr(p, "found"); await main(p); await scr(p, "save");
+        await p.waitForSelector(".akb-go:has-text('Check which model it is'):not([disabled])"); await main(p);
+        await p.waitForFunction(() => document.querySelector(".akb")?.dataset.screen !== "save", null, { timeout: 8000 }).catch(() => {});
+        const s = await p.evaluate(() => ({ screen: document.querySelector(".akb")?.dataset.screen, go: document.querySelector(".akb-go")?.innerText || "", log: window.__log.join() }));
+        ok(s.screen === "found" && !/stock|install/i.test(s.go) && s.log === "infor", `another chip behind the same USB number: on to the way that is left, nothing written (${JSON.stringify(s)})`);
+        await tidy(p, "another chip: found"); await shot(p, "b-ry-other");
         await p.close();
       }
       br.stdin.end();

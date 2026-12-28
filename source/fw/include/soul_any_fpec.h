@@ -23,6 +23,7 @@
 #include "any_chip.h"
 #include "soul_any.h"
 #include "soul_any_pages.h"
+#include "soul_at32_hw.h"
 
 #define FPEC_FLASH 0x08000000u
 #define FPEC_REG(o) (*(volatile uint32_t *)(0x40022000u + (o)))
@@ -61,12 +62,18 @@ static void fpec_lock(void) { FPEC_CTL = FPEC_LK; }
 bool any_page_erase(uint32_t page) {
   if (page < FPEC_FLASH || page >= fpec_end() || page % ANY_PAGE)
     return false;
+#if defined(SA_CHAIN)
+  const uint32_t from = DWT->CYCCNT;
+#endif
   fpec_unlock();
   FPEC_CTL = FPEC_PER;
   FPEC_ADDR = page;
   FPEC_CTL = FPEC_PER | FPEC_START;
   __DSB();
   const bool ok = fpec_wait();
+#if defined(SA_CHAIN)
+  sa_port_stood_still(DWT->CYCCNT - from);
+#endif
   fpec_lock();
   return ok && *(const volatile uint32_t *)page == 0xFFFFFFFFu;
 }

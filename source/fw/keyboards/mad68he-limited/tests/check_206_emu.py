@@ -46,7 +46,14 @@ fast = ramp([K, W], 0.7, 60)
 # units/ms press fires at 14-17, 2.07 at 6-9; at the real ~650 us scan the
 # same press fires at the same travel in both. K, a reach key, also starts
 # two ladder steps stricter than W)
-assert 6 <= fast[K] <= 20 and 6 <= fast[W] <= 16, f"lowest point: fast press fired at {fast[K]} / {fast[W]}"
+# (r9: no live readings come in here, as with always reading switched off, and
+# in this mode a key then has to stay fast for twice as long: 0.5 ms or 4 to 5
+# units more at this speed, and at 24 units, 0.38 mm, it waits no longer. On a
+# keyboard the new key filter makes up for that, it is that much closer to the
+# finger; here the filter is put where the finger is, so only the wait shows.
+# In the finger model, sa_delay_test.c ON=0, a press is as early as in 3.1.1 or
+# earlier at every speed, with fewer accidental touches)
+assert 6 <= fast[K] <= 24 and 6 <= fast[W] <= 20, f"lowest point: fast press fired at {fast[K]} / {fast[W]}"
 ramp([K, W], 0.0, 30, frm=0.7)
 for _ in range(40):
     step({})
@@ -60,9 +67,13 @@ for _ in range(6):                                   # the usual depth
     ramp([K], 0.0, 8, hold_ms=10, frm=0.8)
 _, learned0, presses0, _ = lp_get(K)
 brush_fires = []
+# (r9: this part at the scan's real 300 us: speeds are taken from readings 290 us
+# or more apart now, at 250 us steps every second one would be left out. ramp
+# counts four steps a ms: 2.5 = 3 ms)
+step.__defaults__ = (300,)
 for _ in range(16):                                  # a finger brushing the key
-    hit = ramp([K], 0.03, 3)                         # to about 0.4 mm
-    ramp([K], 0.0, 6, hold_ms=30, frm=0.03)
+    hit = ramp([K], 0.03, 2.5)                       # to about 0.4 mm
+    ramp([K], 0.0, 5, hold_ms=25, frm=0.03)
     brush_fires.append(K in hit)
 bits, learned, presses, misclicks = lp_get(K)
 # (the key tightens one step per two misclicks, so a few more brushes fire
@@ -70,6 +81,7 @@ bits, learned, presses, misclicks = lp_get(K)
 assert 2 <= sum(brush_fires) <= 10 and not any(brush_fires[-4:]), brush_fires
 assert misclicks == sum(brush_fires) and presses == presses0 + misclicks, (presses, misclicks)
 assert learned[0] > learned0[0], (learned0, learned)
+step.__defaults__ = (250,)
 real = ramp([K], 0.8, 60)
 # (2.08: a key that learned brushes sits on a stricter ladder step, which
 # also confirms for longer (up to 1.5 ms), so this slow-ish real press (60 ms

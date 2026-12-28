@@ -24,6 +24,10 @@
  * is blocking and runs in analog_task (about 0.1 ms a frame); every call
  * finishes one frame, counted for the matrix (ANALOG_HAS_FRAME_COUNT).
  *
+ * With SPI_ADC_COLUMNS (round 9) the matrix works on a position's keys while
+ * the next one settles, and a key that moves or is held is read again between
+ * two positions ("always reading", analog_live_set).
+ *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software
  * Foundation, either version 3 of the License, or (at your option) any later
@@ -138,12 +142,14 @@ static void spi_adc_pins_init(void) {
   (void)SPI3->dt;
 }
 
+#if !defined(SPI_ADC_COLUMNS)
 static void spi_adc_delay_us(uint32_t us) {
   const uint32_t start = board_cycle_count();
   const uint32_t cycles = (F_CPU / 1000000u) * us;
   while (board_cycle_count() - start < cycles)
     ;
 }
+#endif
 
 static inline void spi_adc_select(uint32_t pos) {
   // PA0 = bit 0, PA1 = bit 1, PA3 = bit 2; set and clear in one write
@@ -182,13 +188,251 @@ static inline void spi_adc_take(uint32_t adc, uint32_t pos, uint16_t reply) {
   spi_adc_values[key] = reply & 0x0FFFu;
 }
 
+#if defined(SPI_ADC_COLUMNS)
+//--------------------------------------------------------------------+
+// Columns and live readings
+//--------------------------------------------------------------------+
+
+// Readings of a live visit that are averaged, as on the other Soul builds
+#define SPI_ADC_LIVE_READS 4u
+#define SPI_ADC_LIVE_RING 4u
+// The check of the live readings: the scan's own reading lies between the live
+// ones before and after it, or this many counts outside. A quarter of the
+// looks wrong, or as many visits in a row without a good reply, and the keys
+// are read by the scan alone until the next power-up
+#define SPI_ADC_LIVE_NEAR 24u
+#define SPI_ADC_LIVE_LOOKS 64u
+#define SPI_ADC_LIVE_WRONG 16u
+
+static uint32_t col_seq[SPI_ADC_NUM_POSITIONS];
+static uint32_t col_cycles[SPI_ADC_NUM_POSITIONS];
+// The last whole scan, start to start
+static uint32_t scan_cycles, scan_began;
+
+// A visit: the live keys of one position, at most one on each ADC
+typedef struct {
+  uint8_t pos;
+  uint8_t key[SPI_ADC_NUM_ADCS]; // SPI_ADC_NONE = none
+  uint32_t at;                   // when it was last read, live or not
+} spi_adc_visit_t;
+static spi_adc_visit_t visit[ANALOG_LIVE_KEYS];
+static uint8_t visits, visit_every, visit_since;
+static uint8_t live_was[ANALOG_LIVE_KEYS], live_was_n;
+
+static analog_live_t live_ring[SPI_ADC_LIVE_RING];
+static uint32_t live_head, live_tail;
+uint32_t spi_adc_live_reads; // (visits, for the tests)
+
+static struct {
+  uint8_t key, looks, wrong, silent;
+  bool got, seen;
+  uint16_t live, own;
+} live_check = {.key = SPI_ADC_NONE};
+static uint8_t live_bad; // ANALOG_SCAN_DIFFERS: no more of them
+
+static void spi_adc_live_stop(void) {
+  live_bad = ANALOG_SCAN_DIFFERS;
+  visits = 0;
+}
+
+// The key that is checked was read live: is what the scan read in between?
+static void spi_adc_live_look(uint32_t key, uint32_t now) {
+  if (live_check.key != key) {
+    // (Another key: from its next reading on)
+    live_check.key = (uint8_t)key;
+    live_check.got = false;
+  } else if (live_check.got && live_check.seen) {
+    const uint32_t lo = M_MIN(live_check.live, now);
+    const uint32_t hi = M_MAX(live_check.live, now);
+    if (live_check.own + SPI_ADC_LIVE_NEAR < lo ||
+        live_check.own > hi + SPI_ADC_LIVE_NEAR)
+      live_check.wrong++;
+    if (++live_check.looks == SPI_ADC_LIVE_LOOKS) {
+      if (live_check.wrong >= SPI_ADC_LIVE_WRONG)
+        spi_adc_live_stop();
+      live_check.looks = live_check.wrong = 0;
+    }
+  }
+  live_check.live = (uint16_t)now;
+  live_check.got = true;
+  live_check.seen = false;
+}
+
+// Read one visit's keys. (Its position has settled)
+static void spi_adc_live_read(spi_adc_visit_t *v) {
+  uint32_t sum[SPI_ADC_NUM_ADCS] = {0}, good[SPI_ADC_NUM_ADCS] = {0};
+  uint32_t ch[SPI_ADC_NUM_ADCS];
+  for (uint32_t a = 0; a < SPI_ADC_NUM_ADCS; a++)
+    ch[a] = v->key[a] == SPI_ADC_NONE ? 0 : spi_adc_keys[v->key[a]].ch;
+  const uint16_t c0 = spi_adc_command((uint8_t)ch[0]);
+  const uint16_t c1 = spi_adc_command((uint8_t)ch[1]);
+  for (uint32_t i = 0; i < SPI_ADC_LIVE_READS + SPI_ADC_LATENCY; i++) {
+    uint16_t r[SPI_ADC_NUM_ADCS];
+    spi_adc_frame(c0, c1, &r[0], &r[1]);
+    if (i < SPI_ADC_LATENCY)
+      continue;
+    for (uint32_t a = 0; a < SPI_ADC_NUM_ADCS; a++)
+      if ((uint32_t)(r[a] >> 12) == ch[a]) {
+        sum[a] += r[a] & 0x0FFFu;
+        good[a]++;
+      }
+  }
+  const uint32_t now = board_cycle_count();
+  v->at = now;
+  spi_adc_live_reads++;
+  analog_live_t *const out = &live_ring[live_head % SPI_ADC_LIVE_RING];
+  uint32_t n = 0;
+  for (uint32_t a = 0; a < SPI_ADC_NUM_ADCS; a++) {
+    const uint32_t k = v->key[a];
+    if (k == SPI_ADC_NONE)
+      continue;
+    if (good[a] != SPI_ADC_LIVE_READS) {
+      // (Not one of them is used: the key waits for its own turn)
+      spi_adc_bad_replies++;
+      if (++live_check.silent == SPI_ADC_LIVE_WRONG)
+        spi_adc_live_stop();
+      continue;
+    }
+    live_check.silent = 0;
+    out->key[n] = (uint8_t)k;
+    const uint32_t v16 = sum[a] * (16u / SPI_ADC_LIVE_READS);
+#if defined(MATRIX_INVERT_ADC_VALUES)
+    out->raw16[n++] = (uint16_t)(ADC_MAX_VALUE * 16u - v16);
+#else
+    out->raw16[n++] = (uint16_t)v16;
+#endif
+    if (live_check.key == k || !live_check.got)
+      spi_adc_live_look(k, sum[a] / SPI_ADC_LIVE_READS);
+  }
+  if (!n)
+    return;
+  out->n = (uint8_t)n;
+  out->cycles = now;
+  live_head++;
+}
+
+// Whether a live visit goes in now, before position `next`: the one whose last
+// reading is the oldest, unless its own position comes next
+static spi_adc_visit_t *spi_adc_live_due(uint32_t next) {
+  if (!visits || ++visit_since < visit_every)
+    return NULL;
+  const uint32_t now = board_cycle_count();
+  spi_adc_visit_t *best = NULL;
+  uint32_t oldest = 0;
+  for (uint32_t i = 0; i < visits; i++) {
+    const uint32_t age = now - visit[i].at;
+    if (visit[i].pos != next && age >= oldest) {
+      oldest = age;
+      best = &visit[i];
+    }
+  }
+  // (Read a moment ago: next time, half way to its next turn. Every one of
+  // them has to wait then)
+  if (!best || oldest * SPI_ADC_NUM_POSITIONS < scan_cycles)
+    return NULL;
+  visit_since = 0;
+  return best;
+}
+
+void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
+  if (live_bad)
+    return;
+  n = M_MIN(n, (uint32_t)ANALOG_LIVE_KEYS);
+  visit_every = (uint8_t)M_MAX(every, 1u);
+  if (n == live_was_n && !memcmp(keys, live_was, n))
+    return;
+  memcpy(live_was, keys, n);
+  live_was_n = (uint8_t)n;
+  const uint32_t now = board_cycle_count();
+  uint32_t m = 0;
+  bool checked = false;
+  for (uint32_t i = 0; i < n; i++) {
+    const uint32_t k = keys[i];
+    if (k >= NUM_KEYS)
+      continue;
+    checked |= k == live_check.key;
+    const spi_adc_site_t *const s = &spi_adc_keys[k];
+    uint32_t j = 0;
+    while (j < m &&
+           (visit[j].pos != s->pos || visit[j].key[s->adc] != SPI_ADC_NONE))
+      j++;
+    if (j == m) {
+      visit[m++] = (spi_adc_visit_t){s->pos, {SPI_ADC_NONE, SPI_ADC_NONE}, now};
+    }
+    visit[j].key[s->adc] = (uint8_t)k;
+  }
+  visits = (uint8_t)m;
+  if (!checked)
+    live_check.got = false;
+}
+
+// (The one read longest ago is always next, moving or held)
+void analog_live_fast(uint32_t n) { (void)n; }
+
+uint32_t analog_live_columns(void) {
+  uint32_t c = 0;
+  for (uint32_t i = 0; i < visits; i++)
+    c |= 1u << visit[i].pos;
+  return c;
+}
+
+bool analog_live_take(analog_live_t *out) {
+  if (live_head == live_tail)
+    return false;
+  if (live_head - live_tail > SPI_ADC_LIVE_RING)
+    live_tail = live_head - 1u;
+  *out = live_ring[live_tail++ % SPI_ADC_LIVE_RING];
+  return true;
+}
+
+// The select lines move, and the CPU works on what is in until they have
+// settled
+static void spi_adc_settle(uint32_t pos) {
+  spi_adc_select(pos);
+  const uint32_t start = board_cycle_count();
+  matrix_column_hook();
+  while (board_cycle_count() - start < F_CPU / 1000000u * SPI_ADC_SETTLE_US)
+    ;
+}
+
+static inline void spi_adc_column_begin(uint32_t pos) {
+  spi_adc_visit_t *const v = spi_adc_live_due(pos);
+  if (v) {
+    const uint32_t at = v->pos;
+    spi_adc_settle(at);
+    // (The matrix may have made another list meanwhile)
+    if (v < &visit[visits] && v->pos == at)
+      spi_adc_live_read(v);
+  }
+  spi_adc_settle(pos);
+}
+
+static inline void spi_adc_column_end(uint32_t pos) {
+  const uint32_t now = board_cycle_count();
+  col_cycles[pos] = now;
+  col_seq[pos]++;
+  for (uint32_t i = 0; i < visits; i++)
+    if (visit[i].pos == pos)
+      visit[i].at = now;
+  if (live_check.got && spi_adc_keys[live_check.key].pos == pos) {
+    live_check.own = spi_adc_values[live_check.key];
+    live_check.seen = true;
+  }
+}
+#else
+static inline void spi_adc_column_begin(uint32_t pos) {
+  spi_adc_select(pos);
+  spi_adc_delay_us(SPI_ADC_SETTLE_US);
+}
+static inline void spi_adc_column_end(uint32_t pos) { (void)pos; }
+#endif
+
 static void spi_adc_scan(void) {
   for (uint32_t pos = 0; pos < SPI_ADC_NUM_POSITIONS; pos++) {
     const uint32_t n0 = spi_adc_len[0][pos], n1 = spi_adc_len[1][pos];
     if (n0 == 0 && n1 == 0)
       continue;
-    spi_adc_select(pos);
-    spi_adc_delay_us(SPI_ADC_SETTLE_US);
+    spi_adc_column_begin(pos);
     const uint32_t n = (n0 > n1 ? n0 : n1) + SPI_ADC_LATENCY;
     for (uint32_t i = 0; i < n; i++) {
       // Past the end of a list: repeat its last channel (or channel 0 for an
@@ -205,9 +449,14 @@ static void spi_adc_scan(void) {
       if (i - SPI_ADC_LATENCY < n1)
         spi_adc_take(1, pos, r1);
     }
+    spi_adc_column_end(pos);
   }
   spi_adc_select(0);
   spi_adc_frame_cycles = board_cycle_count();
+#if defined(SPI_ADC_COLUMNS)
+  scan_cycles = spi_adc_frame_cycles - scan_began;
+  scan_began = spi_adc_frame_cycles;
+#endif
   spi_adc_frames++;
 }
 
@@ -248,5 +497,37 @@ uint16_t analog_read(uint8_t key) { return spi_adc_values[key]; }
 uint32_t analog_frame_count(void) { return spi_adc_frames; }
 
 uint32_t analog_frame_cycles(void) { return spi_adc_frame_cycles; }
+
+#if defined(SPI_ADC_COLUMNS)
+uint32_t analog_num_keys(void) { return NUM_KEYS; }
+
+uint32_t analog_num_columns(void) { return SPI_ADC_NUM_POSITIONS; }
+
+uint32_t analog_column_keys(uint32_t column, uint8_t *keys) {
+  uint32_t n = 0;
+  for (uint32_t a = 0; a < SPI_ADC_NUM_ADCS; a++)
+    for (uint32_t i = 0; i < spi_adc_len[a][column]; i++)
+      keys[n++] = spi_adc_key_at[a][column][spi_adc_list[a][column][i]];
+  return n;
+}
+
+uint32_t analog_column_seq(uint32_t column) { return col_seq[column]; }
+
+uint32_t analog_column_cycles(uint32_t column) { return col_cycles[column]; }
+
+// (Under 1 ms: what holds the main loop up is not the scan)
+uint32_t analog_scan_us(void) {
+  const uint32_t us = scan_cycles / (F_CPU / 1000000u);
+  return us < 1000u ? us : 0;
+}
+
+void analog_scan_state(uint8_t *out) {
+  out[0] = out[1] = ANALOG_SCAN_ONE;
+  out[2] = out[3] = out[4] = 0;
+  out[5] = SPI_ADC_SETTLE_US;
+  out[6] = SPI_ADC_NUM_ADCS;
+  out[7] = live_bad;
+}
+#endif
 
 #endif

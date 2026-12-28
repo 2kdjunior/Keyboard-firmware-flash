@@ -5,7 +5,7 @@ import { hx } from "../learn/trace.mjs";
 
 export class Rec {
   constructor({ source = "webhid" } = {}) { if (!clock.on) this.t = 1000; this.devices = []; this.events = []; this.source = source; this.n = 0; }
-  dev(vid, pid, collections = [], name = "") { const id = `d${this.devices.length}`; this.devices.push({ id, vid, pid, name, collections }); return id; }
+  dev(vid, pid, collections = [], name = "") { const id = `d${this.devices.length}`; this.devices.push({ id, vid, pid, name, collections }); this.events.push({ t: this.t, d: id, k: "open" }); return id; }
   tick(ms) { this.t += ms; }
   ev(d, k, more) { this.n++; this.t += 0.2 + (this.n * 7 % 5) * 0.05; this.events.push({ t: Math.round(this.t * 1000) / 1000, d, k, ...more }); }
   out(d, b, r = 0) { this.ev(d, "out", { r, h: hx(b) }); }

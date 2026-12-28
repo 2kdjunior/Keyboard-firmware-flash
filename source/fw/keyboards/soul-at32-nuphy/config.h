@@ -36,6 +36,35 @@
 #define SOUL_SPI_ADC_SCAN 1
 // Wait after the multiplexers switch, before the first sample (us)
 #define SPI_ADC_SETTLE_US 3
+// Each position's keys are worked on while the next one settles (round 9)
+#define SPI_ADC_COLUMNS 1
+
+//--------------------------------------------------------------------+
+// The keys (src/matrix.c), as on the other Soul builds (round 9)
+//--------------------------------------------------------------------+
+
+// The sensor noise each key showed at calibration is at rest, and a Rapid
+// Trigger let-go or re-press needs this many counts
+#define MATRIX_NOISE_FLOOR 1
+#define MATRIX_RT_GUARD 5
+#define MATRIX_RT_GUARD_SLOW 6
+// A key at rest costs a tenth of a moving one, a key change goes out in the
+// middle of a scan, and key filter 2 for this many us a scan
+#define MATRIX_QUIET_KEYS 1
+#define MATRIX_CHANGE_HOOK 1
+#define MATRIX_FILTER2 160
+// "Always reading": a key that moves or is held is read again between the four
+// positions of the multiplexers. After each of them while one moves; held keys
+// once a scan, half way to their next turn
+#define MATRIX_LIVE 1
+#define MATRIX_LIVE_SWITCH 1 // (the program can turn it off)
+#define MATRIX_LIVE_EVERY_MOVING 2
+#define MATRIX_LIVE_EVERY_HELD 4
+// (Its own turn's reading counts too, unless a live one is as new)
+#define MATRIX_LIVE_TURN_US 10
+// The report of a key that changed goes out before what is written down about
+// it
+#define MATRIX_REPORT_FIRST 1
 
 // USB-C goes to the high-speed core's own PHY (PB14/PB15, 12 MHz crystal),
 // as in open-air75he (usb_at32.rs): "port": "hs" in keyboard.json

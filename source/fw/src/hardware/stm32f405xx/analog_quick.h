@@ -66,6 +66,24 @@ static uint8_t quick_rounds, quick_worst4, quick_worst4_now;
 static uint32_t quick_at, quick_cr2;
 static int16_t quick_diff[ADC_NUM_MUX_INPUTS];
 
+#if defined(ANALOG_HAS_LIVE)
+// (for analog_live.h) Each key twice, in a buffer of their own
+#define QUICK_LIVE_TIMES 2u
+typedef struct {
+  uint32_t sqr1, sqr3;
+  uint8_t keys, key[3];
+} live_plan_t;
+static volatile uint16_t quick_live_buffer[3 * QUICK_LIVE_TIMES];
+// The sequence of a whole column (as the HAL set it up)
+static uint32_t quick_sqr1, quick_sqr3;
+#define LIVE_RUNS quick_on
+#define LIVE_CONVERSIONS QUICK_LIVE_TIMES
+#define LIVE_CHECK_DIFF QUICK_PROOF_DIFF
+#define LIVE_CHECK_GROSS QUICK_PROOF_GROSS
+#define LIVE_CHECK_ROUGH QUICK_PROOF_GROSS
+#include "analog_live.h"
+#endif
+
 // Clock, sample times and settle time for the next conversion. Only between
 // two conversions.
 static void analog_quick_times(uint32_t n) {
@@ -79,6 +97,45 @@ static void analog_quick_times(uint32_t n) {
   ADC1->SMPR1 = 0x1249249u * smp & 0x07FFFFFFu;
   ADC1->SMPR2 = 0x9249249u * smp;
   TIM10->ARR = F_CPU / 1000000 * us - 1;
+#if defined(ADC_MUX_SHIFT_REGISTER)
+  mux_shift_quick = n != 0;
+#endif
+}
+
+// The matrix has worked on this column last (analog_column_worked), or it does
+// not work by column now: no pace (the check at the start needs the settle
+// time it says). `quick_works`: it has since column 0.
+#define QUICK_NONE 0xFF
+#define QUICK_BEHIND 2u
+static volatile uint8_t quick_worked = QUICK_NONE;
+static volatile bool quick_works;
+
+void analog_column_worked(uint32_t column) {
+  quick_worked = (uint8_t)column;
+  quick_works = true;
+}
+
+/**
+ * @brief Pace (3.1): does the main loop keep up?
+ *
+ * The key work of a column takes about as long as reading one on a 72 MHz
+ * chip. When it takes a little longer, the main loop falls back until it is a
+ * whole scan behind, and stays there: every key half a millisecond late. So
+ * when it is more than QUICK_BEHIND columns behind, the next column gets
+ * twice the settle time.
+ */
+static void analog_quick_pace(uint32_t column) {
+  const uint32_t us = quick_settle[quick_on - 1];
+  if (column == 0) {
+    if (!quick_works)
+      quick_worked = QUICK_NONE;
+    quick_works = false;
+  }
+  const uint32_t w = quick_worked;
+  const uint32_t behind = w == QUICK_NONE ? 0
+                          : column >= w   ? column - w
+                                          : column + MUX_STATES - w;
+  TIM10->ARR = F_CPU / 1000000 * (behind > QUICK_BEHIND ? 2 * us : us) - 1;
 }
 
 /**
@@ -88,6 +145,95 @@ static void analog_quick_settle(void) {
   TIM10->CNT = 0;
   TIM10->CR1 = TIM_CR1_CEN;
 }
+
+#if defined(ANALOG_HAS_LIVE)
+static bool analog_live_plan(live_plan_t *p, uint32_t column,
+                             uint32_t inputs) {
+  p->keys = 0;
+  p->sqr3 = 0;
+  uint32_t bits = 0;
+  for (uint32_t t = 0; t < QUICK_LIVE_TIMES; t++)
+    for (uint32_t i = 0; i < ADC_NUM_MUX_INPUTS; i++)
+      if (inputs >> i & 1) {
+        if (!t) {
+          if (p->keys == 3)
+            return false;
+          p->key[p->keys++] = (uint8_t)(MUX_KEY(column, i) - 1);
+        }
+        p->sqr3 |= (uint32_t)MUX_CH(i) << bits;
+        bits += 5;
+      }
+  p->sqr1 = (p->keys * QUICK_LIVE_TIMES - 1u) << ADC_SQR1_L_Pos;
+  return p->keys != 0;
+}
+
+/**
+ * @brief From one column to any other
+ *
+ * Forwards the 1 walks on, backwards it starts again from the clear. The
+ * columns on the way are driven for half a microsecond each.
+ */
+static __attribute__((noinline)) void analog_quick_walk(uint32_t from,
+                                                        uint32_t to) {
+#if defined(ADC_MUX_SHIFT_REGISTER)
+  if (to < from) {
+    analog_mux_select(0);
+    from = 0;
+  }
+  analog_shift_pin(ADC_MUX_SHIFT_DS_PORT, ADC_MUX_SHIFT_DS_PIN, false);
+  for (; from < to; from++) {
+    analog_shift_pin(ADC_MUX_SHIFT_CP_PORT, ADC_MUX_SHIFT_CP_PIN, true);
+    analog_shift_pin(ADC_MUX_SHIFT_CP_PORT, ADC_MUX_SHIFT_CP_PIN, false);
+  }
+#else
+  (void)from;
+  analog_mux_select(to);
+#endif
+}
+
+/**
+ * @brief What the ADC converts next, and where to (between two columns, the
+ * ADC and its stream idle)
+ *
+ * @return false when the stream did not stop
+ */
+static bool analog_quick_sequence(uint32_t sqr1, uint32_t sqr3,
+                                  volatile uint16_t *to, uint32_t n) {
+  DMA2_Stream0->CR &= ~DMA_SxCR_EN;
+  for (uint32_t w = 0; DMA2_Stream0->CR & DMA_SxCR_EN; w++)
+    if (w == 100)
+      return false;
+  // (Stopping it can raise its flags)
+  DMA2->LIFCR = DMA_LIFCR_CFEIF0 | DMA_LIFCR_CDMEIF0 | DMA_LIFCR_CTEIF0 |
+                DMA_LIFCR_CHTIF0 | DMA_LIFCR_CTCIF0;
+  ADC1->SQR1 = sqr1;
+  ADC1->SQR3 = sqr3;
+  DMA2_Stream0->M0AR = (uint32_t)to;
+  DMA2_Stream0->NDTR = n;
+  DMA2_Stream0->CR |= DMA_SxCR_EN;
+  return true;
+}
+
+/**
+ * @brief A live reading is in: the scan goes on, and the reading out
+ */
+static __attribute__((noinline)) void analog_live_done(void) {
+  const uint32_t now = board_cycle_count();
+  const live_plan_t *const p = &adc_live_run.plan;
+  adc_live_now = false;
+  analog_quick_walk(adc_live_run.column, current_mux_channel);
+  if (!analog_quick_sequence(quick_sqr1, quick_sqr3, adc_buffer,
+                             ADC_NUM_MUX_INPUTS)) {
+    analog_restart();
+    return;
+  }
+  analog_quick_settle();
+  uint32_t sum[3];
+  for (uint32_t i = 0; i < p->keys; i++)
+    sum[i] = (uint32_t)quick_live_buffer[i] + quick_live_buffer[i + p->keys];
+  analog_live_out(sum, now);
+}
+#endif
 
 /**
  * @brief Take the chain over from the HAL (in its ADC interrupt, the next
@@ -100,6 +246,10 @@ static void analog_quick_enter(void) {
   quick_cr2 = ADC1->CR2 & ~(ADC_CR2_DMA | ADC_CR2_DDS | ADC_CR2_SWSTART);
   // The stream is circular: it is ready for the next column by itself
   ADC1->CR2 = quick_cr2;
+#if defined(ANALOG_HAS_LIVE)
+  quick_sqr1 = ADC1->SQR1;
+  quick_sqr3 = ADC1->SQR3;
+#endif
   quick_on = quick_wanted;
   analog_quick_times(quick_on);
   analog_quick_settle();
@@ -120,6 +270,15 @@ static void analog_quick_leave(void) {
   // Off and on: a conversion under way ends here (the settle time that comes
   // now is far longer than the ADC needs to be ready again)
   ADC1->CR2 = 0;
+#if defined(ANALOG_HAS_LIVE)
+  adc_live_n = 0;
+  if (adc_live_now) {
+    adc_live_now = false;
+    analog_quick_walk(adc_live_run.column, current_mux_channel);
+  }
+  ADC1->SQR1 = quick_sqr1;
+  ADC1->SQR3 = quick_sqr3;
+#endif
   analog_quick_times(0);
   ADC1->CR2 = quick_cr2;
 }
@@ -154,6 +313,12 @@ static void analog_quick_done(void) {
   // No more DMA requests until the next start (which also starts them over)
   ADC1->CR2 = quick_cr2;
   ADC1->SR = 0;
+#if defined(ANALOG_HAS_LIVE)
+  if (adc_live_now) {
+    analog_live_done();
+    return;
+  }
+#endif
   const uint32_t column = current_mux_channel;
   const uint32_t next = column + 1 == MUX_STATES ? 0 : column + 1;
 
@@ -186,7 +351,20 @@ static void analog_quick_done(void) {
     analog_quick_times(0);
   } else {
     current_mux_channel = (uint8_t)next;
-    analog_mux_select(next);
+#if defined(ANALOG_HAS_LIVE)
+    if (adc_live_n && analog_live_due(column, next)) {
+      adc_live_now = true;
+      analog_quick_walk(column, adc_live_run.column);
+      if (!analog_quick_sequence(adc_live_run.plan.sqr1, adc_live_run.plan.sqr3,
+                                 quick_live_buffer,
+                                 adc_live_run.plan.keys * QUICK_LIVE_TIMES)) {
+        analog_restart();
+        return;
+      }
+    } else
+#endif
+      analog_mux_select(next);
+    analog_quick_pace(column);
   }
   analog_quick_settle();
   // (adc_buffer is written again after the settle time at the earliest)
@@ -195,6 +373,15 @@ static void analog_quick_done(void) {
     if (key)
       adc_values[key - 1] = adc_buffer[i];
   }
+#if defined(ANALOG_HAS_LIVE)
+  if (column == adc_live_own_column)
+    for (uint32_t i = 0; i < ADC_NUM_MUX_INPUTS; i++)
+      if (MUX_KEY(column, i) == adc_live_key + 1u) {
+        adc_live_own = (int32_t)(adc_buffer[i] * LIVE_CONVERSIONS);
+        adc_live_own_at = board_cycle_count();
+        adc_live_seen = true;
+      }
+#endif
   // (a column that is read again counts when that is done)
   if (!prove)
     analog_column_in(column);

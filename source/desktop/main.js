@@ -1,7 +1,7 @@
 // Soul HE desktop program: the Soul 68 HE app in its own window, with USB
 // (WebHID) access to keyboards, the bundled firmware, and a stock backup.
 const T0 = Date.now();
-const { app, BrowserWindow, protocol, net, ipcMain: ipc, session, shell, dialog, Tray, Menu, powerMonitor, powerSaveBlocker } = require("electron");
+const { app, BrowserWindow, protocol, net, ipcMain: ipc, session, shell, dialog, Tray, Menu, powerMonitor, powerSaveBlocker, screen } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const { openCatcher } = require("./catcher");
@@ -17,6 +17,7 @@ const docs = () => docsAt || (docsAt = docsOf(app));
 const { createBackups } = require("./backups");
 const { createNewVersion } = require("./newver");
 const { isIssueUrl } = require("./issueurl");
+const { driverFor } = require("./driver");
 
 // One copy at a time (2.25): a second copy would fight the first for the
 // keyboard. Opening it again shows the copy that runs (perhaps in the tray).
@@ -58,7 +59,7 @@ const VENDORS = new Set([0x373b, 0x1209, 0x31e3, 0x3151, 0x39ab, 0x38ee, 0x374a,
   0x0416, 0x1fc9, 0x28e9, 0x1038, 0x1532, 0x1b1c, 0x046d, 0x342d, 0x3794, 0x0b05, 0x03f0,
   0x30fa, 0x1ca6, 0x36a7, 0x1ca3, 0x1c4f, 0x3837, 0x41e4, 0x046a, 0x0db0, 0x391d,
   0x1ca4, 0x2f81, 0x34b7, 0x260d,
-  0x3710]);
+  0x3710, 0x38a9, 0x39a8, 0x3984, 0x0984, 0x14a5, 0x2ea8, 0x3299, 0x331a, 0x54ab]);
 
 // Chip recovery modes (USB DFU in the chip's ROM) the program may use over WebUSB
 // Keep in step with ROM_DFU in app/dfu.mjs (app/tests/keychron_ui.cjs checks it)
@@ -142,8 +143,11 @@ let mainWin = null;
 const writing = createWriting({ powerSaveBlocker, ask: () => dialog.showMessageBoxSync(mainWin, { type: "warning", buttons: ["Keep going", "Close anyway"], defaultId: 0, cancelId: 0, title: "Your keyboard is being written", message: "Soul HE is still writing to your keyboard.", detail: "If you close it now, the keyboard does not type until this is finished. It would wait for a firmware, and Soul HE can finish it later." }) === 1 });
 ipcMain.handle("writing", (e, on) => writing.set(on === true));
 function createWindow() {
+  // never bigger than the screen has room for (a laptop at 150 or 200 %)
+  const room = screen.getPrimaryDisplay().workAreaSize, fit = (w, h) => [Math.min(w, room.width), Math.min(h, room.height)];
+  const [width, height] = fit(1180, 900), [minWidth, minHeight] = fit(900, 640);
   const win = mainWin = new BrowserWindow({
-    width: 1180, height: 900, minWidth: 900, minHeight: 640,
+    width, height, minWidth, minHeight,
     backgroundColor: "#0f1115", title: "Soul HE", autoHideMenuBar: true,
     icon: path.join(__dirname, "web", "icon.png"),
     // started by Windows sign-in (--hidden): in the tray, no window
@@ -156,7 +160,8 @@ function createWindow() {
   wc.on("console-message", (e) => { if (e.level === "error") log.write("page error", `${e.message} (${String(e.sourceId).split("/").pop()}:${e.lineNumber})`); });
   wc.on("did-fail-load", (e, code, why, url, main) => { if (main) log.write("page did not open", `${why} ${code}`); });
   wc.on("did-finish-load", () => writing.set(false));
-  wc.on("will-prevent-unload", (e) => { if (writing.mayLeave()) e.preventDefault(); });   // reload or close: this lets it go
+  // The page is writing and does not want to go. Reload or close: preventDefault lets it go
+  wc.on("will-prevent-unload", (e) => { if (writing.mayLeave(true)) e.preventDefault(); else bg.quitting = false; });
   wc.on("unresponsive", () => log.write("page", "not answering"));
   // A page that crashed comes back by itself, once a minute at most
   let again = 0;
@@ -227,7 +232,7 @@ app.whenReady().then(() => {
   powerMonitor.on("resume", () => { log.write("power", "awake again"); if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send("woke"); });
 });
 app.on("window-all-closed", () => app.quit());
-app.on("before-quit", (e) => { if (!writing.mayLeave()) { e.preventDefault(); return; } bg.quitting = true; recording.quit(); });
+app.on("before-quit", (e) => { if (!writing.mayLeave()) { e.preventDefault(); bg.quitting = false; return; } bg.quitting = true; recording.quit(); });
 // Opened again: show the copy that runs. Not when Windows' sign-in entry did it.
 app.on("second-instance", (e, argv) => { if (!startsHidden(argv)) bg.show(); });
 
@@ -345,11 +350,7 @@ ipcMain.handle("show-folder", (e, folder) => {
 // Documents\Soul HE\settings-backup (plain JSON, a name the page picks)
 ipcMain.handle("save-settings", (e, name, text) => {
   if (!/^[\w.-]{1,80}\.json$/.test(name) || typeof text !== "string" || text.length > 1e6) throw new Error("bad settings file");
-  const folder = path.join(docs(), "Soul HE", "settings-backup");
-  fs.mkdirSync(folder, { recursive: true });
-  const file = path.join(folder, name);
-  fs.writeFileSync(file, text);
-  return file;
+  return keepFile(path.join(docs(), "Soul HE", "settings-backup"), name, Buffer.from(text));   // another keyboard's file with that name stays
 });
 
 // The keyboard's settings, kept by itself (backups.js, app/autobackup.mjs)
@@ -448,19 +449,23 @@ ipcMain.handle("ry-cloud", async (e, devId) => {
 });
 
 // Windows needs a driver (its own WinUSB) on the chip's recovery mode before
-// WebUSB can reach it: QMK's driver installer, for the RECOVERY IDs only
-// (drivers/drivers.txt). It asks
-// for administrator rights; resolves when it has finished.
-ipcMain.handle("install-recovery-driver", async () => {
+// WebUSB can reach it: QMK's driver installer, for the chip in front of us only
+// (its line of drivers/drivers.txt): it replaces what other programs put there.
+// It asks for administrator rights; resolves when it has finished.
+ipcMain.handle("install-recovery-driver", async (e, vid, pid) => {
   if (process.platform !== "win32") return { ok: true, note: "Only Windows needs a driver." };
   const dir = app.isPackaged ? path.join(process.resourcesPath, "drivers") : path.join(__dirname, "drivers");
-  const exe = path.join(dir, "qmk_driver_installer.exe"), list = path.join(dir, "drivers.txt");
-  if (!fs.existsSync(exe) || !fs.existsSync(list)) throw new Error("The driver installer is missing from this program.");
+  const exe = path.join(dir, "qmk_driver_installer.exe"), all = path.join(dir, "drivers.txt");
+  if (!fs.existsSync(exe) || !fs.existsSync(all)) throw new Error("The driver installer is missing from this program.");
+  const one = driverFor(fs.readFileSync(all, "utf8"), vid, pid);
+  if (!one) throw new Error("This program has no driver for that chip.");
+  const tmp = fs.mkdtempSync(path.join(app.getPath("temp"), "soul-he-driver-")), list = path.join(tmp, "driver.txt");
+  fs.writeFileSync(list, one);
   const { spawn } = require("node:child_process");
   const ps = `$p = Start-Process -FilePath '${exe.replace(/'/g, "''")}' -ArgumentList '--all','--force','"${list.replace(/'/g, "''")}"' -Verb RunAs -Wait -PassThru; exit $p.ExitCode`;
   return await new Promise((resolve) => {
     const c = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps], { windowsHide: true });
     c.on("exit", (code) => resolve({ ok: code === 0, code }));
     c.on("error", (e) => resolve({ ok: false, error: e.message }));
-  });
+  }).finally(() => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* Windows clears it */ } });
 });

@@ -10,6 +10,10 @@
 //  E. MINI 60 HE MAX (0C45:80A1): a stock file with a packed descriptor that
 //     Soul knows by its recipe is kept without asking; the install uses the
 //     MAX build (hook 0x153FC -> cave 0x19000).
+//  F. A stock file kept for a MINI 60 HE PRO is not offered on a MAX, and the
+//     MAX's own file does not push it out.
+//  G. A keyboard left in the chip's loader (0C45:7210): each kept file has its
+//     own button, and it goes back through that loader. Two loaders: nothing.
 // usage: PORT=8726 node app/tests/sonix_ui.cjs   (app served by app/run.py)
 const { chromium } = require("playwright");
 const crypto = require("crypto");
@@ -24,6 +28,7 @@ const mock = (arg) => {
   const pid = A.pid || 0x80a2, pname = A.name || "MINI 60 HE PRO";
   const L = { connect: [], disconnect: [] };
   const hid = [];
+  for (const [k, v] of Object.entries(A.kept || {})) localStorage.setItem(k, JSON.stringify(v));
   Object.defineProperty(navigator, "hid", { value: {
     getDevices: async () => hid,
     requestDevice: async () => hid,
@@ -41,6 +46,11 @@ const mock = (arg) => {
     const stock = A.max ? F.makeStandin({ pid, descriptor: false, recipe: A.max }) : F.makeStandin();
     const kb = new F.FakeSonix({ stock });
     if (A.max) kb.pid = pid;
+    if (A.loaders) {   // only keyboards whose update was cut off
+      window.__kbs = Array.from({ length: A.loaders }, () => { const k = new F.FakeSonix({ stock: new Uint8Array(0x7e000) }); k.replug(); return k; });
+      for (const k of window.__kbs) hid.push(Object.assign(k.asHid(), { opened: false, async open() { this.opened = true; } }));
+      return;
+    }
     const kbd = { vendorId: 0x0c45, productId: pid, productName: pname, opened: true, collections: [{ usagePage: 1, usage: 6, featureReports: [] }], async open() {} };
     const cfg = { vendorId: 0x0c45, productId: pid, productName: pname, opened: true, collections: [{ usagePage: 0xff68, usage: 0x61, featureReports: [] }], async open() {} };
     const isp = Object.assign(kb.asHid(), { productName: pname, opened: false, async open() { this.opened = true; } });
@@ -141,5 +151,33 @@ const mock = (arg) => {
   ok(!(await w.$("#sxinstall")), "E: the MAX stock file is refused on a MINI 60 HE PRO");
   ok(m.errs.length === 0 && w.errs.length === 0, "E: no page errors " + m.errs.concat(w.errs).join(" | "));
   await m.close(); await w.close();
+  // F
+  const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
+  const rec = (pid, model, buf, confirmed) => ({ model, vid: 0x0c45, pid, sha256: sha(buf), confirmed, b64: buf.toString("base64") });
+  const pro = rec(0x80a2, "AULA MINI 60 HE PRO", stock, false);
+  const kept = (arg, recs) => page({ ...arg, kept: recs });   // a program that already holds these copies
+  const f = await kept({ pid: 0x80a1, name: "MINI60HE MAX", max: maxR }, { "soulhe-sonix-stock": pro });
+  ok(!(await f.$("#sxstock")) && !(await f.$("#sxinstall")) && /Keep the maker's stock file/.test(await f.textContent("#sonixcard")), "F: a stock file kept for a MINI 60 HE PRO is not offered on a MAX");
+  await choose(f, maxStock, "MINI 60 HE MAX_V1.52.bin");
+  await f.waitForSelector("#sxinstall");
+  const both = await f.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("soulhe-sonix-stock")).map((k) => [k, JSON.parse(localStorage.getItem(k)).pid]));
+  ok(both.length === 2 && both.find(([k]) => k === "soulhe-sonix-stock")[1] === 0x80a1 && both.some(([, p]) => p === 0x80a2), "F: the MAX's file is kept, and the PRO's stays: " + JSON.stringify(both));
+  ok(await f.evaluate(() => window.__kb.log.length === 0), "F: nothing was sent to the keyboard");
+  await f.close();
+  // G
+  const keys = { "soulhe-sonix-stock": rec(0x80a1, "AULA MINI 60 HE MAX", maxStock, true), "soulhe-sonix-stock-0C45-80A2": pro };
+  const g = await kept({ loaders: 1 }, keys);
+  const names = await g.$$eval("#sonixcard button.sxback", (l) => l.map((x) => x.textContent));
+  ok(names.length === 2 && /MAX/.test(names[0]) && /PRO/.test(names[1]), "G: in the chip's loader each kept file has its own button: " + names.join(" | "));
+  await g.click('#sonixcard button.sxback:has-text("PRO")');
+  await g.waitForFunction(() => /stock firmware is back|bad/.test(document.querySelector("#sonixmsg")?.textContent + document.querySelector("#sonixmsg")?.className), null, { timeout: 60000 });
+  ok(/stock firmware is back/.test(await g.textContent("#sonixmsg")) && await g.evaluate(async () => { const want = (await import("/fake_sonix.mjs")).makeStandin(); return window.__kbs[0].running.every((v, i) => v === want[i]); }), "G: the stock file goes back through the loader's own USB ID: " + (await g.textContent("#sonixmsg")));
+  await g.close();
+  const h = await kept({ loaders: 2 }, { "soulhe-sonix-stock": pro });
+  await h.click("#sonixcard button.sxback");
+  await h.waitForFunction(() => document.querySelector("#sonixmsg")?.textContent, null, { timeout: 60000 });
+  ok(/Unplug the other one/.test(await h.textContent("#sonixmsg")) && await h.evaluate(() => window.__kbs.every((k) => k.log.length === 0)), "G: two keyboards in the loader: nothing is sent: " + (await h.textContent("#sonixmsg")));
+  ok([f, g, h].every((x) => x.errs.length === 0), "F, G: no page errors " + [f, g, h].flatMap((x) => x.errs).join(" | "));
+  await h.close();
   await b.close();
 })().catch((e) => { console.error(e); process.exit(1); });

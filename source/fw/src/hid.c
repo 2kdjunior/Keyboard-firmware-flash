@@ -180,8 +180,8 @@ static uint8_t hid_mac_swap(uint8_t keycode) {
 // in between (a key pressed and let go within one poll), the next report
 // shows every key that changed since the last one in its first new state
 // (pressed if it was up, up if it was pressed); if that is not the state now,
-// one more report follows. Bytes compared: the modifiers and the key bitmap
-// (the 6-key list is for the BIOS only and always goes as it is now).
+// one more report follows. Bytes compared: the modifiers and the key bitmap;
+// the 6-key list, which only a BIOS reads, follows them (hid_kb_list).
 #define HID_KB_BITS_BYTES (1 + NUM_NKRO_BYTES)
 // The boot protocol's keyboard report. A board short of flash can leave the
 // 8-byte boot report out (HID_BOOT_REPORT 0, 32 bytes): the full report then
@@ -193,11 +193,48 @@ static uint8_t hid_mac_swap(uint8_t keycode) {
 _Static_assert(offsetof(hid_nkro_kb_report_t, bitmap) == HID_KB_BOOT_REPORT_LEN,
                "the boot report is the start of the NKRO report");
 
+// (the 6-key list and the two lanes, a handful of words each: built for size
+// they cost about the same)
+#if defined(__arm__)
+#define LANE_SMALL __attribute__((noinline, optimize("Os")))
+#else
+#define LANE_SMALL
+#endif
+
 #if HID_BOOT_REPORT
 // Set only by the host's SET_PROTOCOL(boot) to the keyboard interface.
 // TinyUSB's own protocol byte reads 0 (boot) before the interface is opened,
 // so the short report needs both.
 static bool kb_boot_protocol;
+
+/**
+ * @brief The 6-key list of a boot report, made from the report's own key
+ * bitmap (r9; it was always the list as it is now: a tap that began and ended
+ * while the last report waited for the host was in the bitmap, but never
+ * reached a host in boot protocol)
+ *
+ * The taps that are over already, then the keys of the list now that the
+ * report has down, in their order. A key a 7th one pushed out of the list
+ * stays out.
+ *
+ * @param next The next report: its bitmap is ready, its list the one now
+ *
+ * @return The boot report's length
+ */
+LANE_SMALL static uint16_t hid_kb_list(hid_nkro_kb_report_t *next) {
+  uint32_t n = 0;
+  for (uint32_t kc = 0; kc < NUM_NKRO_BYTES * 8 && n < 6; kc++)
+    if ((next->bitmap[kc / 8] & ~kb_report.bitmap[kc / 8]) >> (kc & 7) & 1)
+      next->keycodes[n++] = (uint8_t)kc;
+  for (uint32_t i = 0; i < 6 && n < 6; i++) {
+    const uint8_t kc = kb_report.keycodes[i];
+    if (next->bitmap[kc / 8] >> (kc & 7) & 1)
+      next->keycodes[n++] = kc;
+  }
+  while (n < 6)
+    next->keycodes[n++] = 0;
+  return HID_KB_BOOT_REPORT_LEN;
+}
 
 void tud_hid_set_protocol_cb(uint8_t instance, uint8_t protocol) {
   if (instance == USB_ITF_KEYBOARD)
@@ -245,13 +282,6 @@ static uint32_t lane2_since; // when it was given that
 // Lane 1's report in the endpoint changes a modifier
 static bool lane1_modifiers;
 static uint8_t kb_pending; // reports waiting: bit 0 lane 1, bit 1 lane 2
-
-// (a handful of words each: built for size they cost about the same)
-#if defined(__arm__)
-#define LANE_SMALL __attribute__((noinline, optimize("Os")))
-#else
-#define LANE_SMALL
-#endif
 
 static void hid_kb_now(uint32_t *now) {
   now[0] = kb_report.modifiers;
@@ -398,8 +428,10 @@ LANE_SMALL static void hid_send_lane(uint32_t lane) {
   if (!lane) {
     memcpy(report.keycodes, kb_report.keycodes, sizeof(report.keycodes));
     // (the boot protocol's 8 bytes: see below)
+#if HID_BOOT_REPORT
     if (hid_kb_boot())
-      len = HID_KB_BOOT_REPORT_LEN;
+      len = hid_kb_list(&report);
+#endif
     if (changed)
       HID_STATS(soul_stats_kb_arm());
   }
@@ -496,7 +528,7 @@ static void hid_send_keyboard_report(void) {
   const uint16_t len =
       kb_boot_protocol &&
               tud_hid_n_get_protocol(USB_ITF_KEYBOARD) == HID_PROTOCOL_BOOT
-          ? HID_KB_BOOT_REPORT_LEN
+          ? hid_kb_list(&next)
           : sizeof(next);
 #else
   const uint16_t len = sizeof(next);

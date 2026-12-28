@@ -37,7 +37,8 @@ class Core:
         self.stack = 1 << 32
         self.thumb = thumb
         self.block = 0
-        self.at_scan = syms.get("matrix_scan", 0) & ~1
+        # (the small images have it inside main)
+        self.at_scan = syms.get("matrix_scan", syms.get("board_task", 0)) & ~1
         self.at_start = syms.get("sa_chain_start", -2) & ~1
         uc.hook_add(UC_HOOK_BLOCK, self.on_block)
 
@@ -99,7 +100,7 @@ class Core:
                 # learn_off, learn_settle, 5 and 4 bytes from the end)
                 at = self.r32(self.S["soul_settings"])
                 size = int.from_bytes(self.uc.mem_read(at + 6, 2), "little")
-                assert 1000 < size < 8000, "Soul's settings are there before the first scan"
+                assert 500 < size < 8000, "Soul's settings are there before the first scan"
                 self.uc.mem_write(at + size - 5, bytes(self.poke))
                 self.poke = None
             elif why == "irq":
@@ -114,6 +115,10 @@ class Core:
 
     def may_stop(self, pc):
         """Unicorn stops by itself after flash was written from a hook"""
+        return False
+
+    def mid(self):
+        """In the middle of something that can't be left here"""
         return False
 
     def isrs_in(self):
@@ -131,6 +136,9 @@ class Core:
                 return self.leave("time")
         if self.poke and addr == self.at_start:
             return self.leave("poke")
+        if not (self.events and self.events[0][0] <= now or self.until is not None and now >= self.until
+                or self.irq_ready()) or self.mid():
+            return
         while self.events and self.events[0][0] <= now:
             t, what, data = self.events.pop(0)
             what(t, *data)
@@ -167,6 +175,11 @@ class CortexM(Core):
         self.nvic = set()
         self.lines = set()
         self.saved = None
+
+    def mid(self):
+        """In an IT block (Unicorn may start one of its own there): a handler put in
+        would skip its first instructions"""
+        return bool(self.uc.reg_read(A.UC_ARM_REG_XPSR) & 0x0600FC00)
 
     def tick(self, t, no):
         if no != self.tick_no:

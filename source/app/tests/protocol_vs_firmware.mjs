@@ -230,6 +230,18 @@ else {
   ok(st.pollKhz === (st.highSpeed ? 8 : 1) && pollHz(st) === st.pollKhz * 1000 && !st.waitInIrq,
     `STATS: ${st.pollKhz} kHz in effect (high speed ${st.highSpeed}), wait timed in the main loop on the MAD68`);
 }
+// "Always reading" (SCAN 22) from 2.17: the build says it has it, the switch works
+{
+  const { readLive, setLive } = await import("../reading.mjs");
+  const st = decodeStats(await kb.cmd(0xb3));
+  if (st.liveUs === null) console.log("skip always reading: this firmware does not have it");
+  else {
+    const l = await readLive(kb, st);
+    ok(l?.on && !l.stopped && !st.scan.liveStopped, `always reading: on as it comes, not stopped (scan ${st.scan.now} of ${st.scan.best})`);
+    ok(await setLive(kb, false) === false && (await readLive(kb, st)).on === false, "always reading: off");
+    ok(await setLive(kb, true) === true && (await readLive(kb, st)).on === true, "and on again");
+  }
+}
 // 2.25: tap-hold and toggle as the app builds them (keyjobs.mjs), macros,
 // tick rate, gamepad and profile copy (share.mjs backups) against the build
 {

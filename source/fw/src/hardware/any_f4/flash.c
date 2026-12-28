@@ -15,6 +15,7 @@
 #include "hardware/hardware.h"
 
 #include "any_f4.h"
+#include "soul_at32_hw.h"
 
 #define F4_FLASH 0x08000000u
 #define F4_FLASH_KB (*(const volatile uint16_t *)0x1FFF7A22u)
@@ -78,11 +79,17 @@ static void f4_lock(void) {
 bool f4_flash_erase(uint32_t start) {
   if (!f4_sector_size(start) || start != f4_sector_start(start))
     return false;
+#if defined(SA_CHAIN)
+  const uint32_t from = DWT->CYCCNT;
+#endif
   f4_unlock();
   FLASH->CR = FLASH_CR_PSIZE_1 | FLASH_CR_SER | (f4_sector(start) << FLASH_CR_SNB_Pos);
   FLASH->CR |= FLASH_CR_STRT;
   __DSB();
   const bool ok = f4_wait();
+#if defined(SA_CHAIN)
+  sa_port_stood_still(DWT->CYCCNT - from);
+#endif
   f4_lock();
   IWDG->KR = 0xAAAA;
   return ok;

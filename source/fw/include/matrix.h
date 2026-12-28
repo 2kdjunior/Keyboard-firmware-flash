@@ -99,6 +99,12 @@
 #define MATRIX_BOOT_HELD_CONFIRM_MS 3000
 #endif
 
+#if !defined(MATRIX_BOOT_HELD_FAR)
+// ... one this many counts down or more is most likely a finger that does not
+// move: only after MATRIX_STUCK_WINDOWS
+#define MATRIX_BOOT_HELD_FAR 150
+#endif
+
 #if !defined(MATRIX_REST_TRACK_INTERVAL)
 // Rest tracking: every this many milliseconds, a key that has been still near
 // its rest (not pressed, distance below `MATRIX_REST_TRACK_MAX_DISTANCE`, the
@@ -155,6 +161,9 @@
 // takes its reading as its rest
 #define MATRIX_REBASE_SETTLE 6
 #define MATRIX_REBASE_LEFT 96
+// ... and one that went this many counts within a window or two is a jump: a
+// key may have been left with some of it
+#define MATRIX_JUMP 24
 #endif
 
 #if !defined(MATRIX_STUCK_WINDOWS)
@@ -164,7 +173,6 @@
 #define MATRIX_STUCK_WINDOWS 250
 #define MATRIX_STUCK_RANGE 40
 #define MATRIX_STUCK_NEAR 16
-#define MATRIX_STUCK_UNTIL_MS 60000
 #endif
 
 //--------------------------------------------------------------------+
@@ -248,6 +256,11 @@ extern uint32_t matrix_pressed[(NUM_KEYS + 31) / 32];
 // "Live read" in matrix.c), not on its turn
 extern bool matrix_live_pass;
 #endif
+#if defined(MATRIX_LIVE_POLL)
+// From the main loop, in the middle of something long: the live readings that
+// have come in are worked on, and a key that changed goes to the PC
+void matrix_live_poll(void);
+#endif
 #if defined(SA_CHAIN)
 // No key is pressed or on its way (soul_at32.c measures its settle then)
 bool matrix_still(void);
@@ -321,14 +334,24 @@ bool matrix_scan(void);
 void matrix_disable_rapid_trigger(uint8_t key, bool disable);
 
 #if defined(MATRIX_BOTTOM_CAPTURE_MS)
+// As command 0xD6's in [1]
+enum { MATRIX_CAPTURE_READ, MATRIX_CAPTURE_START, MATRIX_CAPTURE_STOP };
 /**
- * @brief "Check my keys" (2.10): for MATRIX_BOTTOM_CAPTURE_MS from now each
- * key's bottom-out value is its deepest settled reading, lower than before or
- * higher (within 60-200 % of its travel now), saved like a learned one
+ * @brief "Check my keys" (2.10): for MATRIX_BOTTOM_CAPTURE_MS from its start
+ * each key's bottom-out value is its deepest settled reading, lower than
+ * before or higher (within 60-200 % of its travel at the start)
+ *
+ * READ (r9): the program reads the numbers of every key. The second time after
+ * a start is its result: what the check changed stays, is saved like a
+ * learned one (once no key has been pressed for 30 s), and the check is over.
+ * STOP (r9; the same at its end, when USB goes and at a new start): every key
+ * it changed gets back the travel it had, and nothing is saved.
+ *
+ * @param op What to do
  *
  * @return None
  */
-void matrix_bottom_capture_start(void);
+void matrix_bottom_capture(uint32_t op);
 #endif
 
 #if defined(BOOTMAGIC_KEY)

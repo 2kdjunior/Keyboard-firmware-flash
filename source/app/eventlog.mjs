@@ -133,7 +133,7 @@ export function createEventLog(ctx) {
     const open = box.querySelector("details")?.open, top = $("evlist")?.scrollTop || 0;
     const how = `<button class="q" type="button" popovertarget="h-ev" aria-label="How this works" aria-expanded="false">?</button>
       <div class="pop" id="h-ev" popover><p>The keyboard notes why every press fired or didn't, even with no program open, and keeps the last 256.</p><p><b>That was a misclick</b> makes that key one step stricter. <b>That was meant</b> is kept in this program and changes nothing on the keyboard.</p></div>`;
-    if (!supported) { box.innerHTML = `<h4>Why did that press count, or not? ${how}</h4><p class="note f8-old" style="margin:4px 0 0">This needs Soul firmware 2.10. Install it under Settings, Firmware; your settings stay.</p>`; return; }
+    if (!supported) { box.innerHTML = `<h4>Why did that press count, or not? ${how}</h4><p class="note f8-old" style="margin:4px 0 0">This needs Soul firmware 2.10 or newer. Update it under Settings, Firmware; your settings stay.</p>`; return; }
     if (one !== null && one >= ctx.N) one = null;
     const evs = started ? events : [], all = scorecard(evs, yours), v = eventVerdict(all, (k) => esc(name(k)));
     const shown = evs.filter((e) => (one === null || e.key === one) && (!only || wrong(e)));

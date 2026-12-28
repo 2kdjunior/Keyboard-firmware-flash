@@ -19,6 +19,7 @@ What it writes over:
 |---|---|
 | nothing (new chip) | loaded |
 | a load of this keyboard that stopped half way | finished |
+| the same, with something after the program | replaced when it is the saved copy's; else its settings are kept (asks when another firmware was being replaced) |
 | a Soul Instant 68 | loaded again, settings kept |
 | another firmware | refused; only after *Save the whole chip* and a second yes, and then the whole chip is replaced |
 | all zeros or a locked chip | refused |

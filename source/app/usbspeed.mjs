@@ -1,4 +1,6 @@
-// Polling rate on the MAD68 HE Limited (Soul 2.10, Settings page).
+// Polling rate on the MAD68 HE Limited (Soul 2.10, Settings page) and the
+// other MadLions V1 boards (3.0). They start at 1000 Hz, so the Actuation page
+// offers 8000 Hz once in a bar (#fastbar): one press, or never again.
 //
 // The board's chip has a high-speed USB port (its stock MadLions firmware
 // runs at 8000 Hz). Soul runs it at full speed, 1000 Hz, unless the saved
@@ -33,6 +35,21 @@ export function usbSpeedView(s) {
   return { show: true, rate: s.setting ? 8000 : 1000, now, note };
 }
 
+// Is 8000 Hz worth offering? Only where the keyboard can and nobody picked it
+// yet: one that fell back has it picked (setting 1), and the row says why
+export const offers8k = (s) => !!s && s.canHs && !s.setting && !s.highNow;
+export const OFFER = "This keyboard can answer the PC 8000 times a second instead of 1000. A press then waits up to 0.13 ms for the PC, not up to 1 ms. It goes back by itself if your PC can't keep up.";
+
+// The keyboards whose owner said no, or picked a rate by hand: not asked again
+const KEPT = "soulhe-keep-rate";
+const store = () => { try { return globalThis.localStorage || null; } catch { return null; } };
+const keptIds = () => { try { return JSON.parse(store()?.getItem(KEPT) || "[]"); } catch { return []; } };
+export const keepsRate = (id) => keptIds().includes(id);
+export function keepRate(id) {
+  const ids = keptIds();
+  if (!ids.includes(id)) try { store()?.setItem(KEPT, JSON.stringify([...ids, id].slice(-50))); } catch { /* full: asked again */ }
+}
+
 export async function readUsbSpeed(kb) {
   return parseUsbSpeed(await kb.cmd(CMD_USB_SPEED, 0));
 }
@@ -46,7 +63,8 @@ const label = (r) => `${r.toLocaleString("en-US")} Hz (every ${1000 / r} ms)`;
 addStyle("f10-usbspeed", `#usbspeedrow small { display:block; } #pollrow.hidden + #usbspeedrow { border-top:0; padding-top:0; }`);
 
 // ctx: the page's ctx208 (kb, $, status, pretend); more: { sleepMs,
-// hidDevices, device(), reconnect(), setBusy(on) }
+// hidDevices, device(), reconnect(), setBusy(on), changed() (another rate, or
+// the offer was turned down) }
 export function createUsbSpeed(ctx, more) {
   const { $ } = ctx;
   if (!$("usbspeedrow")) {
@@ -56,7 +74,26 @@ export function createUsbSpeed(ctx, more) {
       + `<button id="usbspeedsave" disabled>Use this rate</button></div></div>`);
   }
   const row = $("usbspeedrow");
-  let saved = null, gen = 0;
+  let saved = null, gen = 0, now = null, nowKb = null, busy = false;
+
+  // The bar on the Actuation page: under the picture, so that stays where it is
+  const bar = $("fastbar"), id = () => (ctx.pretend ? "pretend" : ctx.kbId || "any");
+  const page = () => {
+    if (!bar) return;
+    // (one question at a time: not over the first steps or an update)
+    const quiet = ["firstrun", "updbar", "backbar"].every((x) => !$(x) || $(x).classList.contains("hidden"));
+    const on = !!ctx.kb && nowKb === ctx.kb && ctx.page() === "keys" && quiet && offers8k(now) && !keepsRate(id());
+    bar.classList.toggle("hidden", !on);
+    if (on) $("fasttext").textContent = OFFER;
+    for (const b of bar.querySelectorAll("button")) b.disabled = busy;
+  };
+  $("fastgo")?.addEventListener("click", () => use8000());
+  $("fastno")?.addEventListener("click", () => {
+    keepRate(id());
+    page();
+    ctx.status("It stays at 1000 Hz. You can change that in Settings, Polling rate.", "ok");
+    more.changed?.();
+  });
 
   async function draw() {
     const my = ++gen;
@@ -64,6 +101,7 @@ export function createUsbSpeed(ctx, more) {
     const kb = ctx.kb;
     const s = kb ? await readUsbSpeed(kb).catch(() => null) : null;
     if (my !== gen) return;
+    now = s; nowKb = kb; page();
     const v = usbSpeedView(s);
     row.classList.toggle("hidden", !v.show);
     saved = v.show ? v.rate : null;
@@ -75,6 +113,8 @@ export function createUsbSpeed(ctx, more) {
     }
     row.dataset.ready = "1";
   }
+
+  const setBusy = (on) => { busy = on; more.setBusy(on); page(); };
 
   // The keyboard drops off USB about 0.25 s after its reply, then comes
   // back (reconnect waits for it: a failed 8000 Hz try takes 3 s more)
@@ -88,43 +128,53 @@ export function createUsbSpeed(ctx, more) {
     return !!ctx.kb;
   }
 
-  async function apply() {
-    const kb = ctx.kb, rate = +$("usbspeedrate").value;
-    if (!kb || saved === null || rate === saved) return;
-    more.setBusy(true);
+  async function apply(rate = +$("usbspeedrate").value) {
+    const kb = ctx.kb;
+    if (!kb || busy || saved === null || rate === saved) return;
+    setBusy(true);
     $("usbspeedsave").disabled = true; $("usbspeedrate").disabled = true;
     let s;
     try {
       s = await setUsbSpeed(kb, rate);
     } catch (e) {
-      more.setBusy(false);
+      setBusy(false);
       ctx.status(`The polling rate was not changed: ${e.message}`, "bad");
       return draw();
     }
+    now = null;   // (answered: the bar goes now, draw() asks the keyboard again)
     if (!s.restart || ctx.pretend) {
-      more.setBusy(false);
+      setBusy(false);
       ctx.status(`Polling rate ${rate.toLocaleString("en-US")} Hz saved.`, "ok");
-      return draw();
+      await draw();
+      return more.changed?.();
     }
-    ctx.status(`Polling rate ${rate.toLocaleString("en-US")} Hz saved. The keyboard is restarting to use it…`);
+    ctx.status(`Polling rate ${rate.toLocaleString("en-US")} Hz saved. The keyboard is restarting: keep your hands off the keys…`);
     const back = await waitBack().catch(() => false);
-    more.setBusy(false);
+    setBusy(false);
     if (!back) {
       ctx.status("The keyboard hasn't come back yet. Unplug it and plug it back in.", "bad");
       return;
     }
-    const now = await readUsbSpeed(ctx.kb).catch(() => null);
-    const v = usbSpeedView(now);
-    if (now && v.now === rate) ctx.status(`The keyboard is back at ${rate.toLocaleString("en-US")} Hz.`, "ok");
-    else if (now) ctx.status(v.note, "bad");
+    const is = await readUsbSpeed(ctx.kb).catch(() => null);
+    const v = usbSpeedView(is);
+    if (is && v.now === rate) ctx.status(`The keyboard is back at ${rate.toLocaleString("en-US")} Hz.`, "ok");
+    else if (is) ctx.status(v.note, "bad");
     await draw();
+    more.changed?.();
   }
+  const use8000 = () => apply(8000).catch((e) => { setBusy(false); ctx.status(e.message, "bad"); });
 
   $("usbspeedrate").addEventListener("change", () => { $("usbspeedsave").disabled = saved === null || +$("usbspeedrate").value === saved; });
-  $("usbspeedsave").addEventListener("click", () => apply().catch((e) => ctx.status(e.message, "bad")));
+  $("usbspeedsave").addEventListener("click", () => {
+    // (picked by hand: no more questions about it)
+    if (ctx.kb) keepRate(id());
+    apply().catch((e) => { setBusy(false); ctx.status(e.message, "bad"); });
+  });
   return {
     connect: () => draw(),
-    refresh() {},
-    apply,
+    refresh() { page(); },
+    page, apply, use8000,
+    // The owner wants to stay at 1000 Hz
+    get stays() { return keepsRate(id()); },
   };
 }

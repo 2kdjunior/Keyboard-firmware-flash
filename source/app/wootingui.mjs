@@ -25,6 +25,7 @@ import {
   WOOTING_VID, CONFIG_PAGE, BOOT_PAGE, MODELS, GAPS, baseOf, isUpdateMode, modelOf, bootPidOf, blockingGaps,
   checkImage, parseIntelHex, WootingBootloader, stockAsk, stockToUpdate, STOCK, stockVersion, stockSerial,
 } from "./wooting.mjs";
+import { newcomer } from "./safewrite.mjs";
 
 const SAVED = (base) => `soulhe-wooting-saved-${base.toString(16)}`;
 const INSTALLED = "soulhe-wooting-installed";
@@ -154,7 +155,7 @@ export function mountWooting(box, env = {}) {
     ].filter((x) => x != null).join("\r\n");
     let where = "";
     const d = desktop();
-    if (d?.saveInfo) where = await d.saveInfo(`Wooting-${m.name.replace(/\W+/g, "-")}-before-Soul-${info.read.slice(0, 10)}.txt`, text).catch(() => "");
+    if (d?.saveInfo) where = await d.saveInfo(`Wooting-${m.name.replace(/\W+/g, "-")}-before-Soul-${info.read.slice(0, 19).replace(/[:T]/g, "-")}.txt`, text).catch(() => "");
     try { localStorage.setItem(SAVED(base), JSON.stringify({ ...info, plan: true, where })); } catch { /* full */ }
     status(`Saved what the ${m.name} reports${info.version ? ` (stock firmware ${info.version})` : ""}${where ? ` in ${where}` : ""}, and the way back is Wootility. Now Install Soul can be used.`, "ok");
   }
@@ -211,6 +212,7 @@ export function mountWooting(box, env = {}) {
       list = await devices();
       if (list.filter(match).length > 1) throw new Error(`Two ${m.name}s are in update mode. Leave one plugged in. Nothing was written.`);
       if (!up.opened) await up.open();
+      const fresh = newcomer(list);
       const bl = new WootingBootloader(up);
       try {
         const st = await bl.state();
@@ -219,8 +221,9 @@ export function mountWooting(box, env = {}) {
       } finally { bl.close(); }
       try { localStorage.setItem(INSTALLED, JSON.stringify({ base, version: im.version, when: new Date().toISOString() })); } catch { /* full */ }
       progress(true, title, 1, "Waiting for Soul to start");
-      const back = await waitFor((d) => (d.vendorId === SOUL.vendorId && d.productId === SOUL.productId)
-        || (d.vendorId === WOOTING_VID && baseOf(d.productId) === base && !isUpdateMode(d.productId)), 20000);
+      // (list: what was plugged in before the write is not the keyboard coming back)
+      const back = await waitFor((d, i, all) => fresh(d, i, all) && ((d.vendorId === SOUL.vendorId && d.productId === SOUL.productId)
+        || (d.vendorId === WOOTING_VID && baseOf(d.productId) === base && !isUpdateMode(d.productId))), 20000);
       const still = !back && (await devices()).some(match);
       status(back ? `Soul ${im.version} is on the ${m.name}, written and checked through Wooting's own bootloader. To go back to stock, use Wootility (Back to stock on the card).`
         : still ? `Written and checked, but the ${m.name} is still in Wooting's update mode. Unplug it and plug it back in. If it stays there, Install again, or let Wootility restore the stock firmware.`
@@ -306,8 +309,10 @@ export function mountWooting(box, env = {}) {
     }
   }
 
+  let drawing = 0;
   async function render() {
     if (busy) return;
+    const my = ++drawing;
     const list = await devices();
     const w = wootings(list);
     const bases = [...new Set(w.map((d) => baseOf(d.productId)))].filter((b) => MODELS[b]);
@@ -331,7 +336,7 @@ export function mountWooting(box, env = {}) {
         state: `Soul${rec ? ` ${rec.version}` : ""} is running on this ${m.name}${rec ? ", installed through Wooting's bootloader" : ""}. To go back to the stock firmware: press "Put it in Wooting's update mode" (or unplug it, hold ${m.combo}, plug it in and let go), then use Wootility (Back to stock, below).`,
         actions });
     }
-    if (!busy) draw(cards);
+    if (!busy && my === drawing) draw(cards);   // a newer redraw counts, not this one
   }
 
   if (hid?.addEventListener) {

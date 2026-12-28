@@ -250,8 +250,10 @@ uint16_t sa_hw_adc(uint8_t channel) {
 
 static bool ch_dual, ch_dual_bad;
 static uint32_t ch_started;
-// Two sequences' words: the one being filled and the one before
-static uint32_t ch_buf[2][16];
+// Two sequences' readings (ADC1's and ADC2's in turn): the one being filled and
+// the one before, and whose they are (sa_visit_t.two)
+static uint16_t ch_buf[2][32] __attribute__((aligned(4)));
+static uint8_t ch_two[2];
 static uint8_t ch_fill;
 
 volatile uint32_t *sa_hw_chain_port(uint8_t pin) {
@@ -279,51 +281,83 @@ static bool sa_port_in(void) {
 }
 
 static void sa_port_take(uint16_t *to, uint32_t n, bool sent) {
-  const uint32_t *from = ch_buf[sent ? ch_fill ^ 1u : ch_fill];
+  const uint32_t which = sent ? ch_fill ^ 1u : ch_fill;
+  const uint16_t *from = ch_buf[which];
+  uint32_t two = ch_two[which];
   if (!ch_dual) {
     for (uint32_t i = 0; i < n; i++)
-      to[i] = (uint16_t)(from[i] & 0xFFFu);
+      to[i] = from[2 * i] & 0xFFFu;
     return;
   }
-  for (uint32_t i = 0; i < n; i += 2) {
-    const uint32_t two = *from++;
-    to[i] = (uint16_t)(two & 0xFFFu);
-    if (i + 1u < n)
-      to[i + 1] = (uint16_t)(two >> 16 & 0xFFFu);
+  if (!two) {
+    for (uint32_t i = 0; i < n; i++)
+      to[i] = from[i] & 0xFFFu;
+    return;
   }
+  // Live: each key's readings one after the other, on the ADC of its own
+  const uint16_t *half[2] = {from, from + 1};
+  for (const uint16_t *const end = to + n; to != end; two >>= 1) {
+    const uint16_t *f = half[two & 1u];
+    for (uint32_t i = 0; i < SA_LIVE_READS; i++, f += 2)
+      *to++ = *f & 0xFFFu;
+    half[two & 1u] = f;
+  }
+}
+
+// The sequence registers of a visit (include/soul_chain_port.h): reg[0..2] ADC1's
+// RSQR3, 2, 1, reg[3..4] ADC2's RSQR3, 2 (its RSQR1 only has the length).
+// Two ADCs, a visit of the scan: places 0, 2, 4 .. on ADC1, 1, 3, 5 .. on ADC2.
+// A live one: every key on the ADC that reads it in the scan (the two may differ
+// by a few counts), and never both on the same input. The same length on both:
+// one that has less to do reads any other input meanwhile.
+void sa_hw_chain_pack(sa_visit_t *v, const sa_visit_t *own) {
+  v->two = 0;
+  if (!ch_dual) {
+    v->reg[0] = v->osq3;
+    v->reg[1] = v->osq2;
+    v->reg[2] = v->osq1;
+    return;
+  }
+  uint8_t list[2][16];
+  uint32_t len[2] = {0, 0};
+  for (uint32_t i = 0; i < v->n; i++) {
+    const uint32_t c = sa_visit_ch(v, i);
+    uint32_t p = i;
+    if (own) {
+      p = 0;
+      while (p + 1u < own->n && sa_visit_ch(own, p) != c)
+        p++;
+      v->two |= (uint8_t)(0x80u | (p & 1u) << i / SA_LIVE_READS);
+    }
+    list[p & 1u][len[p & 1u]++] = (uint8_t)c;
+  }
+  const uint32_t n = len[0] > len[1] ? len[0] : len[1];
+  memset(v->reg, 0, sizeof(v->reg));
+  for (uint32_t i = 0; i < n; i++) {
+    const uint32_t w = i >= 6, sh = 5 * (i - 6 * w);
+    const uint32_t one = i < len[0] ? list[0][i] : list[1][i] ^ 1u;
+    const uint32_t two = i < len[1] ? list[1][i] : one ^ 1u;
+    v->reg[w] |= one << sh;
+    v->reg[3u + w] |= two << sh;
+  }
+  v->reg[2] = (n - 1u) << 20;
 }
 
 static void sa_port_send(const sa_visit_t *v, uint16_t *to,
                                 uint32_t settle, uint32_t at) {
   (void)to;
-  uint32_t n = v->n;
   ch_fill ^= 1u;
+  ch_two[ch_fill] = v->two;
   CH_DMA.CFGR = CH_DMA_CFGR;
+  ADC1->RSQR3 = v->reg[0];
+  ADC1->RSQR2 = v->reg[1];
+  ADC1->RSQR1 = v->reg[2];
   if (ch_dual) {
-    // Places 0, 2, 4 .. on ADC1, 1, 3, 5 .. on ADC2. The same length on both:
-    // the last one alone is paired with any other input
-    uint32_t a[2] = {0, 0}, b[2] = {0, 0};
-    const uint32_t pairs = (n + 1u) / 2u;
-    for (uint32_t p = 0; p < pairs; p++) {
-      const uint32_t one = sa_visit_ch(v, 2 * p);
-      const uint32_t two =
-          2 * p + 1u < n ? sa_visit_ch(v, 2 * p + 1u) : one ^ 1u;
-      const uint32_t w = p >= 6, sh = 5 * (p - 6 * w);
-      a[w] |= one << sh;
-      b[w] |= two << sh;
-    }
-    n = pairs;
-    ADC1->RSQR3 = a[0];
-    ADC2->RSQR3 = b[0];
-    ADC1->RSQR2 = a[1];
-    ADC2->RSQR2 = b[1];
-    ADC1->RSQR1 = ADC2->RSQR1 = (n - 1u) << 20;
-  } else {
-    ADC1->RSQR3 = v->osq3;
-    ADC1->RSQR2 = v->osq2;
-    ADC1->RSQR1 = v->osq1;
+    ADC2->RSQR3 = v->reg[3];
+    ADC2->RSQR2 = v->reg[4];
+    ADC2->RSQR1 = v->reg[2];
   }
-  CH_DMA.CNTR = n;
+  CH_DMA.CNTR = (v->reg[2] >> 20) + 1u;
   CH_DMA.MADDR = (uint32_t)ch_buf[ch_fill];
   CH_DMA.CFGR = CH_DMA_CFGR | 1u;
   // The timer starts at what has gone by already (its clock is the core's:
@@ -393,6 +427,8 @@ static bool sa_port_setup(sa_chain_t *h) {
     o->set = w;
     o->clr = 0;
   }
+  for (uint32_t i = 0; i < h->visits; i++)
+    sa_hw_chain_pack(&h->visit[i], NULL);
   RCC->AHBPCENR |= RCC_AHB_DMA1;
   RCC->APB1PCENR |= RCC_APB1_TIM3;
   CH_DMA.CFGR = 0;

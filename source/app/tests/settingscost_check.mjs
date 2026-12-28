@@ -13,7 +13,7 @@
 // usage: node settingscost_check.mjs
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { advise, describe, fillSpeeds, pressModel, brushFires, brushClear, score, intentOn, profileOf } from "../settingscost.mjs";
+import { advise, describe, fillSpeeds, pressModel, brushFires, brushClear, score, intentOn, profileOf, tSure, tSpeed, fixedPoints } from "../settingscost.mjs";
 import { FLAG } from "../protocol.mjs";
 
 let fails = 0, checks = 0;
@@ -110,6 +110,20 @@ ok(advise(prof(cases[0].cur), { ...inputOf(cases[0]), presses: inputOf(cases[0])
 const p = profileOf({ point: 116, rtDown: 11, rtUp: 11, continuous: false }, { intent: true, keyPrint: true, ultra: false, topDz: 0, bottomDz: 0, itSpeed: 6, itPoint: 8, itLift: 8 });
 ok(p.ap === 116 && p.flags === (FLAG.INTENT | FLAG.PRINT) && p.itSpeed === 6 && !p.lowest, "profileOf: the app's key settings as the bench's profile");
 ok(pressModel(p, 3, 20) === Infinity && brushFires(p, 120, 1) && !brushFires(p, 20, 1), "model: a 3-unit stroke never fires; a 1.9 mm stroke reaches the firm point");
+
+// Soul 2.17 on a keyboard that always reads a pressed key: an early press is sure
+// sooner, the more so the faster the finger; every other press is the same
+{
+  const live = fixedPoints(4000, true), old = fixedPoints(4000), early = { ...p, itSpeed: 6, itPoint: 8 }, plain = { ...early, flags: 0 };
+  ok(Math.abs(tSure(6, 200, 20) - tSpeed(6, 200, 20) - 1.23) < 1e-9, "without: 0.75 + 0.48 ms after the speed is reached, as the bench");
+  const wait = (v) => tSure(6, 200, v, true) - tSpeed(6, 200, v);
+  ok([7, 12, 24, 40].every((v) => wait(v) >= 0.5 && wait(v) <= 0.75) && wait(40) < wait(7), `with: ${wait(7).toFixed(2)} ms on a slow press, ${wait(40).toFixed(2)} on a fast one`);
+  ok([10, 20, 35].every((v) => pressModel(early, 200, v, live) <= pressModel(early, 200, v, old)) && pressModel(early, 200, 20, live) < pressModel(early, 200, 20, old), "an early press is reckoned sooner, never later");
+  ok(pressModel(plain, 200, 20, live) === pressModel(plain, 200, 20, old), "a press at the firm point is the same");
+  ok(pressModel(early, 200, 6, live) === pressModel(plain, 200, 6, live), "too slow for the speed limit: still the firm point");
+  const c = cases.find((x) => x.player === "AVG" && x.start === "High 2.0 mm no RT"), a = advise(prof(c.cur), inputOf(c), { live: true });
+  ok(a.status === "ok" && a.after.brushes <= a.now.brushes && a.after.dropped <= a.now.dropped, "the advice stays safe with it");
+}
 
 console.log(`${checks} checks, ${fails} failed`);
 process.exit(fails ? 1 : 0);

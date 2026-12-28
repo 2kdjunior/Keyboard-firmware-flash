@@ -73,6 +73,14 @@
 #if ADC_PARALLEL
 #define MATRIX_FILTER2 292
 #define MATRIX_BOTTOM_OUT_SETTLE_FRAMES 17
+// "Always reading" (3.1), as on the MAD68 HE Limited (its config.h): a key that
+// moves or is held is read again between the columns
+#define MATRIX_LIVE 1
+#define MATRIX_LIVE_SWITCH 1
+#define MATRIX_LIVE_EVERY_MOVING 2
+#define MATRIX_LIVE_EVERY_HELD 6
+#define MATRIX_LIVE_TURN_US 10
+#define MATRIX_RT_GUARD_SLOW 6
 #else
 #define MATRIX_FILTER2 608
 #endif

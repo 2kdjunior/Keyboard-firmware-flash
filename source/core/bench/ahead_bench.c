@@ -8,7 +8,8 @@
  *
  * Finger, sensor curve, travel table: accuracy_bench.c (included). New here:
  *  - a key past its noise floor is read every LIVE us, all others every 223 us
- *    (the common-shift removal still works once a 223 us scan)
+ *    (the common shift is measured again with every live reading, from the
+ *    other keys of that address: matrix.c live16)
  *  - 1/f noise is a function of time, not of the number of readings
  *  - Rapid Trigger as matrix.c does it, with the real soul_letgo and
  *    soul_speed_feed
@@ -20,12 +21,13 @@
  * travel); e, f = c, d only while the speed does not fall. S = speed from
  * soul_speed_feed (1.5 ms), F = from the filtered reading 0.2-0.4 ms ago.
  *
- * Env: MODE=ahead (default) or filter, LIVE (50), CFG=slow,fast,thr,shift of
- * the live key (matrix_filter2.h), AVG=readings averaged (1), READY (52), SD,
+ * Env: MODE=ahead (default) or filter, LIVE (50),
+ * AVG=readings averaged (4: the live key's level is half), READY (52), SD,
  * PINK, LED, SPAN, TRIALS (1000), DB=dead band of F, 1/16 counts (32),
- * CMP=us between two updates of the common shift (223), CMN=noise of the
- * median it goes by, x SD (0.15 = 60 keys, 0.56 = the 5 of one address),
- * CMG=how much of the way it goes (0.5; over 1: all of it if it is more than
+ * CMP=us between two updates of the common shift (50; 223 = once a scan),
+ * CMN=noise of the median it goes by, x SD (0.56 = the 5 keys of one address,
+ * 0.15 = 60 keys),
+ * CMG=how much of the way it goes (2; over 1: all of it if it is more than
  * that many counts, else 1/4).
  * RH=units (0, as matrix.c 2.14), see the variable; HOLDS=hold runs of 0.33 s
  * (MODE=filter); TAU=one look-ahead time only.
@@ -39,8 +41,7 @@
 #define FRAME 223.0
 #define DTG 4.0 /* the truth's grid, us */
 #define NG 90000
-static double LIVE = 50, READY = 52, POLL = 125, CMP = 223, CMN = 0.15, CMG = 0.5; static int AVG = 1, DB = 32;
-static mf2_cfg_t cfgL, cfgR; static int calm_mul = 2;
+static double LIVE = 50, READY = 52, POLL = 125, CMP = 50, CMN = 0.56, CMG = 2; static int AVG = 4, DB = 32;
 static int RH; /* units a key let go must be back over its point before it can press there again */
 static int nf_ = 7; /* the noise floor and Rapid Trigger guard this noise gives, counts */
 
@@ -211,10 +212,10 @@ static int only_s = -1; /* judge only this setting (stop-short runs aim at one) 
 static void run(int cls, int filt_probe) {
   env_t e; env_start(&e, U(0, 40000));
   mf2_key_t mk; uint16_t fv; mf2_seed(&mk, &fv, (uint32_t)REST);
-  const int sd10 = (int)lround(10 * SD * sqrt(1.0 / AVG + PINK * PINK));
   const int nf = nf_, guard = guard_of(nf_);
-  const uint8_t calm0 = mf2_calm_noise((uint32_t)lround(10 * SD * sqrt(1 + PINK * PINK)), cfgR);
-  const int cl = calm_mul * sd10 > cfgL.thr ? calm_mul * sd10 : cfgL.thr;
+  const uint8_t calm0 = mf2_calm_noise((uint32_t)lround(10 * SD * sqrt(1 + PINK * PINK)), MF2_LEAST_FAST);
+  const int cl = (int)(AVG >= 4 ? mf2_calm_live(calm0) : calm0);
+  const uint16_t rest = (uint16_t)REST; const uint8_t nf8 = (uint8_t)nf;
   static key_t_ K[MAXV][NS]; static intent_state_t I[MAXV]; static ev_t ev[MAXV][NS][64]; static int ne[MAXV][NS]; static bool rep[MAXV][NS];
   memset(K, 0, sizeof K); memset(I, 0, sizeof I); memset(ne, 0, sizeof ne); memset(rep, 0, sizeof rep);
   soul_speed_t sp = {0}; const soul_key_t sk = {.flags = SOUL_KEY_INTENT, .it_speed = 6, .it_point = uap[7], .it_lift = 8};
@@ -224,9 +225,7 @@ static void run(int cls, int filt_probe) {
   while (t < endt) {
     const double p = at(t);
     const int32_t r = read16(&e, t, p); const bool lv = LIVE < FRAME && t < live_till;
-    const mf2_cfg_t c = lv ? cfgL : cfgR;
-    const int32_t calm_ = (lv ? cl : calm0) + e.shift;
-    mf2_step(&mk, &fv, (uint32_t)(r < 0 ? 0 : r), calm_, fv <= REST + nf, c);
+    mf2_step(&mk, &fv, (uint32_t)(r < 0 ? 0 : r), lv ? cl : calm0, e.shift, &rest, &nf8, MF2_LEAST_FAST);
     const int32_t f = fv, acc = f * 16 + mk.frac;
     if (r > (REST + nf) * 16 || f > REST + nf) live_till = t + 5000;
     uint8_t d = lut_d(f); if (f <= REST + nf) d = 0;
@@ -319,12 +318,10 @@ static void movement(int c) {
 int main(void) {
   fit_lut();
   SD = env("SD", SD); PINK = env("PINK", PINK); LED = env("LED", LED); SPAN = env("SPAN", SPAN);
-  LIVE = env("LIVE", LIVE); READY = env("READY", READY); RH = (int)env("RH", 0); CMP = env("CMP", CMP); CMN = env("CMN", CMN); CMG = env("CMG", CMG); AVG = (int)env("AVG", 1); DB = (int)env("DB", DB); calm_mul = (int)env("CM", 2);
+  LIVE = env("LIVE", LIVE); READY = env("READY", READY); RH = (int)env("RH", 0); CMP = env("CMP", CMP); CMN = env("CMN", CMN); CMG = env("CMG", CMG); AVG = (int)env("AVG", AVG); DB = (int)env("DB", DB);
   const int trials = (int)env("TRIALS", 1000); const char *mode = getenv("MODE"); const bool filter = mode && !strcmp(mode, "filter");
-  cfgR = MF2_CFG(223); cfgL = cfgR;
-  if (getenv("CFG")) { int a, b, c, d, e = cfgR.spike; if (sscanf(getenv("CFG"), "%d,%d,%d,%d,%d", &a, &b, &c, &d, &e) >= 4) cfgL = (mf2_cfg_t){(uint8_t)a, (uint8_t)b, (uint8_t)c, (uint8_t)d, (uint8_t)e}; }
   for (int s = 0; s < NS; s++) { uap[s] = (uint8_t)lround(SAP[s] * 255 / TRAVEL); urt[s] = (uint8_t)lround(SRT[s] * 255 / TRAVEL); }
-  T_US = FRAME; cfg2 = cfgR; { double m = 0; for (int k = 0; k < NCAL; k++) { noise_floor_of(10, k); m += nf_cal[10][k] / NCAL; } nf_ = (int)lround(m < 32 ? m : 32); }
+  T_US = FRAME; least2 = MF2_LEAST_FAST; { double m = 0; for (int k = 0; k < NCAL; k++) { noise_floor_of(10, k); m += nf_cal[10][k] / NCAL; } nf_ = (int)lround(m < 32 ? m : 32); }
   V_[nv++] = (var_t){A, 0, 0};
   if (!filter) {
     static const int TA[4] = {60, 125, 200, 300}; const int one = (int)env("TAU", 0);
@@ -342,7 +339,7 @@ int main(void) {
     for (int i = 0; i < holds; i++) { ng = 0; cur = 1.0; only_s = -1; hold_for(350); for (int j = 0; j < 3000 / 4 * 1 && j < ng; j++) G[j] = 0; run(HOLDT, 0); }
     const double sec = holds * 0.33; score_t h = S[HOLDT * MAXV];
     acc_t ab2 = {0}; for (int i = 0; i < hn[0].n; i++) put(&ab2, fabs(hn[0].v[i] - mean(&hn[0])));
-    printf("L%.0f floor%d avg%d %d,%d,%d,%d | hold1mm sd %.1f p99.9 %.0f swing %.0f um; false let-go/h .05 %.0f .10 %.0f |", LIVE, nf_, AVG, cfgL.slow, cfgL.fast, cfgL.thr, cfgL.shift,
+    printf("L%.0f floor%d avg%d | hold1mm sd %.1f p99.9 %.0f swing %.0f um; false let-go/h .05 %.0f .10 %.0f |", LIVE, nf_, AVG,
            sdev(&hn[0]), pct(&ab2, 0.999), 1000 * (swing_hi - swing_lo), 3600 / sec * h.fals[4][1], 3600 / sec * h.fals[5][1]);
     rs = 1234567; memset(&S[0], 0, sizeof *S * MAXV * 3);
     for (int c = 0; c < 3; c++) for (int i = 0; i < trials; i++) { movement(c); run(c, 1 + (c == 2)); }
@@ -356,7 +353,7 @@ int main(void) {
     return 0;
   }
   for (int c = 0; c < NC; c++) { rs = 1234567 + (uint64_t)c * 977; for (int i = 0; i < 20; i++) urand(); for (int i = 0; i < trials; i++) { movement(c); run(c, -1); } }
-  printf("live %.0f us, filter %d,%d,%d,%d avg %d, sd %.1f led %.0f, ready %.0f\n", LIVE, cfgL.slow, cfgL.fast, cfgL.thr, cfgL.shift, AVG, SD, LED, READY);
+  printf("live %.0f us, avg %d, sd %.1f led %.0f, ready %.0f\n", LIVE, AVG, SD, LED, READY);
   printf("us from the finger's crossing to the PC: mean/p99:early%%(most um early). N normal, S slam: press 0.1 0.4 1.0 1.8 mm, let-go 0.05 0.10, re-press 0.05 0.10, Intent 0.125 (against 0.125 mm)\n");
   printf("then false events per 1000 runs, first press/let-go/re-press, all settings together:"); for (int c = 0; c < NC; c++) printf(" %s,", CN[c]); printf("\n");
   static const char KN[] = "abcdefp";

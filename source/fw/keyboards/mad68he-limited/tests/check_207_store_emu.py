@@ -313,8 +313,8 @@ old_cache = b5.cache()
 b5.w32(S["write_address"], END - 4)
 b5.wl_write(12000, [1, 2, 3, 4, 5])
 assert len(b5.erases) == n_erase + 2, "full log consolidated with a key down"
-assert b5.var("consolidate_pending", 1) == 1 and b5.var("wl_deferred", 1) == 1
-assert b5.var("write_address") == END - 4
+# (the log is closed: nothing goes in it any more)
+assert b5.var("consolidate_pending", 1) == 1 and b5.var("write_address") == END
 held_sector = b5.sector()
 b5.wl_write(12010, [6, 7, 8, 9, 10])                        # later writes: cache only
 tx_len = 6
@@ -337,10 +337,10 @@ assert len(b5.erases) == n_erase + 2, "consolidated within 3 s of the last key"
 tick(3000)
 b5.wl_write(12033, [4, 4, 4])                               # 5 s after: busy (round 3: was idle)
 assert len(b5.erases) == n_erase + 2, "full log consolidated 5 s after the last key"
-assert b5.var("wl_deferred", 1) == 1
+assert b5.var("write_address") == END
 tick(26000)
 assert len(b5.erases) == n_erase + 3, "deferred writes never cleaned up"
-assert b5.var("wl_deferred", 1) == 0 and b5.var("write_address") == LOG_START
+assert b5.var("write_address") == LOG_START
 assert boot(b5.sector()).cache() == b5.cache(), "deferred writes lost by the clean-up"
 # an idle keyboard (no key for 30 s): a full log consolidates at once, as before
 b5.w32(S["write_address"], END - 4)

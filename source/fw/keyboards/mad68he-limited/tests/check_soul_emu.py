@@ -165,13 +165,29 @@ GATE = [S[n] for n in ("raw_prev", "raw_prev2") if n in S]
 MF2 = S.get("mf2_key")                      # (3.0) key filter 2: mf2_key_t, 8 bytes a key
 
 
+TREND = {}                                  # key -> [filtered, trend], 1/16 counts
+
+
+def filter_trend(k, adc):
+    """The trend key filter 2 (matrix_filter2.h, mf2_step, a quiet key's level of
+    32) has for a key that moves like this one: how fast it goes"""
+    f, was = TREND.get(k, (REST * 16, 0))
+    err = adc * 16 - f
+    t = max(-128, min(127, was + (err - was >> 2)))
+    TREND[k] = (f + err * min(64, 8 + 2 * max(0, min(abs(t), abs(was)) - 32)) // 64, t)
+    return t
+
+
 def filter_settled(k, adc):
-    """The key filter as if it had read this value for a while (mf2_seed)"""
+    """The key filter right at this value, with the trend of a key that moves (or
+    lies still) like this one. (Round 9: without the trend every key looked as if
+    it had stopped, and one that has stopped does not press early any more.)"""
     b.uc.mem_write(S["key_matrix"] + k * KS, struct.pack("<H", adc))
     for gate in GATE:                       # (2.08) and the spike gate on the same line
         b.uc.mem_write(gate + 2 * k, struct.pack("<H", adc))
     if MF2:
-        b.uc.mem_write(MF2 + 8 * k, struct.pack("<IH", adc << 20 | adc << 4, 0))
+        b.uc.mem_write(MF2 + 8 * k, struct.pack(
+            "<IbBB", adc << 20 | adc << 4, max(-128, min(127, filter_trend(k, adc) * 4 // 3)), 0, 0))
 
 
 def step(travel: dict, dt_us=250):

@@ -244,7 +244,7 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
   }
   // Over the limit on INTENT_RUN samples in a row and for confirm_us
   const bool confirmed =
-      st->run >= INTENT_RUN && now_us - st->run_us >= confirm_us;
+      st->sure || (st->run >= INTENT_RUN && now_us - st->run_us >= confirm_us);
   st->fast = false;
   st->held_back = false;
   st->echo_held = false;
@@ -273,7 +273,7 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
       // stroke as a press it dropped, so it counts as held back)
       st->echo_held = firm_ok;
       st->held_back = firm_ok;
-      if (distance > point / 2 && st->run > 0) {
+      if (distance > point / 2 && (st->run > 0 || st->sure)) {
         st->fast = true;
         st->held_back |= block;
         const bool early_ok = !block && distance >= point &&
@@ -868,7 +868,7 @@ void kp_init(key_print_t *kp) {
   }
 }
 
-void kp_start(key_print_t *kp, uint32_t now_us) {
+KP_SMALL void kp_start(key_print_t *kp, uint32_t now_us) {
   kp_pair_t pairs[SOUL_NUM_PAIRS];
   memcpy(pairs, kp->pairs, sizeof(pairs));
   kp_init(kp);
@@ -957,7 +957,7 @@ KP_SMALL void kp_stop(key_print_t *kp) {
   }
 }
 
-void kp_set_pair(key_print_t *kp, uint8_t slot, uint8_t a, uint8_t b) {
+KP_SMALL void kp_set_pair(key_print_t *kp, uint8_t slot, uint8_t a, uint8_t b) {
   if (slot >= SOUL_NUM_PAIRS)
     return;
   memset(&kp->pairs[slot], 0, sizeof(kp->pairs[slot]));
@@ -1360,7 +1360,7 @@ void lp_effective(const soul_key_t *user, const lp_learned_t *l,
     out->it_point = *firm;
 }
 
-uint8_t lp_trim_step(uint8_t speed, int32_t trim) {
+KP_SMALL uint8_t lp_trim_step(uint8_t speed, int32_t trim) {
   const int32_t learned = speed > LP_FIRM_ONLY ? LP_SPEED_MAX : speed;
   const int32_t top = learned > LP_SPEED_MAX ? learned : LP_SPEED_MAX;
   return (uint8_t)CLAMP(learned + trim, LP_SPEED_MIN, top);
@@ -1444,7 +1444,7 @@ uint8_t lp_changes(const lp_learned_t *before, const lp_learned_t *after) {
 }
 
 // `still`: the stroke ended because the key sat still at `raw`
-static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t actuation,
+KP_SMALL static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t actuation,
                           uint8_t raw, bool still) {
   const lp_learned_t before = *l;
   // A stroke that did not fire but may have been meant: held back, or deeper
@@ -1579,7 +1579,7 @@ static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t actuation,
   return k->changed != 0;
 }
 
-bool lp_mark_misclick(lp_key_t *k, lp_learned_t *l) {
+KP_SMALL bool lp_mark_misclick(lp_key_t *k, lp_learned_t *l) {
   const lp_learned_t before = *l;
   lp_clamp(l);
   k->misclicks = lp_inc16(k->misclicks);
@@ -1590,7 +1590,7 @@ bool lp_mark_misclick(lp_key_t *k, lp_learned_t *l) {
   return memcmp(&before, l, sizeof(before)) != 0;
 }
 
-bool lp_mark_missed(lp_key_t *k, lp_learned_t *l) {
+KP_SMALL bool lp_mark_missed(lp_key_t *k, lp_learned_t *l) {
   const lp_learned_t before = *l;
   lp_clamp(l);
   // As a dropped press: the misclicks counted so far are forgotten
@@ -1685,7 +1685,7 @@ static uint8_t ob_shift(uint8_t v, int32_t d, uint8_t lo, uint8_t hi) {
   return (uint8_t)n;
 }
 
-bool ob_move(uint8_t *point, uint8_t *rt_down, uint8_t *rt_up, int32_t ap,
+KP_SMALL bool ob_move(uint8_t *point, uint8_t *rt_down, uint8_t *rt_up, int32_t ap,
              int32_t rt) {
   const uint8_t p = *point, d = *rt_down, u = *rt_up;
   *point = ob_shift(p, ap, OB_AP_MIN, OB_AP_MAX);

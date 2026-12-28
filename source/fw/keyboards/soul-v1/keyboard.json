@@ -662,6 +662,9 @@
     "keys": []
   },
   "_soul": {
+    "defines": {
+      "SOUL_SPEED_MIN_DT_US": "290u"
+    },
     "pins_verified": false,
     "usb_hs_phy": true,
     "board_block": true,

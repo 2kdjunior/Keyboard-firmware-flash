@@ -7,9 +7,10 @@ Boots and drives the real matrix_recalibrate() / matrix_scan() exactly like
 check_207_matrix_emu.py (its code up to test 1 is run first): sensor levels go
 into the ADC values and through the firmware's own filter.
 
-28 a key held still at plug-in for 4 s, then let go, gets its rest back and
-   presses at 200 counts (2.07 left the rest 600 counts high until replug);
-   the same for 10 keys held at plug-in (a palm)
+28 a key that stands still 140 counts up at plug-in for 4 s, then let go, gets
+   its rest back and presses at 200 counts (2.07 left the rest 600 counts high
+   until replug); a key held far down all that time stays pressed (round 9;
+   it was let go after 3 s); 10 keys held at plug-in (a palm)
 29 single wild ADC frames (24-200 counts, 5 each) never fire a Lowest point,
    Ultra Click or Intent Trigger key; a one-frame dip never lets go of a held
    Rapid Trigger key; a real press still fires
@@ -49,7 +50,7 @@ b.restore(fresh)
 level[:] = LEVEL
 med = sorted(LEVEL)[N_KEYS // 2]
 H = next(k for k in range(N_KEYS) if LEVEL[k] < med - 3)
-level[H] = LEVEL[H] + 800
+level[H] = LEVEL[H] + 140
 set_time(20_000_000)
 recalibrate()
 # (With quiet keys, 3.0, a key's windows end when its turn comes, once in 68
@@ -59,9 +60,20 @@ held_rest = ks(H)[1]
 level[H] = LEVEL[H]
 frames(1000, 10_000)                                # 10 s let go
 rest_a = ks(H)[1]
-assert held_rest >= LEVEL[H] + 700, held_rest       # it took the held level as its rest
+assert held_rest >= LEVEL[H] + 130, held_rest       # it took the held level as its rest
 assert abs(rest_a - LEVEL[H]) <= 3, (rest_a, LEVEL[H])
 assert probe(H) == [True, True, True]
+
+b.restore(fresh)
+level[:] = LEVEL
+level[H] = LEVEL[H] + 800                           # Del while the PC starts
+set_time(20_000_000)
+recalibrate()
+frames(1200, 10_000)
+assert ks(H)[4] and ks(H)[1] < LEVEL[H] + 60, ks(H)
+level[H] = LEVEL[H]
+frames(400, 10_000)
+assert not ks(H)[4] and abs(ks(H)[1] - LEVEL[H]) <= 3, (ks(H), LEVEL[H])
 
 b.restore(fresh)
 level[:] = LEVEL
@@ -76,8 +88,9 @@ for k in HIGH:
 frames(1000, 10_000)
 assert all(abs(ks(k)[1] - LEVEL[k]) <= 3 for k in HIGH), [ks(k)[1] - LEVEL[k] for k in HIGH]
 assert probe(HIGH[0]) == [True, True, True]
-print(f"28 held at plug-in (+800, rest taken as {held_rest - LEVEL[H]:+d}), let go: rest back "
-      f"to {rest_a - LEVEL[H]:+d} within 10 s, presses at 200/400/600 counts; 10 keys held "
+print(f"28 standing at +140 at plug-in (rest taken as {held_rest - LEVEL[H]:+d}), let go: rest back "
+      f"to {rest_a - LEVEL[H]:+d} within 10 s, presses at 200/400/600 counts; held at +800: pressed "
+      "all the time, let go, rest right; 10 keys held "
       "(+600): all back to their rest, press at 200")
 
 # 29. single wild frames

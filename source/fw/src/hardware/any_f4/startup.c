@@ -22,6 +22,7 @@ void UsageFault_Handler(void);
 void SysTick_Handler(void);
 void OTG_FS_IRQHandler(void);
 void OTG_HS_IRQHandler(void);
+void DMA2_Stream0_IRQHandler(void); // (soul_any_f4_hw.c, builds with SA_CHAIN)
 
 #define F4_IRQS 86
 
@@ -43,6 +44,9 @@ __attribute__((section(".isr_vector"), used)) void (*const g_pfnVectors[16 + F4_
     [15] = SysTick_Handler,
     [16 ... 16 + F4_IRQS - 1] = Default_Handler,
     [16 + OTG_FS_IRQn] = OTG_FS_IRQHandler,
+#if defined(SA_CHAIN)
+    [16 + DMA2_Stream0_IRQn] = DMA2_Stream0_IRQHandler,
+#endif
 #if defined(USB_OTG_HS_PERIPH_BASE)
     [16 + OTG_HS_IRQn] = OTG_HS_IRQHandler,
 #endif

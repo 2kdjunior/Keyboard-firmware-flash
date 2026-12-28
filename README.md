@@ -1,7 +1,7 @@
 # Keyboard firmware flasher (Soul HE)
 
 Soul HE is a Windows program for Hall effect keyboards. It says whether the Soul firmware can go on
-yours, saves the way back, installs it, and then sets your keys: Rapid Trigger, actuation, SOCD, lights.
+yours, tells you how to go back, installs it, and then sets your keys: Rapid Trigger, actuation, SOCD, lights.
 
 ## Download
 
@@ -17,15 +17,15 @@ the first time: **More info -> Run anyway**.
 ## What it works on
 
 Any Hall effect keyboard can be plugged in: Soul HE says what is possible and picks the best way.
-The list has **694 models from 182 brands** ([`source/docs/COVERAGE.md`](source/docs/COVERAGE.md)).
+The list has **704 models from 182 brands** ([`source/docs/COVERAGE.md`](source/docs/COVERAGE.md)).
 
 | Way | What happens | Case | Models |
 |---|---|---|---|
-| Known | Soul HE speaks this maker's updater and installs by itself | shut | 326 |
-| Learn | you run the maker's own updater once, Soul HE watches, learns it, and proves the way back first | shut | 195 can be tried |
-| Open once | the chip's own loader, or a small USB probe; the whole chip is saved first | opened once | 94 |
+| Known | Soul HE speaks this maker's updater and installs by itself | shut | 358 |
+| Learn | you run the maker's own updater once, Soul HE watches, learns it, and proves the way back first | shut | 194 can be tried |
+| Open once | the chip's own loader, or a small USB probe; the whole chip is saved first (WCH chips can't be read: you bring the maker's file) | opened once | 69 |
 | Settings only | the maker's firmware stays, Soul HE changes its settings | shut | 31 |
-| Can't | locked or scrambled updates, or no Soul for the chip | | 48 |
+| Can't | locked or scrambled updates, or no Soul for the chip | | 52 |
 
 Soul has run on **three real keyboards**: MadLions MAD68 HE Limited, MadLions MAD Light 60 HE and
 Attack Shark X68 HE (case opened once). All others were tested with pretend keyboards and emulators,
@@ -33,19 +33,21 @@ and the program marks them **Not tried on a real one yet**.
 
 | Known way, case shut | Way back to stock |
 |---|---|
-| MadLions MAD68 HE Limited, MAD68 HE / RGB / Ultra, MAD60 HE family | saved first |
-| MadLions MAD Light 60 HE, V2 boards and the other Artery MadLions boards | saved first |
+| MadLions MAD68 HE Limited, MAD68 HE / RGB / Ultra, MAD60 HE family | MadLions' file, from their server, kept first |
+| MadLions MAD Light 60 HE, V2 boards and the other Artery MadLions boards | MadLions' file, from their server, kept first |
 | ATK68 V2 Pro | the maker's file, kept by Soul HE |
-| RongYuan boards: most Attack Shark, MonsGeek, Akko, Ajazz, Epomaker and about 100 more labels | saved first when a stock copy exists; else one way, if you agree |
+| RongYuan boards: most Attack Shark, MonsGeek, Akko, Ajazz, Epomaker and about 100 more labels | the maker's file, from their server or from you, kept first. No file: **no way back**, and Soul HE asks twice |
 | Keychron Q0-Q6, Q12, K2-K10 HE; Lemokey L1, P1-P3 HE | the whole chip is saved first |
-| Wooting 80HE, 60HE+ | Wootility |
-| NuPhy Air75 HE | NuPhy's updater |
+| Wooting 80HE, 60HE+ | nothing is saved; Wootility puts it back |
+| NuPhy Air75 HE | nothing is saved; NuPhy's updater puts it back |
 | Sonix boards: AULA F75 HE and MINI 60 HE, Epomaker HE80, Fantech ATOM HE68, ... | the maker's file, kept by Soul HE |
 | Witmod W669 boards: AULA WIN 60 / 68 HE, Redragon K617 / K673 HE, ... | the maker's file, kept by Soul HE |
 | Luminkey Magger60 HE | the whole chip is saved first |
 | Everglide AE64 Pro, SU75 Pro (V1) | the maker's file, kept by Soul HE |
 
-How learning works and which chips Soul runs on: [`source/docs/CHANGES-3.0.md`](source/docs/CHANGES-3.0.md),
+What is kept and how to go back, for every kind of keyboard: [Can I go back?](guide/Soul-HE-guide.md#can-i-go-back)
+
+What 3.2.0 changed: [`source/docs/CHANGES-3.2.0.md`](source/docs/CHANGES-3.2.0.md). How learning works and which chips Soul runs on: [`source/docs/CHANGES-3.0.md`](source/docs/CHANGES-3.0.md),
 [`source/docs/ANY-CHIP.md`](source/docs/ANY-CHIP.md). Getting a stock file by hand:
 [`source/docs/GET-STOCK-FIRMWARE.md`](source/docs/GET-STOCK-FIRMWARE.md).
 
@@ -61,16 +63,17 @@ How learning works and which chips Soul runs on: [`source/docs/CHANGES-3.0.md`](
 - `guide/`: the guide with pictures, the same as a PDF, and short Discord posts.
 - `firmware/`: the Soul 68 HE file on its own, for the MadLions web updater, with its `.sha256`.
 - `upload/`: each program version in parts under 100 MB, its sha256 and its release notes. On every
-  push to main, `.github/workflows/release.yml` joins the parts, checks the sha256 and publishes the
-  `.exe` on the Releases page. You never need the parts yourself.
+  push to main, `.github/workflows/release.yml` joins the parts, checks the sha256 and, once
+  the quick checks passed on that commit, publishes the `.exe` on the Releases page. You never need the parts yourself.
 
-MadLions' and other makers' stock firmware is not in here. The program saves yours on your PC
-(`Documents\Soul HE`).
+MadLions' and other makers' stock firmware is not in here. The program keeps what your keyboard needs on
+your PC (`Documents\Soul HE\stock-backup`).
 
 ## Releases
 
 | Version | sha256 of the .exe |
 |---|---|
+| 3.3.0 | `0525a8b57705463fdc31c120de724818db1e11226d689b776adf483067875878` |
 | 3.1.1 | `c45a7429ae83cacd39eac8cb1f375d855085cd34b27ea32b9f16fff8d259a486` |
 | 3.1.0 | `15f490837ecafee3e5d2b97fc2891d6fab8b5328541d4050f05028089b9289e1` |
 | 3.0.0 | `bb79f7b734cdc13e1f72bfac783d94b6353f7423668be16a6bf8b1ca68627fd8` |

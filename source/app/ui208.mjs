@@ -16,7 +16,7 @@ export function addStyle(id, css) {
 }
 
 // The line shown where a feature needs the 2.08 firmware
-export const needs208 = (what) => `<p class="note f8-old">${what} needs Soul firmware 2.08. Install it under Settings, Firmware; your settings stay.</p>`;
+export const needs208 = (what) => `<p class="note f8-old">${what} needs Soul firmware 2.08 or newer. Update it under Settings, Firmware; your settings stay.</p>`;
 
 addStyle("f8-base", `
   .f8-old { color:var(--warn, #f1c466) !important; }

@@ -804,6 +804,7 @@
       ]
     },
     "defines": {
+      "SOUL_SPEED_MIN_DT_US": "350u",
       "SOUL_SPEED_WINDOW": 4
     },
     "pins_verified": false,

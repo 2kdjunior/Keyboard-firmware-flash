@@ -263,6 +263,8 @@ uint8_t sw_prove(const sw_wiring_t *w);
 // The wait after a stage changes (row power stages: settle_us x 10; DRIVEN
 // scans: at least SW_DRIVEN_MIN_SETTLE_US)
 uint32_t sw_settle_us(const sw_wiring_t *w, const sw_stage_t *s);
+// Go to a site for the next sw_read. @return how long to wait before that (us)
+uint32_t sw_goto(sw_walk_t *k, uint16_t site);
 // Read the given sites (ascending) into out[] (raw readings)
 void sw_read(sw_walk_t *k, const uint16_t *sites, uint32_t n, uint16_t *out);
 // Counter without reset: find the phase from w->key_rest. SW_OK / SW_E_SYNC.

@@ -9,6 +9,10 @@
 //    install (written, read back, started) -> back to stock, also after a reload
 //  - "not built yet" when the model's Soul file is missing
 //  - the raw-HID chip question (read-only)
+//  - two keyboards: a copy of one model never goes on another, and a chip that
+//    does not say what it is waits until the other one is unplugged
+//  - a write that was cut off goes on after a restart of the program
+//  - a chip that has only Soul on it: no promise of a way back to stock
 // usage: node keychron_ui.cjs   (app served on 127.0.0.1:$PORT, default 8768)
 const SOUL_V = /SOUL_KEYCHRON_VERSION = "([\d.]+)"/.exec(require("fs").readFileSync(require("path").join(__dirname, "../keychron_models.mjs"), "utf8"))[1];   // the version on the buttons
 const { chromium } = require("playwright");
@@ -70,15 +74,20 @@ const mock = () => {
   Object.defineProperty(navigator, "hid", { value: { getDevices: async () => hidDevs, requestDevice: async () => hidDevs, addEventListener() {} } });
   window.soulDesktop = {
     readBundled: async (rel) => {
-      if (rel === "firmware/keychron/Soul-Keychron-Q1-HE-ISO-v2.15.bin") return soul();
+      if (rel === "firmware/keychron/Soul-Keychron-Q1-HE-ISO-v2.17.bin") return soul();
       if (/^firmware\/keychron\//.test(rel)) throw new Error("ENOENT " + rel);
       return new Uint8Array(await (await fetch("/" + rel)).arrayBuffer());
     },
     saveFirmware: async (kind, name, bytes) => { (window.__saved ||= []).push({ kind, name, bytes }); return "C:\\Users\\you\\Documents\\Soul HE\\stock-backup"; },
-    installRecoveryDriver: async () => ({ ok: true, code: 0 }),
+    installRecoveryDriver: async (...ids) => { window.__driver = { ids, said: document.querySelector("#kcstatus").textContent }; return { ok: true, code: 0 }; },
     saveInfo: async () => "C:\\x", saveSettings: async () => "C:\\x", onCatcher() {}, openCatcher: async () => {},
   };
-  window.confirm = () => true;
+  window.confirm = (t) => { (window.__asked ||= []).push(t); return true; };
+  // the same Q1 HE as an ANSI: same first sectors, another USB ID (3434:0B10)
+  window.__ansiChip = () => { const m = stock(); m[0x801a] = 0x10; return m; };
+  // a chip running Soul for a model (Soul's own builds say it: "Keychron Q1 HE ANSI (Soul)")
+  window.__soulChip = (name = "") => { const m = new Uint8Array(256 * K).fill(0xff); m.set(soul()); m.set(new TextEncoder().encode(name ? `${name} (Soul)\0` : ""), 0x5000); return m; };
+  window.__is = (dev, want) => dev.mem.length === want.length && dev.mem.every((v, i) => v === want[i]);
 };
 
 (async () => {
@@ -128,6 +137,9 @@ const mock = () => {
     ok(await p.evaluate(() => document.querySelector("#kcdet").open), "the Keychron box opens by itself when a chip is in update mode");
     ok(await p.isVisible(card), "and its card shows (the fold around it opens too)");
     await (await p.$("#keychronbox")).screenshot({ path: "/tmp/ui-keychron-nopick.png" });
+    await click(p, "Install the update-mode driver"); await waitStatus(p, /Driver installed/);
+    const drv = await p.evaluate(() => window.__driver);
+    ok(drv.ids.join() === `${0x0483},${0xdf11}` && /replaces/.test(drv.said) && /ST's own driver/.test(drv.said), `the driver is for this chip only, and what it replaces is said before Windows asks (${drv.said})`);
     await p.close();
   }
   // 2. Model picked, but the chip's layout is a 512 KB STM32F4: refused before any read
@@ -275,6 +287,76 @@ const mock = () => {
     const log = await p.evaluate(() => window.__log.filter((l) => l.startsWith("hid-send")));
     ok(log.length === 1 && log[0] === "hid-send:a7 2", "only one report was sent (A7 02, DFU_INFO_GET)");
     await (await p.$("#keychronbox")).screenshot({ path: "/tmp/ui-keychron-ident.png" });
+    await p.close();
+  }
+  // 9. Two keyboards in update mode: the copy of a Q1 HE ISO, then the buttons on the Q1 HE ANSI's card
+  {
+    const p = await page();
+    await p.evaluate(() => window.__addDfu());
+    await p.waitForSelector(card);
+    await p.selectOption("#kcmodel", "Q1-HE-ISO");
+    await click(p, "1. Save the whole chip");
+    await waitStatus(p, /read twice and matched/);
+    await p.evaluate(() => window.__addDfu({ flash: window.__ansiChip() }));
+    await p.waitForFunction((c) => document.querySelectorAll(c).length === 2, card);
+    const second = (text) => p.click(`${card}:nth-child(2) button:has-text("${text}")`);
+    await second("Back to stock");
+    await waitStatus(p, /This chip is a|back\. Unplug/);
+    ok(/This chip is a Keychron Q1 HE ANSI/.test(await st(p)) && await p.evaluate(() => window.__is(window.__devs[1], window.__ansiChip()) && !window.__asked), "a Q1 HE ISO copy does not go on a Q1 HE ANSI, saved this time or not: " + (await st(p)));
+    await second("2. Install Soul");
+    await waitStatus(p, /not the chip that was saved|Soul [\d.]+ is on/);
+    ok(/not the chip that was saved/.test(await st(p)) && await p.evaluate(() => window.__is(window.__devs[1], window.__ansiChip())), "Install compares the whole chip, not only its first sector: " + (await st(p)));
+    // The other one runs Soul for the ANSI, or for a model it does not say
+    const swap = async (js) => { await p.evaluate(`window.__devs[1].mem.set(${js})`); };
+    await swap('window.__soulChip("Keychron Q1 HE ANSI")');
+    await second("Back to stock");
+    await waitStatus(p, /This chip is a|back\. Unplug/);
+    ok(/This chip is a Keychron Q1 HE ANSI/.test(await st(p)), "Soul says which keyboard it was built for, so its chip is not taken for a Q1 HE ISO either");
+    await swap("window.__soulChip()");
+    await second("Back to stock");
+    await waitStatus(p, /Two keyboards are in update mode|back\. Unplug/);
+    ok(/Unplug the other one/.test(await st(p)) && await p.evaluate(() => window.__is(window.__devs[1], window.__soulChip())), "a chip that does not say what it is, with two plugged in: nothing is erased: " + (await st(p)));
+    await p.close();
+  }
+  // 10. A write that is cut off (cable out), then the program restarted: Back to stock still goes on
+  for (const [what, name, at] of [["Install Soul", "2. Install Soul", 0x9000], ["Back to stock", "Back to stock", 0x5400]]) {
+    const p = await page();
+    await p.evaluate(() => window.__addDfu());
+    await p.waitForSelector(card);
+    await p.selectOption("#kcmodel", "Q1-HE-ISO");
+    await click(p, "1. Save the whole chip");
+    await waitStatus(p, /read twice and matched/);
+    await p.evaluate(([soul, at]) => {
+      const d = window.__dev, out = d.controlTransferOut;
+      if (soul) d.mem.set(window.__soulChip("Keychron Q1 HE ISO"));
+      d.controlTransferOut = async function (s, b) { if (d.log.some((l) => l[0] === "write" && l[1] >= 0x08000000 + at)) throw new Error("The device was disconnected."); return out.call(this, s, b); };
+    }, [what === "Back to stock", at]);
+    await click(p, name);
+    await waitStatus(p, /disconnected/);
+    await p.evaluate(() => { let t = ""; const c = window.__dev.mem; for (let i = 0; i < c.length; i += 0x4000) t += String.fromCharCode(...c.subarray(i, i + 0x4000)); sessionStorage.setItem("chip", btoa(t)); });
+    await p.reload();
+    await p.waitForSelector("#kcdet", { state: "attached" });
+    await p.evaluate(() => window.__addDfu({ flash: Uint8Array.from(atob(sessionStorage.getItem("chip")), (c) => c.charCodeAt(0)) }));
+    await p.waitForSelector(card);
+    await click(p, "Back to stock");
+    await waitStatus(p, /has its saved Keychron firmware back|holds something else/);
+    ok(await p.evaluate(() => window.__is(window.__dev, window.__stockChip())), `${what} cut off half way, program restarted: Back to stock finishes it: ` + (await st(p)));
+    await p.close();
+  }
+  // 11. Only Soul on the chip and no Keychron copy on this PC: said, not promised away
+  {
+    const p = await page();
+    await p.evaluate(() => window.__addDfu({ flash: window.__soulChip("Keychron Q1 HE ISO") }));
+    await p.waitForSelector(card);
+    await p.selectOption("#kcmodel", "Q1-HE-ANSI");
+    await click(p, "1. Save the whole chip");
+    await waitStatus(p, /read twice and matched/);
+    ok((await p.inputValue("#kcmodel")) === "Q1-HE-ISO" && /no copy of Keychron's own firmware/.test(await st(p)), "a Soul-only save says there is no stock copy, and picks the model Soul was built for: " + (await st(p)));
+    ok(await p.isDisabled(`${card} button:text-is("Back to stock")`), "Back to stock stays off");
+    await click(p, `2. Install Soul ${SOUL_V}`);
+    await waitStatus(p, new RegExp(`Soul ${SOUL_V} is on`));
+    const q = await p.evaluate(() => window.__asked[0]);
+    ok(/no copy of Keychron's own firmware/.test(q) && !/puts them back/.test(q) && !/press Back to stock/.test(await st(p)), "the question before the install does not call the Soul copy a way back");
     await p.close();
   }
   ok(errs.length === 0, "no page errors " + JSON.stringify(errs));

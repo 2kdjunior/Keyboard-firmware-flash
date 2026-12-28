@@ -274,6 +274,9 @@ typedef struct {
   uint8_t echo_min;
   // This step the key would have pressed but Echo Guard held it back
   bool echo_held;
+  // The caller knows it is going down over the speed limit (a key that is
+  // always read, matrix_track.h; it then sets confirm_us to UINT32_MAX)
+  bool sure;
   // Release-rebound guard (2.10)
   soul_rebound_t rebound;
 } intent_state_t;

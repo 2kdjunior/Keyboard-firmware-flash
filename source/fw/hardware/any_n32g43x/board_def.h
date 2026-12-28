@@ -14,8 +14,8 @@
 #error "Unsupported ADC resolution"
 #endif
 
-// The wiring block says how many keys there are
-#define ANALOG_HAS_KEY_COUNT 1
+// What the universal builds' scan gives the matrix
+#include "hardware/sa_chain_def.h"
 
 #define BOARD_TUD_RHPORT 0
 #define BOARD_TUD_MAX_SPEED OPT_MODE_FULL_SPEED

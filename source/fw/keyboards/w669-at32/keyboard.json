@@ -846,7 +846,7 @@
   "_soul": {
     "pins_verified": false,
     "at32_universal": true,
-    "size_opt": ["soul_finder", "soul_wiring", "commands", "eeconfig", "migration", "soul_rescue", "soul_bytech", "soul_board", "wear_leveling", "soul_vendor_hw", "crc32", "soul_live", "usb_descriptors", "xinput", "deferred_actions", "advanced_keys", "layout", "hid", "board", "usbd*", "tusb*", "hid_device", "dwc2_common", "soul", "at32f402_405_*", "system_at32f402_405"],
+    "size_opt": ["rgb", "soul_light", "soul_finder", "soul_wiring", "commands", "eeconfig", "migration", "soul_rescue", "soul_bytech", "soul_board", "wear_leveling", "soul_vendor_hw", "crc32", "soul_live", "usb_descriptors", "xinput", "deferred_actions", "advanced_keys", "layout", "hid", "board", "usbd*", "tusb*", "hid_device", "dwc2_common", "soul", "at32f402_405_*", "system_at32f402_405"],
     "ldscript": "at32f405-soul-w669.ld",
     "flash_kb": 254,
     "light_page": true,

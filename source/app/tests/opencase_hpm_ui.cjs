@@ -8,6 +8,7 @@
 //  C. Way back in the same session: the saved copy goes back.
 //  D. Way back later (a new recovery-mode device with Soul on it, the copy
 //     from this PC's storage): checked against the chip, written back.
+//  E. Two chips in recovery mode: nothing is written.
 // usage: PORT=8721 node app/tests/opencase_hpm_ui.cjs   (app served by app/run.py)
 const { chromium } = require("playwright");
 const PORT = process.env.PORT || 8768;
@@ -27,6 +28,7 @@ const mock = () => {
     saveFirmware: async (kind, name, bytes) => { window.__saved.push({ kind, name, size: bytes.length }); return "C:\\Users\\you\\Documents\\Soul HE\\stock-backup\\" + name; },
     saveInfo: async () => "", saveSettings: async () => "", onCatcher() {}, openCatcher: async () => {},
   };
+  window.__hid = hid;
   window.__plug = async (opts) => {
     const F = await import("/fake_hpmisp.mjs");
     const d = F.fakeHpmIsp(opts);
@@ -75,7 +77,7 @@ const mock = () => {
   await p.waitForFunction(() => window.__handover === 1, null, { timeout: 5000 }).catch(() => {});
   const st = await p.evaluate(async () => {
     const H = await import("/hpmisp.mjs");
-    const soul = new Uint8Array(await (await fetch("/firmware/hpm/Soul-HPM-v1.18.1.bin")).arrayBuffer());
+    const soul = new Uint8Array(await (await fetch("/firmware/hpm/Soul-HPM-v1.20.0.bin")).arrayBuffer());
     const want = H.buildInstallImage(soul, window.__stock);
     const d = window.__dev;
     return { same: d.mem.every((x, i) => x === want[i]), bad: d.log.filter((l) => l[0] === "forbidden").length, hand: window.__handover };
@@ -88,7 +90,7 @@ const mock = () => {
   // D
   await p.evaluate(async () => {
     const H = await import("/hpmisp.mjs");
-    const soul = new Uint8Array(await (await fetch("/firmware/hpm/Soul-HPM-v1.18.1.bin")).arrayBuffer());
+    const soul = new Uint8Array(await (await fetch("/firmware/hpm/Soul-HPM-v1.20.0.bin")).arrayBuffer());
     return window.__plug({ flash: H.buildInstallImage(soul, window.__stock) });
   });
   await p.evaluate(() => window.__ui.notice());
@@ -97,6 +99,15 @@ const mock = () => {
   await p.click("#ochpmback");
   await waitMsg("back on|bad");
   ok(/saved copy is back on/.test(await msg()) && (await p.evaluate(() => window.__dev.mem.every((x, i) => x === window.__stock[i]))), "D: later, the copy kept on this PC is checked against the chip and goes back");
+  // E
+  const writes = () => p.evaluate(() => window.__dev.log.filter((l) => l[0] === "write" && l[1] === 0x10000).length);
+  await p.evaluate(async () => { const F = await import("/fake_hpmisp.mjs"); return window.__plug({ flash: F.makeStockFlash() }); });
+  await p.click("#ochpm .ocfind");
+  await p.waitForSelector("#ochpmback");
+  await p.evaluate(async () => { const F = await import("/fake_hpmisp.mjs"); window.__hid.push(F.fakeHpmIsp({ flash: window.__stock })); });
+  await p.click("#ochpmback");
+  await waitMsg("Unplug the other|back on");
+  ok(/Unplug the other one/.test(await msg()) && (await writes()) === 0, "E: two chips in recovery mode: nothing is written");
   ok(p.errs.length === 0, "no page errors " + p.errs.join(" | "));
   await b.close();
 })().catch((e) => { console.error(e); process.exit(1); });

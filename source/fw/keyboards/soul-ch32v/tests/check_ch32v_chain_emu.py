@@ -7,7 +7,7 @@
 DMA1, soul_ch32v_hw.c), in Unicorn with the keyboard modelled
 (fw/tests/chain/board_model.py).
 
-    python3 check_ch32v_chain_emu.py build/soul-ch32v [boards=mux,power] [speed=1]
+    python3 check_ch32v_chain_emu.py build/soul-ch32v [boards=mux,power] [speed=1] [live=mux] [reset=1]
 
 What the model has: TIM3 once to its overflow, both ADCs' sequences at 12 MHz
 with their sample times, the two results in one word, DMA1 channel 1 with its
@@ -17,7 +17,11 @@ instruction a cycle. It is a model: a real chip will differ in detail.
 Checks: every wiring reads right with the scan running by itself, two ADCs that
 disagree or a chip without the second one falls back to ADC1 alone, a scan that
 stops is replaced by the plain one, forgotten wiring stops it, the learnt
-settle is used and right.
+settle is used and right. live=: the readings between the addresses ("always
+reading") on these boards. reset=1: a profile, then all settings, put back to
+the defaults while a key is held (the defaults are made in the memory of the
+measured noise, EECONFIG_SCRATCH_NOISE): the settings are what they were at the
+first start, no key goes down or up, the noise is measured again.
 """
 import sys
 from pathlib import Path
@@ -44,6 +48,7 @@ ok = bm.ok
 
 class Kb(base.Run):
     us = US
+    S = S
     used = None
 
     def __init__(self, name, *, gains=None, no_adc2=False, noise=0.0, tau=None, chip=None, settle=None, learn=False, learnt=0, ms=60):
@@ -221,6 +226,7 @@ class Kb(base.Run):
             assert c & 1 and c & 1 << 20 and c >> 17 & 7 == 7, "ADC2 waits for ADC1"
         assert self.dma and self.dma[1] == len(a), "DMA takes the whole sequence"
         self.settles.append((t - self.board.at) / US)
+        self.board.sequence([[c for c, _ in q] for q in (a, b or [])], t)
         words = b""
         for i, (ch, smp) in enumerate(a):
             end = t + smp * 8
@@ -258,6 +264,7 @@ class Kb(base.Run):
         gpio = GPIOA <= a < GPIOA + 5 * 0x400
         if a == ADC + 8 and value & 1 << 22 and value >> 17 & 7 == 7:
             ch, smp = self.seq(ADC)[0]
+            self.board.live = False
             self.swval = self.board.read(ch, self.cycles + smp * 8, 1)
             self.swdone = self.cycles + (smp + 12.5) * 8
         elif a == TIM3 and not value & 1:
@@ -291,6 +298,91 @@ class Kb(base.Run):
             self.irq_en = False
 
 
+FACTORY_RESET, RESET_PROFILE, SET_ACTUATION = 3, 11, 131
+
+
+def resets(start):
+    """COMMAND_RESET_PROFILE and COMMAND_FACTORY_RESET on a keyboard in use"""
+    kb = start("mux", noise=1.5)
+    b, uc = kb.board, kb.uc
+    uc.mem_write(S["_usbd_dev"], b"\1")      # (a PC talks: else it restarts on the other USB port)
+    flips = [0]                             # keys that changed by themselves
+    held = b.nk // 2
+
+    def settings():
+        return bytes(uc.mem_read(S["wl_cache"], 8192))
+
+    def counted():
+        """How many idle readings are in each key's noise, and is it one"""
+        z = S["soul_noise"]
+        rows = [bytes(uc.mem_read(z + 40 * k, 40)) for k in range(b.nk)]
+        n = [int.from_bytes(r[6:8], "little") for r in rows]
+        wide = [int.from_bytes(r[4:6], "little") - int.from_bytes(r[2:4], "little") for r in rows]
+        return n, wide
+
+    def down():
+        return {k for k in range(b.nk) if bm._pressed(kb, k)}
+
+    def run(ms):
+        for _ in range(ms):
+            kb.run_us(1000)
+            flips[0] += down() != {held}
+
+    def command(*data):
+        assert not kb.u8(S["command_request_pending"])
+        uc.mem_write(S["in_buf"], bytes(data).ljust(64, b"\0"))
+        uc.mem_write(S["command_request_pending"], b"\1")
+        uc.mem_write(S["command_response_pending"], b"\0")
+        for _ in range(4000):
+            kb.run_us(100)
+            flips[0] += down() != {held}
+            if not kb.u8(S["command_request_pending"]):
+                break
+        return kb.u8(S["out_buf"]) == data[0]
+
+    def change(profile):                    # (0.3 mm, no Rapid Trigger, on keys 3 and 4)
+        return command(SET_ACTUATION, profile, 3, 2, *(20, 0, 0, 0) * 2)
+
+    while int.from_bytes(uc.mem_read(S["key_matrix"] + 4, 2), "little") == 4095:
+        kb.run_us(5000)
+    new = settings()
+    b.press = {held: 0.7}
+    kb.run_us(30_000)
+    run(2500)
+    n, wide = counted()
+    ok(sum(x > 100 for x in n) >= b.nk - 1 and not flips[0], f"reset: one key held, the noise of the others measured ({min(n)} to {max(n)} readings)")
+    ok(change(1), "  a change in profile 2")
+    one = settings()
+    ok(change(0), "  ... and in the profile in use")
+    both = settings()
+    ok(new != one != both, "  both are in the settings")
+    fine = command(RESET_PROFILE, 1)
+    now = settings()
+    n, wide = counted()
+    ok(fine and [i for i in range(8192) if now[i] != both[i]] == [i for i in range(8192) if new[i] != one[i]]
+       and all(now[i] == new[i] for i in range(8192) if new[i] != one[i]),
+       "  profile 2 reset: its settings as at the first start, nothing else changed")
+    ok(max(n) < 60 and max(wide) < 40, f"  the noise starts again ({max(n)} readings, none that are not)")
+    ok(command(RESET_PROFILE, 0) and settings() == new, "  the profile in use reset: all as at the first start")
+    run(300)
+    ok(kb.chain_on() and kb.fails() == 0 and not flips[0], "  the key stays down, no other one moves, the scan runs on")
+    # (This test keeps the settle from being learnt, Kb.poke: a reset ends that)
+    at = kb.u32(S["soul_settings"]) - S["wl_cache"]
+    at += int.from_bytes(new[at + 6:at + 8], "little") - 5
+    ok(change(1) and change(0) and settings() != new and command(FACTORY_RESET)
+       and settings() == new[:at] + bytes(2) + new[at + 2:],
+       "  all settings reset: as at the first start")
+    run(2500)
+    n, wide = counted()
+    ok(sum(x > 100 for x in n) >= b.nk - 1 and max(wide) < 40 and not flips[0] and kb.chain_on(),
+       f"  2.5 s later: the noise is known again ({min(n)} to {max(n)} readings), still only the held key is down")
+    b.press = {}
+    kb.run_us(30_000)
+    ok(not down(), "  let go: up")
+    again = start("mux", chip=kb.chip)
+    ok(bytes(again.uc.mem_read(S["wl_cache"], 8192)) == new, "  plugged in again: the same settings")
+
+
 def main():
     names = OPT.get("boards", ",".join(bm.BOARDS)).split(",")
     start = Kb
@@ -302,6 +394,15 @@ def main():
                   f"the matrix takes one every {seen:.0f} us, "
                   f"stack used {S['_estack'] - kb.stack}", flush=True)
         return
+    if "live" in OPT:
+        for n in OPT["live"].split(","):
+            bm.live_checks(start, n)
+        print(f"\n{len(bm.FAILS)} failed" if bm.FAILS else "\nall checks passed")
+        sys.exit(1 if bm.FAILS else 0)
+    if "reset" in OPT:
+        resets(start)
+        print(f"\n{len(bm.FAILS)} failed" if bm.FAILS else "\nall checks passed")
+        sys.exit(1 if bm.FAILS else 0)
     bm.checks(start, names)
     print("  stack: at most", S["_estack"] - start(names[0]).stack, "bytes")
     kb = start("mux")

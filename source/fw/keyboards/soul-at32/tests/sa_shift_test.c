@@ -78,9 +78,9 @@ static void shifts(const settings_t *s, double by, double ms, double uneven) {
   keys_work(what);
 }
 
-static void others(const settings_t *s) {
+static void others(const settings_t *s, uint32_t seed) {
   // W held all the way through it: still held after, and lets go
-  start(s, 2);
+  start(s, seed);
   led_step = 0, led = 0, led_uneven = 0;
   go(K_W, 3.7, 150);
   run_ms(300);
@@ -142,16 +142,12 @@ static void creep(double noise) {
   CHECK(most < MATRIX_REBASE_AT + 12, "noise %.1f: rest %d counts off", noise, most);
 }
 
-int main(void) {
-  live_on = true;
-  wiring();
-  static const int by[] = {40, 80, 115, 130, 170, 250, -80, -130, -170, -250};
-  int jobs = 0, bad = 0, st;
-  // (a process each: the pipeline has no way to start afresh)
+// (a process each: the pipeline has no way to start afresh)
+static int at_once = 4; // JOBS=
 #define RUN(call)                                                              \
   do {                                                                         \
     fflush(stdout);                                                            \
-    if (jobs++ >= 4)                                                           \
+    if (jobs++ >= at_once)                                                         \
       bad += wait(&st) < 0 || st != 0;                                         \
     if (!fork()) {                                                             \
       call;                                                                    \
@@ -159,18 +155,39 @@ int main(void) {
       _exit(failures != 0);                                                    \
     }                                                                          \
   } while (0)
-  for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+
+#if !defined(SA_SHIFT_NO_MAIN) // (sa_steady_test.c has its own)
+int main(int argc, char **argv) {
+  live_on = true;
+  wiring();
+  static const int by[] = {40, 80, 115, 130, 170, 250, -80, -130, -170, -250};
+  int jobs = 0, bad = 0, st;
+  at_once = getenv("JOBS") ? atoi(getenv("JOBS")) : 4;
+  // hands [from] [to]: only what is no shift, with these seeds
+  // (Round 9: seed 2 had no fault, and 17 of 144 runs with others left keys
+  // held for good that nobody had touched)
+  const bool hands = argc > 1 && !strcmp(argv[1], "hands");
+  const int from = hands && argc > 2 ? atoi(argv[2]) : 1;
+  const int to = hands && argc > 3 ? atoi(argv[3]) : 4;
+  for (int seed = from; hands && seed <= to; seed++)
+    for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
+      RUN((others(&kinds[i], seed),
+           failures ? printf("  (seed %d, %s)\n", seed, kinds[i].name) : 0));
+  for (size_t i = 0; !hands && i < sizeof(kinds) / sizeof(kinds[0]); i++) {
     for (size_t j = 0; j < sizeof(by) / sizeof(by[0]); j++) {
       RUN(shifts(&kinds[i], by[j], 0, 0));
       RUN(shifts(&kinds[i], by[j], 300, 0));
       RUN(shifts(&kinds[i], by[j], 0, 0.25));
     }
-    RUN(others(&kinds[i]));
+    RUN(others(&kinds[i], 2));
   }
-  RUN(creep(1.5));
-  RUN(creep(4));
+  if (!hands) {
+    RUN(creep(1.5));
+    RUN(creep(4));
+  }
   while (wait(&st) > 0)
     bad += st != 0;
   printf("shifts of every sensor: %d runs, %d with a fault\n", jobs, bad);
   return bad != 0;
 }
+#endif

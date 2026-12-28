@@ -2,10 +2,10 @@
 // keyboard, what is set, and what the checks on this page found. It counts
 // presses per key; the order keys were pressed in is never in it (that could
 // be a password).
-export function testReport(ctx, { keyTest, calib, ghost, desk, events, firmware, program, settings }) {
+export function testReport(ctx, { keyTest, speed, calib, ghost, desk, events, firmware, program, settings }) {
   const L = [], line = (...a) => L.push(...a), name = (k) => ctx.keyName(k), mm = (u) => `${ctx.toMm(u, ctx.travelUm).toFixed(2)} mm`;
   const list = (ks) => ks.map(name).join(", ");
-  line("Soul HE: keyboard report", `When: ${new Date().toLocaleString()}`, `Keyboard: ${ctx.kbName || "?"}${ctx.pretend ? " (pretend: nothing real was measured)" : ""}`, `Firmware: ${firmware || "?"}`, `Program: ${program || "?"}`, `Profile ${ctx.profile + 1}: ${settings || "?"}`, "");
+  line("Soul HE: keyboard report", `When: ${new Date().toLocaleString()}`, `Keyboard: ${ctx.kbName || "?"}${ctx.pretend ? " (pretend: nothing real was measured)" : ""}`, `Firmware: ${firmware || "?"}`, `Program: ${program || "?"}`, `Profile ${ctx.profile + 1}: ${settings || "?"}`, ...(speed ? [`Keyboard speed: ${speed}`] : []), "");
   line("1. Does every key work?");
   if (!keyTest) line("   Not tested. (Test, Check keys, Test every key)");
   else line(keyTest.missing.length ? `   ${keyTest.missing.length} of ${ctx.N} keys did not answer: ${list(keyTest.missing)}` : `   Yes, all ${ctx.N} keys answered.`);
@@ -14,7 +14,7 @@ export function testReport(ctx, { keyTest, calib, ghost, desk, events, firmware,
   else {
     line(`   ${calib.verdict.text}`);
     for (const r of calib.result.keys) if (r.grade !== "quiet" || !r.reached || r.odd)
-      line(`   ${name(r.k)}: ${[r.grade === "noisy" ? "noisy" : r.grade === "some" ? "a little noisy" : "", !r.reached ? "not pressed all the way" : "", r.odd ? `reads ${Math.round(r.ratio * 100)}% of the usual range` : ""].filter(Boolean).join(", ")}. Safe from ${r.mm.toFixed(2)} mm, fires at ${mm(ctx.act[r.k]?.point ?? 0)}. Noise ${r.pp} counts, range ${r.span}.`);
+      line(`   ${name(r.k)}: ${[r.grade === "noisy" ? "noisy" : r.grade === "some" ? "a little noisy" : r.none === "moved" ? "moved with nobody touching it" : r.none ? "range not measured" : "", !r.reached ? "not pressed all the way" : "", r.odd ? `reads ${Math.round(r.ratio * 100)}% of the usual range` : ""].filter(Boolean).join(", ")}. ${r.none ? "No safe point" : `Safe from ${r.mm.toFixed(2)} mm`}, fires at ${mm(ctx.act[r.k]?.point ?? 0)}. Noise ${r.pp} counts, range ${r.span}.`);
   }
   line("", "3. Does one key set off its neighbour?");
   if (!ghost?.report) line("   Not checked. (Test, Check keys, Check for ghosts)");

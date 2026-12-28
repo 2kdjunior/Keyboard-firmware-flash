@@ -21,6 +21,8 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "backups-"));
   ok(b.read("X68_bbbbbbbb_2026-01-01_100000_auto.json") === text && !fs.readdirSync(path.join(dir, "Soul HE", "backups")).some((n) => n.endsWith(".part")), "read back whole, nothing half written");
   ok(["../x.json", "a.json", "MAD60_aaaaaaaa_2026-12-01_100000_auto.json/../../x", "MAD60_aaaaaaaa_2026-12-01_100000_evil.json"].every((n) => throws(() => b.keep(n, text)) && throws(() => b.read(n))), "only its own names: no other file can be read or written");
   ok(throws(() => b.keep(l[0], "nope")) && throws(() => b.keep(l[0], "{}")) && b.read(l[0]) === text, "not a backup: refused, the old one stays");
+  const full = createBackups({ folder: () => path.join(dir, "Soul HE", "backups"), fs: { ...fs, writeFileSync: (f) => { fs.writeFileSync(f, "{"); throw new Error("disk full"); } } });
+  ok(throws(() => full.keep("MAD60_aaaaaaaa_2026-12-10_100000_auto.json", text)) && fs.readdirSync(path.join(dir, "Soul HE", "backups")).length === l.length, "a full disk: it says so, and leaves no half file behind");
   fs.writeFileSync(path.join(dir, "Soul HE", "backups", "mine.json"), "{}");
   for (let i = 0; i < 9; i++) b.keep(`X68_bbbbbbbb_2026-11-0${i + 1}_100000_auto.json`, text);
   ok(fs.existsSync(path.join(dir, "Soul HE", "backups", "mine.json")), "your own file in that folder is never cleared away");

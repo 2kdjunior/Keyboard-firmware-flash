@@ -6,6 +6,7 @@
 // It makes its own <div id="stockcfgbox"> after the Sonix box on Home.
 // Beta: checked with the pretend keyboards only, not yet on a real one.
 import { DRIVERS, driverFor, openStock, snapshot, clone, applyPreset, setSnapPair, STOCK_PRESETS, USAGE } from "./stockcfg/index.mjs";
+import { pcKeys, pcText } from "./keycode.mjs";
 
 const UNDO_KEY = "soulhe-stockcfg-undo";   // { id, when, before }
 const MAXPOLL_KEY = "soulhe-stockcfg-maxpoll";   // { [settings id]: Hz }
@@ -115,16 +116,20 @@ async function doUndo() {
   say(cur.readBack === false ? "Undo done: the values shown before are back on the keyboard." : "Undo done. Everything is back as it was, read back from the keyboard.", "ok");
 }
 
+// by what this PC types with it (Soul's codes for these keys are two less)
+const nameOf = (k) => (k.usage > 3 && k.usage < 0x65 && pcKeys.get(k.usage - 2)) || k.label;
 function picture() {
   // no F row: Esc starts the number row, and ` moves to the right of it
   const low = !cur.keys.some((k) => k.usage === 0x3a) && cur.keys.some((k) => k.usage === 0x29);
-  const spots = cur.keys.map((k) => (low && k.usage === 0x29 ? [0, 1, 1] : low && k.usage === 0x35 ? [15.25, 1, 1] : SPOT.get(k.usage)) || null), top = Math.min(...spots.filter(Boolean).map((p) => p[1]), 1);
+  // two keys set to the same job: the second goes below, not on top of the first
+  const had = new Set(), once = (k) => !had.has(k.usage) && !!had.add(k.usage);
+  const spots = cur.keys.map((k) => (!once(k) ? null : low && k.usage === 0x29 ? [0, 1, 1] : low && k.usage === 0x35 ? [15.25, 1, 1] : SPOT.get(k.usage)) || null), top = Math.min(...spots.filter(Boolean).map((p) => p[1]), 1);
   let x = 0;
   const under = Math.max(...spots.filter(Boolean).map((p) => p[1]), 0) + 1.25, all = spots.map((p) => { if (p) return p; const at = [x, under, 1.25]; x += 1.25; return at; });
   const W = Math.max(15, ...all.map((p) => p[0] + p[2])), H = Math.max(...all.map((p) => p[1])) + 1 - top, pc = (v, of) => `${(v / of * 100).toFixed(3)}%`;
   return `<div id="sckeys" role="group" aria-label="Keys" style="aspect-ratio:${W}/${H};max-width:${Math.round(W * 54)}px">${cur.keys.map((k, i) => {
     const [kx, ky, kw] = all[i], more = k.kind === "other" ? ", has a special mode from the maker's app, left alone" : k.kind === "snap" ? ", Snap Tap" : "";
-    return `<button type="button" class="k${sel.has(k.slot) ? " sel" : ""}" aria-pressed="${sel.has(k.slot)}" data-slot="${k.slot}" ${k.kind === "other" ? 'data-other="1"' : ""}${k.kind === "snap" ? ' data-snap="1"' : ""} title="${esc(k.label)}: ${mm(k.actuation)} mm${k.rt ? `, Rapid Trigger ${mm(k.rtPress)} / ${mm(k.rtRelease)}` : ""}${more}" style="left:${pc(kx, W)};top:${pc(ky - top, H)};width:calc(${pc(kw, W)} - 3px);height:calc(${pc(1, H)} - 3px)"><span class="lab">${esc(k.label)}</span><span class="sub">${mm(k.actuation)}</span>${k.rt ? `<span class="sub2">${mm(k.rtPress)}</span>` : ""}</button>`;
+    return `<button type="button" class="k${sel.has(k.slot) ? " sel" : ""}" aria-pressed="${sel.has(k.slot)}" data-slot="${k.slot}" ${k.kind === "other" ? 'data-other="1"' : ""}${k.kind === "snap" ? ' data-snap="1"' : ""} title="${esc(nameOf(k))}: ${mm(k.actuation)} mm${k.rt ? `, Rapid Trigger ${mm(k.rtPress)} / ${mm(k.rtRelease)}` : ""}${more}" style="left:${pc(kx, W)};top:${pc(ky - top, H)};width:calc(${pc(kw, W)} - 3px);height:calc(${pc(1, H)} - 3px)"><span class="lab">${esc(nameOf(k))}</span><span class="sub">${mm(k.actuation)}</span>${k.rt ? `<span class="sub2">${mm(k.rtPress)}</span>` : ""}</button>`;
   }).join("")}</div>`;
 }
 
@@ -138,7 +143,7 @@ function slider(field, name, lo, hi, off = false) {
 function editor() {
   const r = cur.range, c = cur.can, keys = picked(), rtOn = edit.rt ?? keys.some((k) => k.rt), moved = Object.keys(edit).length > 0;
   const more = `${c.release ? slider("release", "Lets go at", r.min, r.max) : ""}${c.bottomDz ? slider("bottomDz", "Bottom dead zone", 0, r.dzMax) : ""}`;
-  return `<p class="scpick"><span>${sel.size ? `<b>${sel.size}</b> key${sel.size > 1 ? "s" : ""} picked` : "Changes go to every key. Pick keys to set only those."}</span><button class="small" id="scwasd">W A S D</button>${sel.size ? '<button class="small ghost" id="scnone">Every key</button>' : ""}</p>
+  return `<p class="scpick"><span>${sel.size ? `<b>${sel.size}</b> key${sel.size > 1 ? "s" : ""} picked` : "Changes go to every key. Pick keys to set only those."}</span><button class="small" id="scwasd">${pcText("W A S D")}</button>${sel.size ? '<button class="small ghost" id="scnone">Every key</button>' : ""}</p>
     <div class="two"><div class="pgroup"><div class="ghead"><b>Press</b></div>${c.actuation ? slider("actuation", "Fires at", r.min, r.max) : ""}</div>
     ${c.rt ? `<div class="pgroup"><div class="ghead"><b>Rapid Trigger</b><label class="switch" style="margin-left:auto"><span class="sr">Rapid Trigger</span><input type="checkbox" id="scrt" ${rtOn ? "checked" : ""}></label></div>${slider("rtRelease", "Lets go", r.rtMin, r.rtMax, !rtOn)}${slider("rtPress", "Fires again", r.rtMin, r.rtMax, !rtOn)}</div>` : ""}</div>
     ${more ? `<details class="tuck" data-fold="keys"><summary>More for these keys</summary><div class="pgroup">${more}</div></details>` : ""}
@@ -146,9 +151,12 @@ function editor() {
 }
 
 const folds = new Set();   // open ones stay open
+let drawing = 0;
 async function render() {
   if (!box) return;
+  const my = ++drawing;
   const list = await hidList();
+  if (my !== drawing || busy) return;   // a newer redraw, or a job that draws when it ends
   const d = list.find((x) => driverFor(x));
   if (!d) { box.innerHTML = ""; sess = null; cur = null; device = null; return; }
   if (device && d !== device && !list.includes(device)) { sess = null; cur = null; }
@@ -168,7 +176,7 @@ async function render() {
   const c = cur.can, snapOn = cur.keys.find((k) => k.usage === USAGE.A)?.kind === "snap";
   const dz = (id, name, v) => `<div class="row"><label for="${id}">${name}</label><input type="range" id="${id}" min="0" max="${cur.range.dzMax}" step="0.01" value="${v}" ${c.deadzone ? "" : "disabled"} style="--fill:${v / (cur.range.dzMax || 1) * 100}%"><span class="val">${mm(v)} mm</span></div>`;
   const whole = `${cur.polling != null ? `<p><label>Polling rate ${c.polling ? `<select id="scpoll">${cur.pollingChoices.map((hz) => `<option ${hz === cur.polling ? "selected" : ""} value="${hz}">${hz} Hz</option>`).join("")}</select>` : `<b>${cur.polling} Hz</b>`}</label></p>` : ""}
-    ${writable && c.snap ? `<p><label class="switch"><input type="checkbox" id="scsnap" ${snapOn ? "checked" : ""}> Snap Tap on A and D</label></p><p class="note">The last key pressed wins. Counter-Strike 2 kicks players for it and most leagues ban it. Valorant allows it.</p>` : ""}
+    ${writable && c.snap ? `<p><label class="switch"><input type="checkbox" id="scsnap" ${snapOn ? "checked" : ""}> Snap Tap on ${pcText("A and D")}</label></p><p class="note">The last key pressed wins. Counter-Strike 2 kicks players for it and most leagues ban it. Valorant allows it.</p>` : ""}
     ${cur.deadzone ? `<div class="pgroup">${dz("scdzt", "Top dead zone", cur.deadzone.top)}${dz("scdzb", "Bottom dead zone", cur.deadzone.bottom)}</div>${c.deadzone ? '<button class="small" id="scdzsave">Save dead zones</button>' : ""}` : ""}`.trim();
   box.innerHTML = `<div class="card" id="stockcfgcard">${head}
     <div class="scwhat"><span><b>${esc(cur.model.name.startsWith(cur.model.brand) ? cur.model.name : `${cur.model.brand} ${cur.model.name}`)}</b> <span class="note">firmware ${esc(cur.firmware)}</span></span>
@@ -197,7 +205,7 @@ async function render() {
     if (r.dataset.field) r.addEventListener("change", () => { const id = r.id; render().then(() => q(`#${id}`)?.focus({ preventScroll: true })); });
   });
   box.querySelectorAll("[data-preset]").forEach((b) => { b.onclick = run(async () => { const p = STOCK_PRESETS.find((x) => x.id === b.dataset.preset); edit = {}; await save(applyPreset(cur, p), `${p.name}: set on every key.`); }); });
-  if (q("#scsnap")) q("#scsnap").onchange = run(async () => { const on = q("#scsnap").checked; await save(setSnapPair(cur, clone(cur), USAGE.A, USAGE.D, on), on ? "Snap Tap is on for A and D." : "Snap Tap is off."); });
+  if (q("#scsnap")) q("#scsnap").onchange = run(async () => { const on = q("#scsnap").checked; await save(setSnapPair(cur, clone(cur), USAGE.A, USAGE.D, on), on ? pcText("Snap Tap is on for A and D.") : "Snap Tap is off."); });
   if (q("#scpoll")) q("#scpoll").onchange = run(async () => save({ ...clone(cur), polling: +q("#scpoll").value }, `Polling rate ${q("#scpoll").value} Hz.`));
   if (q("#scprof")) q("#scprof").onchange = run(async () => { const n = +q("#scprof").value; cur = await sess.driver.writeSettings(sess.io, sess.info, cur, { ...clone(cur), profile: n }); sel = new Set(); edit = {}; say(`Profile ${n + 1} is on. These are its settings.`, "ok"); });
   if (q("#scdzsave")) q("#scdzsave").onclick = run(async () => save({ ...clone(cur), deadzone: { top: +q("#scdzt").value, bottom: +q("#scdzb").value } }, "Dead zones changed."));

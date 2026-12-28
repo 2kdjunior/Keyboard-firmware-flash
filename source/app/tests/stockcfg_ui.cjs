@@ -45,6 +45,7 @@ const mock = (kind) => {
     } else {
       const F = await import("/stockcfg/fake_aula.mjs");
       const kb = new F.FakeAula();
+      if (kind === "aula-ctrl") kb.blocks[31].set([2, 0, 0xe0, 0], 28 * 4);   // Caps set to Ctrl in the maker's app: two keys send Ctrl
       hid.push(kb.asHid());
       window.__kb = kb;
       window.__rt0 = Array.from(kb.blocks[23]).join();
@@ -184,6 +185,12 @@ const mock = (kind) => {
     await click(p, "#scundo");
     ok(await p.evaluate(() => JSON.stringify(Object.values(window.__kb.t).map((x) => [...x])) === window.__t0) && !p.errs.length, "F: Undo puts both tables back");
     await p.close();
+  }
+  { // two keys with the same job: each has its own place on the picture
+    const p = await page("aula-ctrl");
+    await p.waitForSelector("#stockcfgcard button"); await p.click("#stockcfgcard button"); await p.waitForSelector("#sckeys button");
+    const hid = await p.$$eval("#sckeys button", (d) => d.filter((e) => { const r = e.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest("button") !== e; }).map((e) => e.title));
+    ok(!hid.length && (await p.$$("#sckeys button")).length === 61, `B2. Caps set to Ctrl in the maker's app: no key hidden under another ${hid}`);
   }
   await b.close();
   console.log(process.exitCode ? "SOME FAILED" : "all ok");

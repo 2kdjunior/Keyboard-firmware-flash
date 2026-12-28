@@ -8,7 +8,12 @@ in emulators and with pretend keyboards only: read `docs/NOT-TESTED.md`.
 | | |
 |---|---|
 | `../firmware/` | the Soul 68 HE file for the MadLions web updater |
+| `docs/CHANGES-3.2.0.md` | **what 3.2.0 changed**: the repairs after an outside check of 3.1.1, one line each with its test |
+| `docs/BLIND-TEST.md` | the Blind test: how it works, how sure it is, what it can't find |
+| `docs/CHANGES-3.3.md` | **what 3.3.0 changed**: less delay (the key filter, early presses, always reading on nearly every keyboard, 8000 Hz in one press), the audit's firmware faults; before and after, and what is unproven |
+| `docs/ALWAYS-READING.md` | which keyboards have always reading, which don't, and why |
 | `docs/CHANGES-3.1.1.md` | keys that read as held after a start: the cause, the fix, the checks |
+| `docs/CHANGES-3.1.md` | what 3.1 changed: one key on every profile, controller mode, the desk check |
 | `docs/CHANGES-3.0.md` | **what 3.0 changed**: the wizard, learning a maker's updater, one Soul per chip, faster scans, the new layout |
 | `docs/ANY-CHIP.md` | one Soul image per chip, put at any start address; the USB probe |
 | `docs/SPEED-3.0-other-chips.md` | scan speed on every chip except the AT32, before and after |
@@ -97,8 +102,8 @@ Nothing picked means every key. `docs/UI-3.0.md` has the rest. The icon is `art/
 - **Intent Trigger** (from Soul Mouse): a fast, deliberate press fires at a shallow intent
   point. A finger resting or sinking slowly has to reach the key's actuation point (the firm
   point). Without Rapid Trigger, a quick lift lets go early, and pushing back down presses
-  again; a steady hold stays held. A press must be fast on two readings in a row, so a single noisy reading
-  can't fire a key.
+  again. A steady hold stays held. A press must be fast on two readings in a row, so a single noisy
+  reading can't fire a key.
 - **Ultra Click**: Intent Trigger with the intent point locked at 0.10 mm.
 - **Bump guard**: when 5 or more Intent keys move fast at the same moment (the desk was
   knocked), only firm points count for 40 ms.
@@ -123,7 +128,8 @@ Nothing picked means every key. `docs/UI-3.0.md` has the rest. The icon is `art/
   units only on keys pressed to the floor), puts Ultra Click on the movement keys (the
   Key Print pairs, A/D and W/S) whose presses are steady enough and takes it off the
   others, and writes Key Print's SOCD advice for each pair (a pair you already set up in
-  another way is kept). It lists what it changed and has an Undo.
+  another way is kept). It says what changes on each key before you press it (3.2), lists
+  what it changed and has an Undo.
 - **SOCD** (libhmk Null Bind) on any two keys: click them on the app's keyboard picture
   and choose who wins (last key pressed, deeper key, the first key always, the second key
   always, or neither). Key Print's advice for A/D and W/S still applies in one click.
@@ -217,7 +223,7 @@ The guide (pictures with pretend keyboards, then the PDF):
 
 By hand, one at a time:
 
-    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.15.bin
+    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.17.bin
     make -C core test
     cp build/mad68he-limited/firmware.bin build/mad68he-limited/raw.bin
     python3 fw/keyboards/mad68he-limited/tests/check_mad68_emu.py build/mad68he-limited/firmware.elf
@@ -241,6 +247,10 @@ By hand, one at a time:
     node app/tests/routes_identified_check.mjs     # round 3: chip and route for the "not known" boards
     node app/tests/routes_wired_check.mjs          # round 3: every proposed row is on the list, no research route offered
     node app/tests/layout_300_ui.cjs               # the 3.0 layout
+    node app/tests/install_swap_check.mjs          # installs and ways back with two keyboards, at random
+    node app/tests/settings_storm_check.mjs        # restore, undo, codes, every profile and Switch by game, at random
+    node app/tests/a11y_ui.cjs                     # every page without a mouse, and in a small window
+    node app/tests/firstuse_ui.cjs                 # the first use, from plug in to the first settings
     node app/tests/addkb_ui.cjs                    # the wizard, with everything that can go wrong
     node app/tests/addkb_whole_check.mjs           # record, learn, proof, Soul, back to stock with the real parts
     node app/tests/learn_boards_check.mjs          # every maker's protocol learned from one recording

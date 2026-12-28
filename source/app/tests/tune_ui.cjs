@@ -19,6 +19,8 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   const text = (s) => page.textContent(s), nav = (t) => page.click(`.tabs [data-tab="${t}"]`);
   const until = (f, arg, ms = 8000) => page.waitForFunction(f, arg, { timeout: ms });
   await until(() => !document.querySelector("#ap").disabled);
+  // (the 8000 Hz bar moves the page down once: the wheel test needs it to stay)
+  await page.waitForSelector("#usbspeedrow[data-ready]", { state: "attached" });
 
   // Numbers
   const wOnPicture = () => page.$$eval("#kb .k", (ks) => ks.map((e) => e.textContent.replace(/\s+/g, " ").trim()).find((t) => /^W\s?\d/.test(t)));
@@ -36,9 +38,14 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   await page.click("#apv"); await page.keyboard.type("nonsense"); await page.keyboard.press("Enter");
   ok(/mm/.test(await text("#apv")) && parseFloat(await text("#apv")) < up, "words are ignored: " + await text("#apv"));
   await page.click("#discard");
+  await until(() => !document.querySelector("#kb .unsaved"), null, 1000).catch(() => {});   // drawn on the next frame
   ok((await wOnPicture()) === was && !(await page.$("#kb .unsaved")), "Discard: the picture is back");
 
-  // Try it: the pretend keyboard types by itself
+  // Try it: the pretend keyboard shows a slow press, a fast one, and one more without coming up
+  const says = (re) => until((r) => new RegExp(r).test(document.querySelector("#tisay").textContent), re, 14000).then(() => true, () => false);
+  ok(await says("^W: slow, so it waits for \\d") && await says("^W: slow press, fired at \\d"), "Try it: a slow press waits for the deeper point");
+  ok(await says("^W: fast press, fired at \\d"), "a fast press fires early");
+  ok(await says("^W: let go, and still half down") && await says("^W: pressed again, without coming up"), "Rapid Trigger: let go and pressed again half way");
   await until(() => /pressed|going|let go/i.test(document.querySelector("#tryit").textContent) && /\d\.\d\d mm/.test(document.querySelector("#tryit").textContent), null, 15000);
   ok(true, "Try it follows the key: " + (await text("#tryit")).replace(/\s+/g, " ").trim());
 
@@ -82,6 +89,7 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   await until((o) => [...document.querySelectorAll("#dnabox [data-sugg]")].map((x) => x.parentElement.textContent.replace(/\s+/g, " ")).join("|") !== o, one).catch(() => {});
   ok((await suggestions()) !== one, "another profile: the suggestions are worked out again");
   await page.click('[data-prof="0"]');
+  await until(() => /Showing profile 1/.test(document.querySelector("#status").textContent));   // a press before that is not done, and says so (saveprofile_ui)
   await until((o) => [...document.querySelectorAll("#dnabox [data-sugg]")].map((x) => x.parentElement.textContent.replace(/\s+/g, " ")).join("|") === o, one).catch(() => {});
   await page.click("#dnabox [data-sugg]");
   await until(() => document.querySelector("#autoundo").textContent === "Undo this suggestion" && !document.querySelector("#autoundo").classList.contains("hidden"));

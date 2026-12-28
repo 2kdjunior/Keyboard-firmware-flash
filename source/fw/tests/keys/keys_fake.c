@@ -19,7 +19,7 @@ uint32_t fake_us = 100000000u;
 int fake_boots;
 bool fake_busy;
 bool fake_high_speed = true;
-uint8_t fake_kb[64], fake_host_kb[64];
+uint8_t fake_kb[64], fake_host_kb[64], fake_raw[64];
 uint16_t fake_kb_len;
 bool fake_kb_instant = true;
 bool fake_irq_stamp = true;
@@ -43,7 +43,17 @@ uint32_t flash_sector_size(uint32_t s) {
   (void)s;
   return FLASH_SECTOR_SIZE;
 }
+int fake_flash_ops, fake_flash_fail, fake_flash_off;
+// Counts one write or erase: 0 = goes in, 1 = fails, 2 = the power is off
+static int flash_op(void) {
+  fake_flash_ops++;
+  if (fake_flash_off && fake_flash_ops >= fake_flash_off)
+    return 2;
+  return fake_flash_fail && fake_flash_ops == fake_flash_fail;
+}
 bool flash_erase(uint32_t s) {
+  if (flash_op())
+    return false;
   memset(&flashmem[s * FLASH_SECTOR_SIZE], 0xFF, FLASH_SECTOR_SIZE);
   return true;
 }
@@ -52,7 +62,22 @@ bool flash_read(uint32_t a, void *b, uint32_t l) {
   return true;
 }
 bool flash_write(uint32_t a, const void *b, uint32_t l) {
-  memcpy(&flashmem[a], b, l * 4);
+  const int op = flash_op();
+  if (op == 2)
+    return false;
+  for (uint32_t i = 0; i < l; i++) {
+    uint32_t now, want;
+    memcpy(&now, &flashmem[a + i * 4], 4);
+    memcpy(&want, (const uint8_t *)b + i * 4, 4);
+    if (op)
+      want |= 0xFFFF0000u; // half of the word goes in
+    // As the chips: a word that is not erased does not program
+    if (now != 0xFFFFFFFFu)
+      return false;
+    memcpy(&flashmem[a + i * 4], &want, 4);
+    if (op)
+      return false;
+  }
   return true;
 }
 bool wear_leveling_busy(void) { return fake_busy; }
@@ -65,7 +90,7 @@ bool matrix_travel_command(const uint8_t *in, uint8_t *out) {
   return false;
 }
 void matrix_recalibrate(bool r) { (void)r; }
-void matrix_bottom_capture_start(void) {}
+void matrix_bottom_capture(uint32_t op) { (void)op; }
 bool migration_try_migrate(void) { return false; }
 bool xinput_is_active(void) { return false; }
 void xinput_process(uint8_t k) { (void)k; }
@@ -124,6 +149,8 @@ bool tud_hid_n_report(uint8_t i, uint8_t id, const void *r, uint16_t l) {
     return true;
   }
 #endif
+  if (i == 2)
+    memcpy(fake_raw, r, sizeof(fake_raw)); // USB_ITF_RAW_HID: a reply
   if (i != 0)
     return true;
   if (fake_kb_len || kb_done)

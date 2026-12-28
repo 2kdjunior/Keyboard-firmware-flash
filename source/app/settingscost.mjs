@@ -22,6 +22,9 @@
 // says so.
 //
 // What this port adds to the bench's advisor (the bench never needed them):
+//   - Soul from 3.3 on a keyboard that reads a pressed key all the time decides
+//     on an early press sooner (tSure). The bench reckons with the older way,
+//     which is still right for every other keyboard
 //   - each logged stroke keeps the settings it was logged with (a stroke read
 //     before "Use this" is still judged right afterwards)
 //   - the event log keeps no speed for a key without Intent Trigger (0): a
@@ -34,7 +37,7 @@
 //     counts (as the bench's SOCD runs)
 import { addStyle, esc } from "./ui208.mjs";
 import { FLAG, SOCD } from "./protocol.mjs";
-import { readNewEvents, hasEvents, WHY } from "./proto210.mjs";
+import { readNewEvents, hasEvents, usbStats, WHY } from "./proto210.mjs";
 import { holdKeyPrint, releaseKeyPrint } from "./strafe.mjs";
 
 // ---------- constants (soul_core.h, matrix.c, soul_events.h) ----------
@@ -43,13 +46,21 @@ export const REF_UNITS = 6.4;     // 0.1 mm: the "perfect keyboard" reacts here
 export const EV_GATE = 6;         // the event log's 0.1 mm stroke gate
 export const EV_MIN_UNFIRED = 10; // strokes that never fired, logged from here
 export const INTENT_CONFIRM_US = 480;
+// How long after a press is fast enough an early press (Intent Trigger, Ultra
+// Click) is sure of it, ms. By the filter: the speed is that of the last 1.5 ms,
+// so 0.75 behind, and it has to last INTENT_CONFIRM_US. From Soul 2.17 a key read live at
+// most MT_GAP_US apart (matrix_track.h, matrix_live_sure in matrix.c) is
+// followed on its readings: its speed is about 0.5 behind, and right at the limit it has to
+// last half of that, at twice the limit no time at all.
+export const SPEED_LAG = 0.75, LIVE_LAG = 0.5, LIVE_GAP_US = 180;
 export const KP_MIN_STROKES = 8;
 export const MIN_PRESSES = 20;    // logged presses a key needs (advise2: 20)
 export const SPEEDS = [0, 2, 3, 4, 5, 6, 8, 10, 12];
 const unitsOf = (um, travelUm) => Math.floor((255 * um + Math.floor(travelUm / 2)) / travelUm);
 // The firmware's fixed points, for its travel (SOUL_TRAVEL_UM, 4.0 mm here)
-export function fixedPoints(travelUm = 4000) {
-  return { ultra: unitsOf(100, travelUm), holdBottom: unitsOf(150, travelUm), holdLift: unitsOf(250, travelUm) };
+// and whether a pressed key is read live, often enough for the quick early press
+export function fixedPoints(travelUm = 4000, live = false) {
+  return { live, ultra: unitsOf(100, travelUm), holdBottom: unitsOf(150, travelUm), holdLift: unitsOf(250, travelUm) };
 }
 
 // ---------- a key's settings, as the bench's profile_t ----------
@@ -105,6 +116,22 @@ export function tSpeed(s, D, v) {
   speedMemo.set(key, r);
   return r;
 }
+// When a stroke that reaches the speed limit s is surely faster than it
+const speedAt = (t, D, v) => { const T = (1.875 * D) / v, x = t / T; return x <= 0 || x >= 1 ? 0 : (D / T) * 30 * x * x * (1 - x) * (1 - x); };
+const sureMemo = new Map();
+export function tSure(s, D, v, live = false) {
+  if (!live) return tSpeed(s, D, v) + SPEED_LAG + INTENT_CONFIRM_US / 1000;
+  const key = s + "|" + D + "|" + v;
+  let r = sureMemo.get(key);
+  if (r !== undefined) return r;
+  const at = tSpeed(s, D, v), half = INTENT_CONFIRM_US / 2000;
+  let over = 0;
+  while (over < half && over * s < half * (2 * s - speedAt(at + over, D, v))) over += 0.02;
+  r = at + LIVE_LAG + over;
+  if (sureMemo.size > 200000) sureMemo.clear();
+  sureMemo.set(key, r);
+  return r;
+}
 
 // Start (0.1 mm gate) to fire for a stroke of depth D and peak speed v with
 // settings p; Infinity when it would not fire
@@ -119,9 +146,8 @@ export function pressModel(p, D, v, fx = fixedPoints()) {
     if (pt <= p.topDz) pt = p.topDz + 1;
     if (pt < nf) pt = nf;
     const sp = p.itSpeed ? p.itSpeed : 1;
-    const cf = INTENT_CONFIRM_US / 1000;
     if (v >= sp * 1.05 && D >= pt + 1) {
-      const te = tSpeed(sp, D, v) + 0.75 + cf - g, tp = tCover(pt, D, v) - g;
+      const te = tSure(sp, D, v, fx.live) - g, tp = tCover(pt, D, v) - g;
       const ti = te > tp ? te : tp;
       if (ti < best) best = ti;
     }
@@ -228,7 +254,7 @@ export function fillSpeeds(data, cur) {
 // Returns { status: "lowest" | "little", ... } or { status: "ok", now, best,
 // after, one: [{ what, setting, p, score }], nothing, relFloor, pick }.
 export function advise(cur, data, opts = {}) {
-  const fx = opts.fx || fixedPoints(opts.travelUm);
+  const fx = opts.fx || fixedPoints(opts.travelUm, opts.live);
   if (cur.lowest) return { status: "lowest" };
   const s = data.kp;
   if (s.strokes < KP_MIN_STROKES || data.presses.length < MIN_PRESSES)
@@ -339,6 +365,7 @@ export function createSettingsCost(ctx) {
   let supported = false, running = false, startedKp = false, timer = 0, cursor = null, lost = false;
   let data = new Map(); // key -> { presses, unfired }
   let results = new Map(), lastCalc = 0, dirty = false, done = "", prof = 0;
+  let live = false;   // a pressed key is read often enough for the quick early press
   const POLL = 400, CALC_EVERY = 2500, KEEP = 400;
 
   const name = (k) => esc(ctx.keyName(k));
@@ -370,7 +397,7 @@ export function createSettingsCost(ctx) {
       const fov = socdOn(pair) ? 0 : pair.changes ? pair.overlaps / pair.changes : 0.5;
       const input = fillSpeeds({ kp: { strokes: s.strokes || 0, depth: s.depth, depthSd: s.depthSd, downSpeed: s.downSpeed, upSpeed: s.upSpeed, restWobble: s.restWobble },
         fov, presses: d.presses, unfired: d.unfired }, cur);
-      const r = advise(cur, input, { travelUm: ctx.travelUm });
+      const r = advise(cur, input, { travelUm: ctx.travelUm, live });
       r.cur = cur; r.socd = socdOn(pair);
       results.set(k, r);
     }
@@ -439,7 +466,7 @@ export function createSettingsCost(ctx) {
     $("csgo").addEventListener("click", () => (running ? stop(true) : start()));
     $("csclear")?.addEventListener("click", () => { data = new Map(); results = new Map(); done = ""; lost = false; draw(); });
     $("csundo")?.addEventListener("click", doUndo);
-    box.querySelectorAll("[data-csuse]").forEach((b) => b.addEventListener("click", () => useThis(+b.dataset.csuse)));
+    box.querySelectorAll("[data-csuse]").forEach((b) => b.addEventListener("click", () => ctx.save(() => useThis(+b.dataset.csuse))));
   }
   function keyBlock(k) {
     const r = results.get(k), d = data.get(k) || { presses: [], unfired: [] };
@@ -500,13 +527,16 @@ export function createSettingsCost(ctx) {
         if (d.unfired.length > KEEP) d.unfired.splice(0, d.unfired.length - KEEP);
         dirty = true;
       }
+      // The keyboard's own count: how far apart a pressed key is read. A finger
+      // that only holds a key is read less often, so the closest second counts
+      if (!live && info.v217) { const s = await usbStats(ctx.kb).catch(() => null); live = !!s?.liveUs && s.liveUs <= LIVE_GAP_US; }
       if (dirty && Date.now() - lastCalc >= CALC_EVERY) await calc();
     } catch (err) { await stop(false); ctx.status(err.message, "bad"); return; }
     timer = setTimeout(poll, POLL);
   }
   async function connect() {
     clearTimeout(timer);
-    running = false; startedKp = false; data = new Map(); results = new Map(); done = ""; lost = false;
+    running = false; startedKp = false; data = new Map(); results = new Map(); done = ""; lost = false; live = false;
     supported = false;
     if (ctx.kb) {
       try { supported = !!(await ctx.kb.soulInfo()).gameKeys && (await hasEvents(ctx.kb)); } catch { supported = false; }

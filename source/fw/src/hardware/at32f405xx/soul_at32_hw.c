@@ -329,6 +329,15 @@ sa_chain_kick(sa_chain_t *h, const sa_visit_t *v, uint32_t cur, uint16_t *to,
     settle = v->bank != h->bank                                 ? h->settle_bank
              : v->op == h->op_out && v->step == h->step_out     ? SA_SAME_CYCLES
                                                                 : h->settle;
+#if defined(SA_EARLY_LIVE)
+  // (After an early live reading of the same address: the rest of its settle.
+  // Only then: `at` is new at every visit, the address may be out for long)
+  if (settle == SA_SAME_CYCLES && h->waited == h->settle_live) {
+    const uint32_t ago = DWT->CYCCNT - h->at;
+    if (ago + SA_SAME_CYCLES < h->settle)
+      settle = h->settle - ago;
+  }
+#endif
   h->bank = v->bank;
   h->op_out = v->op;
   h->step_out = v->step;
@@ -359,12 +368,159 @@ sa_chain_kick(sa_chain_t *h, const sa_visit_t *v, uint32_t cur, uint16_t *to,
   TMR2->ctrl1 = (1u << 3) | 1u; // one cycle, on
 }
 
+#if defined(SA_USB_LOCK)
+//--------------------------------------------------------------------+
+// In step with the PC (round 9): one address read live, the PC asking at a
+// steady pace. The PC takes a report once a poll (125 us) at a moment of its
+// own, so of the two or three live readings in between only the last one that
+// can still be worked on counts. That one is made to come in just before.
+//
+// The moment is learnt from what happens: the USB interrupt that says "taken",
+// measured from the start of a microframe (the PC's own clock; asked for every
+// few ms while a key is live, so drift does not add up). The time from a
+// reading to its report in the endpoint is measured too, report by report.
+//
+// Nothing waits: the select lines of that one reading get the few microseconds
+// left over to settle, or the address after it goes first. Is any of it wrong,
+// the readings only come at some other moment, as without.
+//
+// What it costs: two readings of the key a poll instead of 2.3 to 2.6, and as
+// many addresses of the others. matrix.c says when that is worth it
+// (matrix_live_send).
+//--------------------------------------------------------------------+
+sa_lock_t sa_lock;
+// The PC's fetch -> its interrupt (28 bytes and the ACK), and what the main loop
+// may have in hand when the reading comes in (a few keys of a column). Too late
+// costs a whole poll, too early only as much as it is early
+#define SA_LOCK_SPARE (10u * SA_HW_CYCLES_PER_US)
+// This much too late is still tried (out of SA_LOCK_SPARE)
+#define SA_LOCK_LATE (2u * SA_HW_CYCLES_PER_US)
+// From a reading to its report in the endpoint, as measured in the emulator;
+// sa_lock.work is what this board takes more or less
+#define SA_LOCK_WORK (18u * SA_HW_CYCLES_PER_US)
+
+void sa_lock_loaded(void) {
+  // A report goes into the endpoint: how long ago was the reading taken in?
+  const uint32_t w = DWT->CYCCNT - sa_lock.read;
+  const int32_t more = (int32_t)(w - SA_LOCK_WORK) - sa_lock.work;
+  if (w < 2u * SA_LOCK_WORK)
+    sa_lock.work += more > 0 ? more / 4 : more / 8;
+}
+
+void sa_lock_sof(uint32_t now, uint32_t frame) {
+  // The poll this microframe belongs to began here
+  sa_lock.sof = now - (frame & sa_lock.frames) * (SA_LOCK_MICROFRAME);
+  sa_lock.at = sa_lock.sof + sa_lock.off - SA_LOCK_WORK - SA_LOCK_SPARE -
+               (uint32_t)sa_lock.work;
+  sa_lock.on = sa_lock.known;
+}
+
+void sa_lock_taken(uint32_t now) {
+  const uint32_t d = now - sa_lock.sof;
+  if (d > SA_LOCK_STALE)
+    return;
+  const int32_t poll = (int32_t)sa_lock.poll;
+  int32_t more = (int32_t)(d % sa_lock.poll) - (int32_t)sa_lock.off;
+  // (The end of one poll is the start of the next)
+  if (more > poll / 2)
+    more -= poll;
+  else if (more < -poll / 2)
+    more += poll;
+  // An early one at once, a later one bit by bit: too late costs a poll
+  more = (int32_t)sa_lock.off + (more < 0 || !sa_lock.known ? more : more / 8);
+  sa_lock.off = (uint32_t)(more < 0 ? more + poll : more >= poll ? more - poll : more);
+  sa_lock.known = true;
+}
+
+// Which visit now, and how long its select lines may take (0: as ever)
+// -> the entry of the order to go out; SA_LOCK_LIVE: the moving address, out
+// of turn; SA_LOCK_SKIP: the entry after it
+static inline __attribute__((always_inline)) uint32_t
+sa_lock_pick(sa_chain_t *h, uint32_t e, uint32_t *settle) {
+  const uint32_t slot = h->lock;
+  if (!sa_lock.on)
+    return e;
+  // Until the last reading of this poll should be in. (Divided, not counted
+  // on poll by poll: after seconds without a key that kept this interrupt for
+  // up to 2 ms)
+  const uint32_t poll = sa_lock.poll;
+  int32_t t = (int32_t)(sa_lock.at - DWT->CYCCNT);
+  if (t < 0) {
+    const uint32_t on = ((uint32_t)-t + poll - 1u) / poll * poll;
+    sa_lock.at += on;
+    t += (int32_t)on;
+    sa_lock.left = true;
+  }
+  t = (int32_t)((uint32_t)t % poll);
+  // (A slower poll: as ever until its last 125 us)
+  if (t >= (int32_t)SA_LOCK_MICROFRAME)
+    return e;
+  if (!sa_lock.left)
+    return e; // (it is in)
+  // How long the visits take: their settle and then the readings
+  const int32_t post = (int32_t)sa_lock.post[1];
+  const int32_t other = (int32_t)(h->settle_bank + sa_lock.post[0]);
+  const int32_t live = (int32_t)h->settle_bank + post;
+  if (t < live - (int32_t)SA_LOCK_LATE)
+    return e; // (this poll is gone)
+  const bool any = e >= SA_SCHED_LIVE;
+  if (h->live_n > 1u) {
+    // The other live address goes just before it (so that its keys are in time
+    // too), after as many of the scan's as fit
+    if (t >= other + 2 * live)
+      return any ? SA_LOCK_SKIP : e;
+    if (t >= 2 * live && !h->live_now) {
+      if ((h->live_next < h->live_n ? h->live_next : 0u) == slot)
+        h->live_next = (uint8_t)(slot + 1u);
+      return SA_SCHED_TURN;
+    }
+  } else if (t >= other + live) {
+    // An address still fits before it: as ever. But never the live one twice
+    // with nothing in between: two readings that close look to the filter like
+    // a key that stopped (one stroke in 300 had a let-go too many)
+    return any && t < other + 2 * live ? SA_LOCK_SKIP : e;
+  }
+  // This is it, with all the time there is for its select lines
+  if (t > live)
+    *settle = (uint32_t)(t - post);
+  sa_lock.left = false;
+  return SA_LOCK_LIVE;
+}
+#endif
+
 // The next in the order goes out. `in`: where the next live visit's readings
 // go in the ring
-static inline __attribute__((always_inline)) void sa_chain_next(sa_chain_t *h,
-                                                                uint32_t in) {
-  const uint32_t at = h->sched_at, e = h->sched[at];
-  h->sched_at = (uint8_t)(at + 1u < h->sched_n ? at + 1u : 0);
+static inline __attribute__((always_inline)) void
+sa_chain_next(sa_chain_t *h, uint32_t in, bool lock) {
+  uint32_t at = h->sched_at, e = h->sched[at], settle = 0;
+#if defined(SA_USB_LOCK)
+  const uint32_t pick = lock ? sa_lock_pick(h, e, &settle) : e;
+  if (lock && pick == SA_LOCK_LIVE) {
+    // (The order goes on where it is, after this address's own turn: not again
+    // right away)
+    if (e >= SA_SCHED_LIVE && h->live_n == 1u)
+      h->sched_at = (uint8_t)(at + 1u < h->sched_n ? at + 1u : 0);
+    sa_live_t *const to = &h->ring[in % SA_LIVE_RING];
+    const uint32_t s = h->lock;
+    h->live_now = true;
+#if defined(SA_EARLY_LIVE)
+    to->before = NULL;
+#endif
+    sa_chain_kick(h, &h->live[s], 0xFF, to->v, settle);
+    to->keys = h->live_keys[s];
+    return;
+  }
+  if (lock && pick == SA_LOCK_SKIP) {
+    at = at + 1u < h->sched_n ? at + 1u : 0;
+    e = h->sched[at];
+  }
+  if (lock && pick == SA_SCHED_TURN && e != SA_SCHED_TURN)
+    e = pick; // (out of turn too)
+  else
+#else
+  (void)lock;
+#endif
+    h->sched_at = (uint8_t)(at + 1u < h->sched_n ? at + 1u : 0);
   if (e < SA_SCHED_LIVE) {
     const sa_visit_t *const v = &h->visit[e];
     h->live_now = false;
@@ -380,7 +536,15 @@ static inline __attribute__((always_inline)) void sa_chain_next(sa_chain_t *h,
   }
   sa_live_t *const to = &h->ring[in % SA_LIVE_RING];
   h->live_now = true;
-  sa_chain_kick(h, &h->live[s], 0xFF, to->v, 0);
+#if defined(SA_EARLY_LIVE)
+  const bool early = e != SA_SCHED_TURN && (s & SA_SCHED_EARLY);
+  to->before = early ? h->out : NULL;
+  sa_chain_kick(h, &h->live[s % SA_SCHED_EARLY], 0xFF, to->v,
+                early ? h->settle_live : settle);
+  s %= SA_SCHED_EARLY;
+#else
+  sa_chain_kick(h, &h->live[s], 0xFF, to->v, settle);
+#endif
   to->keys = h->live_keys[s];
 }
 
@@ -406,7 +570,18 @@ void DMA1_Channel2_IRQHandler(void) {
   const sa_visit_t *const was = h->out;
   const bool live = h->live_now;
   const uint32_t head = h->live_head, in = head + live;
-  sa_chain_next(h, in);
+#if defined(SA_USB_LOCK)
+  // (The longest of late: not every address has as many keys)
+  const bool step = h->lock != SA_NONE;
+  if (step) {
+    const int32_t took =
+        (int32_t)(now - h->at - h->waited - sa_lock.post[live]);
+    sa_lock.post[live] += (uint32_t)(took > 0 ? took : took / 32);
+  }
+#else
+  const bool step = false;
+#endif
+  sa_chain_next(h, in, step);
   if (live) {
     h->ring[head % SA_LIVE_RING].cyc = now;
     h->live_head = in;
@@ -439,7 +614,7 @@ SA_SMALL void sa_hw_chain_resume(void) {
   DMA1->clr = SA_DMA_FLAGS;
   NVIC_ClearPendingIRQ(DMA1_Channel2_IRQn);
   sa_chain_sample(h->spt);
-  sa_chain_next(h, h->live_head);
+  sa_chain_next(h, h->live_head, false);
   NVIC_EnableIRQ(DMA1_Channel2_IRQn);
 }
 
@@ -511,7 +686,7 @@ static uint32_t sa_page_sector(const uint8_t *page) {
   return ((uint32_t)page - FLASH_BASE) / FLASH_SECTOR_SIZE;
 }
 
-static bool sa_write_page(const uint8_t *page, const void *data, uint32_t len) {
+SA_SMALL static bool sa_write_page(const uint8_t *page, const void *data, uint32_t len) {
   if (len > SA_PAGE_SIZE || !flash_erase(sa_page_sector(page)))
     return false;
   // (In small pieces: a page of RAM for it would be 2 KB. What is not
@@ -862,7 +1037,7 @@ void sl_hw_send(const uint8_t *bytes, uint32_t n) {
   DMA1_CHANNEL1->ctrl_bit.chen = TRUE;
 }
 
-void sl_hw_stop(uint8_t pin) {
+SA_SMALL void sl_hw_stop(uint8_t pin) {
   if (sl_bitbang) {
     sl_bitbang = false;
     sa_hw_pin_mode(pin, SA_MODE_PULL_DOWN);

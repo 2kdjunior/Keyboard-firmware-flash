@@ -39,15 +39,35 @@
 // until the scan's own time is known
 #if !defined(MATRIX_OLD_FILTER)
 #define MATRIX_FILTER2 600
-// (a noisy key keeps the filter it had: no new false presses there)
-#define MF2_CALM_MOST 90
 #endif
 // The scan runs by itself (3.0, src/soul_at32.c "The chain")
 #if !defined(SA_NO_CHAIN)
 #define SA_CHAIN 1
+// Quiet keys and "always reading" (round 9: the room for them comes from the
+// compiler seeing the whole program at once, keyboard.json "lto"). No lights in
+// this build, so nothing is taken off the readings (no MATRIX_COMMON_MODE)
+#define MATRIX_QUIET_KEYS 1
+#define MATRIX_LIVE 1
+#define SA_LIVE_GAP_HELD 8
+#define MATRIX_RT_GUARD 5
 #endif
 #endif
 #include "soul_at32.h"
+#if defined(SOUL_KEEP_CALLS)
+// Seen as a whole, the compiler would fold these into their callers. The
+// emulator tests (tests/kp_emu.py, chain_emu.py) stop at them and call them,
+// and they test the very image that ships
+__attribute__((noinline)) uint32_t timer_read(void);
+__attribute__((noinline)) void analog_init(void);
+__attribute__((noinline)) void matrix_init(void);
+__attribute__((noinline)) void board_task(void);
+__attribute__((noinline)) void hid_task(void);
+__attribute__((noinline)) bool tud_mounted(void);
+__attribute__((noinline)) bool tud_suspended(void);
+__attribute__((noinline)) bool matrix_scan(void);
+__attribute__((noinline)) bool matrix_still(void);
+__attribute__((noinline)) uint32_t crc32_compute(const void *buf, uint32_t len, uint32_t crc);
+#endif
 
 // The USB port is chosen at power-up (board.c): the build has the high-speed
 // descriptors, and full speed is used when the board is wired that way

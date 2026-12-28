@@ -87,7 +87,7 @@ const mock = () => {
   await waitMsg("is written|bad");
   await p.waitForFunction(() => window.__handover === 1, null, { timeout: 5000 }).catch(() => {});
   const st = await p.evaluate(async () => {
-    const soul = new Uint8Array(await (await fetch("/firmware/m480/Soul-M480-v1.18.1.bin")).arrayBuffer());
+    const soul = new Uint8Array(await (await fetch("/firmware/m480/Soul-M480-v1.20.0.bin")).arrayBuffer());
     const c = window.__chip;
     return { soul: soul.every((x, i) => c.mem[i] === x), above: c.mem.subarray(0x40000).every((x, i) => x === window.__stock[0x40000 + i]), bad: c.bad.length, hand: window.__handover };
   });
@@ -109,13 +109,19 @@ const mock = () => {
   ok(/M484,01,KB/.test(await msg()), "D: the stock file is checked (Witmod identity) and kept");
   await p.click("#ocnuvoinstall");
   await waitMsg("is written|bad");
-  ok(/Soul M480 is written/.test(await msg()) && (await p.evaluate(async () => { const s = new Uint8Array(await (await fetch("/firmware/m480/Soul-M480-v1.18.1.bin")).arrayBuffer()); return s.every((x, i) => window.__ldr.aprom[i] === x) && window.__ldr.bad.length === 0; })), "D: Soul M480 goes on through the loader, nothing forbidden");
+  ok(/Soul M480 is written/.test(await msg()) && (await p.evaluate(async () => { const s = new Uint8Array(await (await fetch("/firmware/m480/Soul-M480-v1.20.0.bin")).arrayBuffer()); return s.every((x, i) => window.__ldr.aprom[i] === x) && window.__ldr.bad.length === 0; })), "D: Soul M480 goes on through the loader, nothing forbidden");
   await p.waitForFunction(() => window.__handover === 2, null, { timeout: 5000 }).catch(() => {});
   await p.waitForTimeout(200);
   await p.evaluate(() => window.__loader());
   await p.evaluate(() => { document.querySelector("#ocm480 details:last-of-type").open = true; });
   await p.click("#ocnuvofind");
   await p.waitForSelector("#ocnuvoback");
+  // another keyboard in the same loader: nothing is written
+  await p.evaluate(() => { const l = navigator.hid.getDevices; window.__two = l; navigator.hid.getDevices = async () => { const a = await l(); return [...a, { ...a[0], vendorId: a[0].vendorId, productId: a[0].productId, collections: a[0].collections }]; }; });
+  await p.click("#ocnuvoback");
+  await waitMsg("Unplug the other|back on");
+  ok(/Unplug the other one/.test(await msg()), "D: two keyboards in Nuvoton's loader: nothing is written: " + (await msg()));
+  await p.evaluate(() => { navigator.hid.getDevices = window.__two; document.querySelector("#ocm480 .ocmsg").className = "note ocmsg"; });
   await p.click("#ocnuvoback");
   await waitMsg("back on|bad");
   ok(/stock file is back on/.test(await msg()), "D: the stock file goes back through the loader");

@@ -4,12 +4,13 @@
 // puts everything back (undo.mjs), what Key Print has and still needs
 // (printplan.mjs), and the presets against the firmware's limits.
 // usage: node tune_check.mjs
-import { Keyboard, KP_APPLY_INTENT, KP_APPLY_DEAD_ZONES, KP_APPLY_ULTRA, SOCD, toUnits, toMm } from "../protocol.mjs";
+import assert from "node:assert";
+import { Keyboard, webHidTransport, AK, KP_APPLY_INTENT, KP_APPLY_DEAD_ZONES, KP_APPLY_ULTRA, SOCD, toUnits, toMm } from "../protocol.mjs";
 import { fakeKeyboard } from "../fake.mjs";
 import { mmText, snap, nudge, readNumber, speedText } from "../tune.mjs";
 import { readAll, putAll, createUndo, stopped } from "../undo.mjs";
-import { progress, progressLine, groupLine, groupsOf, resultLine } from "../printplan.mjs";
-import { pointsOf } from "../tryit.mjs";
+import { progress, progressLine, groupLine, groupsOf, resultLine, plannedKey, planWords } from "../printplan.mjs";
+import { pointsOf, createStory, createExample } from "../tryit.mjs";
 import { GAMES } from "../games.mjs";
 let checks = 0, fails = 0;
 const ok = (c, m) => { checks++; if (!c) { fails++; console.log("FAIL", m); } };
@@ -87,6 +88,42 @@ ok(speedText(6, 4000) === "94 mm/s", "speed in mm a second");
   await u.undo("cost"); ok(await state() === second, "undone once: the setup before it");
   await u.undo("quick"); ok(await state() === first && !u.of("quick"), "undone twice: how it all began");
 }
+// A write that did not take: Undo is not let go of
+{
+  const kb = new Keyboard(fakeKeyboard()), ctx = { kb, kbId: "a", profile: 0, gameKeys: true, v208: true }, u = createUndo(ctx), set = kb.setActuations, first = JSON.stringify(await readAll(kb, 0, ctx));
+  await u.begin("quick", "Typing"); await kb.setActuations(0, 3, [{ point: 20, rtDown: 5, rtUp: 9, continuous: true }]); u.done();
+  kb.setActuations = async () => {};
+  let e = ""; try { await u.undo("quick"); } catch (x) { e = x.message; }
+  ok(/did not go back/.test(e) && u.of("quick"), "not all of it went back: it says so and Undo is still there");
+  kb.setActuations = set; await u.undo("quick");
+  ok(JSON.stringify(await readAll(kb, 0, ctx)) === first && !u.of("quick"), "pressed again: everything is back");
+}
+// A macro key's steps were recorded over since: Undo brings the old steps back too
+{
+  const kb = new Keyboard(fakeKeyboard()), ctx = { kb, kbId: "a", profile: 0, gameKeys: true, v208: true }, u = createUndo(ctx);
+  const key = new Uint8Array(12), steps = (kc) => Uint8Array.from([kc, 1, 0, 0, kc, 0, 0, 0]); key.set([0, 40, AK.MACRO, 0]);
+  await kb.setMacros(0, steps(4)); await kb.setAdvancedKey(0, 2, key);
+  const was = [...(await kb.macros(0))].join(), all = JSON.stringify(await readAll(kb, 0, ctx));
+  await u.begin("quick", "Typing"); u.done();
+  await kb.setAdvancedKey(0, 2, new Uint8Array(12)); await kb.setMacros(0, steps(9));
+  await u.undo("quick");
+  ok([...(await kb.macros(0))].join() === was && JSON.stringify(await readAll(kb, 0, ctx)) === all, "a macro recorded over since: the key plays its old steps again");
+}
+// An answer that comes after the program gave up is not the next command's
+{
+  const ls = [], fake = fakeKeyboard(); let slow = 0, line = Promise.resolve();   // answers come in the order asked
+  const device = { opened: true, addEventListener: (t, f) => ls.push(f), async sendReport(id, out) { const q = new Uint8Array(out), ms = slow; slow = 0;
+    line = line.then(async () => { const r = await fake(q); await sleep(ms); ls.forEach((f) => f({ data: new DataView(r.buffer) })); }); } };
+  const kb = new Keyboard(await webHidTransport(device));
+  await kb.setActuations(0, 0, [...Array(68)].map((_, i) => ({ point: 10 + i, rtDown: 1, rtUp: 1, continuous: false })));
+  const right = JSON.stringify(await kb.actuations(0));
+  slow = 1600; let e = "";
+  try { await kb.actuations(0); } catch (x) { e = x.message; }
+  const late = await kb.actuations(0).catch((x) => x.message);
+  ok(/did not answer/.test(e) && JSON.stringify(late) === right, "a late answer is thrown away: every key keeps its own numbers");
+  await kb.setActuations(0, 0, [{ point: 77, rtDown: 1, rtUp: 1, continuous: false }]);
+  ok((await kb.actuations(0))[0].point === 77, "and the next commands get their own answers");
+}
 // The cable comes out half way: Undo works once it is back
 {
   const dev = fakeKeyboard(); let left = Infinity;
@@ -129,6 +166,29 @@ ok(speedText(6, 4000) === "94 mm/s", "speed in mm a second");
   ok(/^2 keys are ready to tune\. You press 2\.8 mm deep at 627 mm\/s/.test(resultLine([{ g: { ok: true }, s: st[17] }, { g: { ok: true }, s: st[40] }, { g: { ok: false }, s: st[0] }], 4000)), "the result in one sentence");
 }
 
+// ---- What Auto optimise would do, told before: the same numbers it then writes
+{
+  const kb = new Keyboard(fakeKeyboard({ strokes: (k, t) => (t > 0 && k < 40 ? 20 : 0) })), move = [31, 33, 17, 32];
+  await kb.keyPrint(true); await sleep(20); await kb.keyPrint(false);
+  const st = await kb.kpStats(), sug = await kb.kpSuggestions(), act = await kb.actuations(0), soul = await kb.soulKeys(0);
+  const ready = st.map((_, k) => k).filter((k) => sug[k].ok), m = ready.filter((k) => move.includes(k)), o = ready.filter((k) => !move.includes(k));
+  const plan = new Map(ready.map((k) => [k, plannedKey(act[k], soul[k], sug[k], move.includes(k))]));
+  await kb.kpApply(0, m, 7); await kb.kpApply(0, o, 3);
+  const act2 = await kb.actuations(0), soul2 = await kb.soulKeys(0);
+  ok(ready.length > 4 && ready.every((k) => { try { assert.deepEqual(plan.get(k), { act: act2[k], soul: soul2[k] }); return true; } catch (e) { console.log(e.message); return false; } }), `the plan is what gets written (${ready.length} keys)`);
+  const a = { act: { point: 116, rtDown: 11, rtUp: 11 }, soul: { intent: true, ultra: false, itPoint: 8, itSpeed: 6, itLift: 9, topDz: 0, bottomDz: 0 } };
+  const s = { depth: 180, restWobble: 3, shallowFires: 0 }, g = { point: 64, rtDown: 11, rtUp: 8, itSpeed: 6, itPoint: 8, itLift: 8, topDz: 4, bottomDz: 0, ultraOk: true, stricter: false };
+  const w = (x, gg, moves, ss = s) => planWords(x, plannedKey(x.act, x.soul, gg, moves), ss, gg, 4000);
+  const one = w(a, g, true);
+  ok(one.changes.join(", ") === "fast press 0.13 \u2192 0.10 mm, slow press 1.82 \u2192 1.00 mm, lets go after 0.17 \u2192 0.13 mm, ignored at the top 0.00 \u2192 0.06 mm" && /2\.8 mm deep and it sits still/.test(one.why), "one key: from what to what, and why: " + one.changes.join(", ") + ". " + one.why);
+  ok(/fired early on 4 light touches/.test(w(a, { ...g, stricter: true, ultraOk: false, itSpeed: 10 }, true, { ...s, shallowFires: 4 }).why), "stricter: says why");
+  const off = w({ act: { ...a.act, rtDown: 0 }, soul: { ...a.soul, intent: false } }, g, false);
+  ok(/fast press off \u2192 0\.13 mm/.test(off.changes[0]) && /presses again after off \u2192 0\.17 mm/.test(off.changes.join()), "something that was off: " + off.changes.join(", "));
+  const more = w(a, { ...g, rtDown: 22 }, true);
+  ok(more.again && !one.again && !off.again && /presses again after 0\.17 \u2192 0\.35 mm/.test(more.changes.join()) && /more movement to press again/.test(more.why), "a longer way to press again is told: " + more.why);
+  ok(!planWords(plannedKey(a.act, a.soul, g, true), plannedKey(a.act, a.soul, g, true), s, g, 4000).changes.length, "already so: nothing to say");
+}
+
 // ---- Every setup's numbers are ones the firmware keeps as they are (docs/PROTOCOL.md, Value checks)
 for (const g of GAMES) for (const travel of [3200, 4000]) {
   const p = toUnits(g.setup.firm, travel), rt = toUnits(g.setup.rt, travel);
@@ -146,6 +206,28 @@ for (const g of GAMES) for (const travel of [3200, 4000]) {
   ok(p({ point: 5 }, { ultra: true }, { ultraPoint: 6 }, 9) === '{"fast":null,"slow":5,"letgo":1}', "a slow point above the fast one: only the one that counts");
   ok(p({ rtDown: 0 }, { intent: true }, {}, 100) === '{"fast":8,"slow":116,"letgo":91}', "Intent Trigger alone: its own let-go distance");
   ok(p({}, {}, { lowest: { point: 6, firm: 38 } }, 50) === '{"fast":6,"slow":38,"letgo":42}', "Lowest point mode: what it learnt decides");
+}
+// ---- Try it in words: slow, fast, not deep enough, and pressed again without coming up
+{
+  const mm = (u) => mmText(u, 4000), act = { point: 116, rtDown: 11, rtUp: 11 }, soul = { intent: true, ultra: false, itPoint: 8, itLift: 9 };
+  const run = (story, p, rt, list) => { let t = 0; const out = []; for (const [travel, pressed, byIntent] of list) { const x = story.step({ travel, pressed: !!pressed, byIntent: !!byIntent }, p, rt, t += 40, mm); if (x !== out.at(-1)) out.push(x); } return out; };
+  const p = pointsOf({ act, soul }), s = createStory();
+  ok(/slowly/.test(s.next(p, true)), "first: press slowly");
+  ok(run(s, p, true, [[0], [10], [40], [80], [100], [120, 1], [200, 1], [0]]).join(" | ") === " | going down, not fired yet | slow, so it waits for 1.82 mm | slow press, fired at 1.82 mm", "a slow press");
+  ok(/fast/.test(s.next(p, true)), "then: press fast");
+  ok(run(s, p, true, [[90, 1, 1], [230, 1, 1], [0]]).join(" | ") === "fast press, fired at 0.13 mm", "a fast press");
+  ok(/lift it a little/.test(s.next(p, true)) && s.next(p, false) === "", "then: lift and push, only with Rapid Trigger on");
+  ok(run(s, p, true, [[230, 1, 1], [150], [150], [180, 1], [230, 1], [0]]).join(" | ") === "fast press, fired at 0.13 mm | let go, and still half down | pressed again, without coming up | fast press, fired at 0.13 mm, and pressed again" && s.next(p, true) === "", "pressed again half way, and nothing left to try");
+  ok(run(s, p, true, [[20], [40], [60], [60], [40], [20], [0]]).at(-1) === "not deep enough, did not fire", "a slow press that stops short");
+  ok(run(s, p, true, [[60], [0]]).at(-1) === "let go", "a tap between two readings is not called a press that did not fire");
+  const n = pointsOf({ act: { ...act, rtDown: 0 }, soul: { ...soul, intent: false } }), o = createStory();
+  ok(o.next(n, false) === "" && run(o, n, false, [[60], [120, 1], [0]]).at(-1) === "fired at 1.82 mm", "Normal: one point, no fast or slow");
+  // the pretend keyboard's example does each of them, with every kind of setting
+  for (const [a, x, want] of [[act, soul, "again,fast,slow"], [{ ...act, rtDown: 0, rtUp: 0 }, soul, "fast,slow"], [act, { ...soul, intent: false }, "again,slow"]]) {
+    const q = pointsOf({ act: a, soul: x }), st = createStory(), ex = createExample(), rt = { down: a.rtDown, up: a.rtUp };
+    for (let t = 0; t < 22000; t += 33) st.step(ex(t, q, rt), q, !!a.rtDown, t, mm);
+    ok([...st.did].sort().join() === want, "the example: " + [...st.did].sort().join());
+  }
 }
 console.log(`${checks} checks, ${fails} failed`);
 process.exit(fails ? 1 : 0);

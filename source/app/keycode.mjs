@@ -10,7 +10,7 @@ const NAMES = {
   NumpadDivide: "KP_SLASH", NumpadMultiply: "KP_ASTERISK", NumpadSubtract: "KP_MINUS", NumpadAdd: "KP_PLUS", NumpadEnter: "KP_ENTER", NumpadDecimal: "KP_DOT",
   ContextMenu: "APPLICATION", ControlLeft: "LEFT_CTRL", ShiftLeft: "LEFT_SHIFT", AltLeft: "LEFT_ALT", MetaLeft: "LEFT_GUI",
   ControlRight: "RIGHT_CTRL", ShiftRight: "RIGHT_SHIFT", AltRight: "RIGHT_ALT", MetaRight: "RIGHT_GUI",
-  IntlRo: "INTERNATIONAL_1", KanaMode: "INTERNATIONAL_2", IntlYen: "INTERNATIONAL_3", Convert: "INTERNATIONAL_4", NonConvert: "INTERNATIONAL_5",
+  IntlRo: "INTERNATIONAL_1", KanaMode: "INTERNATIONAL_2", IntlYen: "INTERNATIONAL_3", Convert: "INTERNATIONAL_4", NonConvert: "INTERNATIONAL_5", Lang1: "LANGUAGE_1", Lang2: "LANGUAGE_2",
   AudioVolumeMute: "AUDIO_MUTE", AudioVolumeUp: "AUDIO_VOL_UP", AudioVolumeDown: "AUDIO_VOL_DOWN", MediaTrackNext: "MEDIA_NEXT_TRACK",
   MediaTrackPrevious: "MEDIA_PREV_TRACK", MediaStop: "MEDIA_STOP", MediaPlayPause: "MEDIA_PLAY_PAUSE",
 };
@@ -24,6 +24,39 @@ export function keycodeOf(code, names) {
   const n = keycodeName(code);
   return n === null ? null : names.find(([x]) => x === n)?.[1] ?? null;
 }
+
+// What the PC's own layout types with a key, where that is not what a US
+// keyboard has printed there: on AZERTY the key Soul calls Q types A, and the
+// owner's cap says A. Soul keycode -> what to show; empty on a US layout. The
+// keyboard itself never knows any of this: a key stays the same key.
+export const pcKeys = new Map();
+const pcLetters = new Map();
+const safe = { "<": "\u2039", ">": "\u203a", '"': "\u201d", "&": "\uff06" };   // names go into the page's HTML in many places
+const US = { Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\", IntlBackslash: "\\", Semicolon: ";", Quote: "'", Backquote: "`", Comma: ",", Period: ".", Slash: "/", IntlRo: "", IntlYen: "" };
+for (const c of "abcdefghijklmnopqrstuvwxyz") US["Key" + c.toUpperCase()] = c;
+// The number row is left out: a French cap has the 1 printed on it too, and
+// "1" says more than "&". names: BOARD.keycodes. Answers whether it changed.
+export async function readPcKeys(names, keyboard = globalThis.navigator?.keyboard) {
+  let map = null;
+  try { map = await keyboard?.getLayoutMap?.(); } catch { /* not told: the US names */ }
+  const was = JSON.stringify([...pcKeys]);
+  pcKeys.clear(); pcLetters.clear();
+  // Russian, Greek, Arabic...: those caps have the US letters printed on them as well
+  const latin = map && [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].every((c) => !/\p{L}/u.test(map.get("Key" + c) || "") || /\p{Script=Latin}/u.test(map.get("Key" + c)));
+  if (latin) for (const [code, us] of Object.entries(US)) {
+    const t = map.get(code);
+    if (!t || t === us || [...t].length !== 1 || !/[\p{L}\p{N}\p{P}\p{S}]/u.test(t)) continue;
+    const up = t === "i" && code !== "KeyI" ? "\u0130" : t.toUpperCase(), show = safe[t] || ([...up].length === 1 ? up : t);   // Turkish has two kinds of i; a German sharp s has no capital
+    const v = keycodeOf(code, names);
+    if (v !== null) pcKeys.set(v, show);
+    if (code.startsWith("Key")) pcLetters.set(code[3], show);
+    // the key next to an ISO Enter is the same key to the PC as the US \\
+    if (code === "Backslash") { const hash = names.find(([n]) => n === "KC_NONUS_HASH")?.[1]; if (hash !== undefined) pcKeys.set(hash, show); }
+  }
+  return JSON.stringify([...pcKeys]) !== was;
+}
+// Keys named in a sentence, for this PC: pcText("W A S D") is "Z Q S D" on AZERTY
+export const pcText = (t) => t.replace(/\b[A-Z]\b/g, (c) => pcLetters.get(c) || c);
 
 // Every key press while `on` goes to the callbacks and nowhere else (a Space
 // would press the focused button). AltGr: Windows sends a Ctrl press with it

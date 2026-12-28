@@ -13,11 +13,11 @@ USB with unknown wiring and answered the key finder.
 
 | Chip | Image | Start address | Limits | How it gets on | Checked | Not proven |
 |---|---|---|---|---|---|---|
-| Artery AT32F402 / F405 | `any/at32f405` 127 KB, small 64 KB | any, in steps of 512 bytes | 192 KB flash (small: 128 KB), 96 KB RAM, 110 keys | maker's updater, chip's ROM recovery, probe | emulator at 0x08005200 and 0x08010000 | each maker's bootloader |
-| STM32F405 / F407, Geehy APM32F405 / F407 | `any/stm32f405` 96 KB, small 59 KB | any sector start | 512 KB flash, 128 KB RAM, 110 keys | the same | emulator at 0x08004000 and 0x08020000 | Geehy's fast USB part is not used: 1000 Hz only |
-| STM32F401 / F411 | `any/stm32f401` 96 KB, small 59 KB | any sector start | 512 KB flash (not the 256 KB ones), 110 keys | the same | emulator at 0x08004000 and 0x08020000 | - |
-| GigaDevice GD32F303 | `any/gd32f303` 85 KB, small 54 KB | any 2 KB page | 256 KB flash, 48 KB RAM, 110 keys, 1 profile, 2 layers | maker's updater, probe (first 512 KB) | emulator at 0x08004000 and 0x0800A000 | the search for the USB pull-up pin, and USB on the inner oscillator |
-| Nations N32G432 / G435 | `any/n32g43x` 85 KB, small 53 KB | any 2 KB page | 128 KB flash, 32 KB RAM, **61 keys**, 1 profile, 2 layers | maker's updater, probe | emulator at 0x08002000 and 0x08004000 | USB on the inner oscillator |
+| Artery AT32F402 / F405 | `any/at32f405` 129 KB, small 63 KB | any, in steps of 512 bytes | 192 KB flash (small: 128 KB), 96 KB RAM, 110 keys | maker's updater, chip's ROM recovery, probe | emulator at 0x08005200 and 0x08010000 | each maker's bootloader |
+| STM32F405 / F407, Geehy APM32F405 / F407 | `any/stm32f405` 105 KB, small 60 KB | any sector start | 512 KB flash, 128 KB RAM, 110 keys | the same | emulator at 0x08004000 and 0x08020000 | Geehy's fast USB part is not used: 1000 Hz only |
+| STM32F401 / F411 | `any/stm32f401` 104 KB, small 60 KB | any sector start | 512 KB flash (not the 256 KB ones), 110 keys | the same | emulator at 0x08004000 and 0x08020000 | - |
+| GigaDevice GD32F303 | `any/gd32f303` 95 KB, small 61 KB | any 2 KB page | 256 KB flash, 48 KB RAM, 110 keys, 1 profile, 2 layers | maker's updater, probe (first 512 KB) | emulator at 0x08004000 and 0x0800A000 | the search for the USB pull-up pin, and USB on the inner oscillator |
+| Nations N32G432 / G435 | `any/n32g43x` 94 KB, small 60 KB | any 2 KB page | 128 KB flash, 32 KB RAM, **61 keys**, 1 profile, 2 layers | maker's updater, probe | emulator at 0x08002000 and 0x08004000 | USB on the inner oscillator |
 | Nations N32H487 / H488 | `any/soul-n32h` | only 0x08008000 | 512 KB flash | Nations box; the probe can save it and put the save back | that build's own emulator test | how the probe recognises it: no ID word is published |
 | Nuvoton M480 | `any/soul-m480` | only 0 | 512 KB flash | "Open the case once" box | own emulator test | see `NUVOTON.md` |
 | WCH CH32V303 / V305 / V307 | `any/soul-ch32v*` (4 files) | 0x08000000, 0x08004000, 0x08005000 | 192 KB flash, 64 or 96 KB RAM | "Open the case once" box | own emulator test | see `CH32V.md` |
@@ -39,11 +39,11 @@ sources (`fw/keyboards/soul-any-<chip>-small`). Sizes in bytes:
 
 | Chip | Full | Small |
 |---|---|---|
-| AT32F402 / F405 | 130484 | 65408 |
-| STM32F405 / F407 | 98476 | 60628 |
-| STM32F401 / F411 | 97876 | 60048 |
-| GD32F303 | 87340 | 54972 |
-| N32G43x | 86616 | 54020 |
+| AT32F402 / F405 | 131952 | 64764 |
+| STM32F405 / F407 | 107020 | 61844 |
+| STM32F401 / F411 | 106660 | 61240 |
+| GD32F303 | 97364 | 62436 |
+| N32G43x | 96036 | 61568 |
 
 **It keeps** Intent Trigger, Rapid Trigger, Key Print, SOCD, remapping,
 Tap-Hold, Toggle, the key finder on the keyboard, the self-running scan and
@@ -68,10 +68,11 @@ small one leaves out. It looks at:
 - the flash: program, then Soul's own pages.
 - the maker's flags: never inside Soul.
 
-A file longer than the stock one goes on only when the recording shows that
-the updater makes room for it (`app/learn/grow.mjs`) **and** the maker's
-bootloader is in front of the program. If the program starts at the start of
-flash, the bootloader may be behind it, so nothing longer is sent.
+A file longer than the recorded one never goes on. What lies behind the
+recorded range (the maker's settings, the factory calibration, or the
+bootloader) is not in the recording, so it could not be put back.
+`app/learn/grow.mjs` can read from a recording how an updater makes room, and
+its test runs, but the wizard does not use it (`addkb/engine.mjs soulFor()`).
 
 ### How much flash the chip has
 
@@ -84,7 +85,7 @@ only means the small image.
 
 Stock files of 32, 48, 64, 96 and 128 KB behind a usual bootloader:
 
-| Chip | Before | Now, stock length | Now, longer allowed |
+| Chip | Before | Now | If longer were allowed (off) |
 |---|---|---|---|
 | AT32F405, 128 KB | none | 64, 96 small | 32 to 96 small |
 | AT32F405, 256 KB | none | 64, 96, 128 small | all five full |
@@ -92,8 +93,7 @@ Stock files of 32, 48, 64, 96 and 128 KB behind a usual bootloader:
 | STM32F401, GD32F303 | 96, 128 | 64 small, 96, 128 full | all five full |
 | N32G43x, 128 KB | 96 | 64 small, 96 full | 32 to 96 full |
 
-32 and 48 KB stock files with an updater that takes nothing longer stay out of
-reach. A tiny loader that brings the rest of Soul over USB would be the way.
+32 and 48 KB stock files stay out of reach. A tiny loader that brings the rest of Soul over USB would be the way.
 
 ## How an image moves
 
@@ -183,8 +183,6 @@ been read twice and both reads match.
 - A maker's bootloader may check more than the file shows, and then not start
   Soul. By the updater: send the stock file again. By the probe: put the save
   back. An updater that stays closed needs the case opened.
-- An updater may refuse a file longer than its own. `soulFor()` says when Soul
-  is longer.
 - The models of the chips were written from the makers' manuals and headers.
   A mistake there would be in the model and in Soul alike.
 

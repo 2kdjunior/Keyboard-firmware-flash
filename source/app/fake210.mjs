@@ -8,7 +8,7 @@
 // While Key Print records, the movement keys get made-up strokes in the log
 // too (Settings cost, settingscost.mjs).
 import { WHY, EV_SIZE } from "./proto210.mjs";
-import { pressModel, intentOn, intentPoint } from "./settingscost.mjs";
+import { pressModel, intentOn, intentPoint, fixedPoints } from "./settingscost.mjs";
 
 // Made-up play, one stroke every 300 ms: [key, why, fast, peak, fire, ...]
 const PLAY = [
@@ -18,7 +18,17 @@ const PLAY = [
   [17, WHY.CLEAN, true, 190, 12], [18, WHY.HELD_BACK, false, 18, 0], [31, WHY.CLEAN, true, 170, 13],
 ];
 
-export function fake210({ N, P, now, st, setRate }) {
+// Soul 2.17 (3.3): one key held, as counted in the emulator. us: one round over
+// all keys, a held key's readings; the scan's [now, best, why, checks, worst,
+// settle us, ADCs, live reading stopped]
+const READS = {
+  mad: { round: 342, live: 99, scan: [2, 2, 0, 40, 3, 10, 3, 0] },
+  keychron: { round: 476, live: 238, scan: [4, 4, 0, 40, 3, 14, 1, 0] },
+};
+
+export function fake210({ N, P, now, st, setRate, reads = null }) {
+  const way = READS[reads];
+  st.live = { on: true };
   const SIZE = 256;
   const ring = [];        // events, oldest first (at most SIZE)
   let head = 0, tail = 0, made = 0, t0 = null;
@@ -78,7 +88,8 @@ export function fake210({ N, P, now, st, setRate }) {
       const brush = rnd(i, 1) < 0.17;
       const depth = Math.round(brush ? 13 + 19 * rnd(i, 2) : 102 + 153 * rnd(i, 2));
       const speed = brush ? 1.5 + 3 * rnd(i, 3) : 10 + 30 * rnd(i, 3);
-      const ttf = pressModel(p, depth, speed);
+      const live = way && st.live.on && way.live <= 180;   // (2.17 decides sooner on a key it always reads)
+      const ttf = pressModel(p, depth, speed, fixedPoints(4000, live));
       const fired = ttf !== Infinity;
       const early = fired && intentOn(p) && speed >= p.itSpeed * 1.05 && ttf < pressModel({ ...p, flags: 0 }, depth, speed);
       const ms = moveT & 0xffff;
@@ -100,6 +111,14 @@ export function fake210({ N, P, now, st, setRate }) {
           put(11, slow ? 2900 : 480, 2); put(13, slow ? 7900 : 990, 2); put(15, slow ? 37 : 0, 2);
           put(17, slow ? 3600 : 820, 2); r[19] = 0;
           r[22] = 1; // r6: 1000 Hz in effect; [23] 0: timed in the main loop (a MAD68)
+          if (way && !mode) {
+            const hs = !!st.usb.high, on = st.live.on && !(globalThis.__soulFakeScan || way.scan)[7];
+            put(5, Math.round(1e6 / (on ? way.round : way.round * 0.87)), 4);
+            put(11, hs ? 64 : 434, 2); put(13, hs ? 124 : 990, 2); put(17, 33, 2);
+            r[19] = hs ? 1 : 0; r[22] = hs ? 8 : 1; r[23] = 2 | 4 | 8;
+            put(24, 58, 2); put(26, 14, 2); put(28, on ? way.live : 0, 2); put(30, on ? Math.round(1e6 / way.live) : 0, 2);
+            r.set(way.scan, 32);
+          }
           if (mode === "at32old") {
             // Soul AT32 before r6: [19] always 0, no [22] / [23], and every
             // wait a whole key scan (about 0.75 ms) long
@@ -115,9 +134,9 @@ export function fake210({ N, P, now, st, setRate }) {
             put(1, 4200, 4); put(5, 4200, 4); put(9, 80, 2); r[19] = 1; r[22] = 8; r[23] = 3;
             const n = mode === "fast" ? 14 : 0;
             // "Always reading" (reading.mjs), with globalThis.__soulFakeLive =
-            // { on }: a pressed key every 47 us
+            // { on, early, bad }: a pressed key every 47 us
             const live = globalThis.__soulFakeLive;
-            if (live) { r[23] |= 4; put(28, n && live.on ? 47 : 0, 2); put(30, n && live.on ? 8600 : 0, 2); }
+            if (live) { r[23] |= 4; const r1 = n && live.on && live.bad !== 2; put(28, r1 ? 47 : 0, 2); put(30, r1 ? 8600 : 0, 2); }
             put(11, n ? 62 : 0, 2); put(13, n ? 121 : 0, 2); put(15, 0, 2); put(17, n ? 48 : 0, 2); put(24, n ? 71 : 0, 2); put(26, n, 2);
           }
           // 3.0: how the keys are read ([32..39], speedinfo.mjs), with
@@ -135,17 +154,23 @@ export function fake210({ N, P, now, st, setRate }) {
             if (t.runs) { r[2] = t.state; r[4] = t.now; r[6] = t.def; r[10] = t.state === 3 ? t.now - 3 : 0; }
             return true;
           }
-          const live = globalThis.__soulFakeLive;
+          const at32 = globalThis.__soulFakeLive, live = at32 || (way && st.live);
           if (!live || out[1] !== 22) return null; // the finder's and the lights' ops: not this file's
           if (out[2] > 1 || out[3] > 1) return false;
           if (out[2]) live.on = !!out[3];
-          r[1] = 0; r[2] = live.on ? 1 : 0; r[3] = 1;
+          r[1] = 0; r[2] = live.on ? 1 : 0;
+          const scan = globalThis.__soulFakeScan || way?.scan;
+          r[3] = at32 || (scan[0] === scan[1] && !scan[7]) ? 1 : 0;
+          // RongYuan boards (3.3): { early: us, bad: 1 or 2 }. The others leave
+          // what was there: INFO's MAX_KEYS and number of keys
+          if (at32) r.set("bad" in at32 ? [at32.early || 0, 0, at32.bad] : [0, 126, N], 4);
           return true;
         }
         case 0xd8: {
           // Soul AT32 INFO in the USB link tests: only what the card reads
           // ([40] high speed, [41] the rate). Otherwise not this file's (a
           // pretend Soul AT32 answers it itself, a MAD68 refuses it)
+          if (globalThis.__soulFakeLive) { r[6] = N; r[40] = 2; r[41] = 8; return true; }
           if (globalThis.__soulFakeSettle) { r[29] = 2; r[40] = 2; r[41] = 8; return true; }
           if (!/^at32/.test(globalThis.__soulFakeUsb || "")) return null;
           r[40] = 2; r[41] = globalThis.__soulFakeUsb === "at32" ? 4 : 8;

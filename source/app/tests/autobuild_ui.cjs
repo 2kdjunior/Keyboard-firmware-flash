@@ -92,7 +92,7 @@ const mock = () => {
   });
   await p.addInitScript(mock);
   await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/?boxes");
-  await p.waitForSelector(".dev");
+  await p.waitForSelector("#devs .dev");
   const card = (await p.textContent("#devs")).replace(/\s+/g, " ");
   ok(/MAD68 HE/.test(card) && /Build Soul for this keyboard/.test(card), "a MAD68 HE (family board) offers Build Soul for this keyboard");
 
@@ -118,7 +118,7 @@ const mock = () => {
   await p.waitForSelector("#settings:not(.hidden)", { state: "attached", timeout: 60000 });
   await p.waitForSelector("#keytest:not(.hidden)", { timeout: 20000 });
   const saved = await p.evaluate(() => window.__saved);
-  ok(saved.some(([k]) => k === "stock") && saved.some(([k, n]) => k === "built" && /^Soul-MAD68-HE-1057-v2.15.bin$/.test(n)), "the stock file and the built file are saved: " + JSON.stringify(saved));
+  ok(saved.some(([k]) => k === "stock") && saved.some(([k, n]) => k === "built" && /^Soul-MAD68-HE-1057-v2.17.bin$/.test(n)), "the stock file and the built file are saved: " + JSON.stringify(saved));
   const flashOk = await p.evaluate(async () => {
     const m = new TextEncoder().encode("SOULBRD1");
     const f = window.__flash;

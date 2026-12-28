@@ -18,6 +18,8 @@ anyfw.setReader(async (p) => new Uint8Array(readFileSync(at(String(p)))));
 let n = 0, bad = 0;
 const ok = (c, t) => { n++; if (!c) bad++; console.log(c ? "ok  " : "FAIL", t); };
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+// Never "it must be back by now": a busy PC takes longer. K.away: it is restarting
+const settled = async (K) => { for (const end = Date.now() + 20000; K.away; await nap(5)) if (Date.now() > end) throw new Error("the pretend keyboard never came back"); };
 const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 const hx = (b) => Buffer.from(b).toString("hex");
 
@@ -33,7 +35,7 @@ const stock = new Uint8Array(SIZE); { let s = 7; for (let i = 0; i < SIZE; i++) 
 //            03 <crc32>          -> 83 00, then it starts what it was given
 const crc32 = (b) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; };
 function keyboard({ sameId = false } = {}) {
-  const K = { list: [], flash: stock.slice(), log: [], refused: "", dead: false, left: false, listeners: new Set() };
+  const K = { away: false, list: [], flash: stock.slice(), log: [], refused: "", dead: false, left: false, listeners: new Set() };
   const make = (vid, pid, page, on) => {
     const L = new Set();
     const rep = [{ reportId: 0, items: [] }];
@@ -43,7 +45,7 @@ function keyboard({ sameId = false } = {}) {
       say(b) { const p = new Uint8Array(64); p.set(b); setImmediate(() => L.forEach((f) => f({ reportId: 0, data: new DataView(p.buffer) }))); },
       async sendReport(r, d) { if (!K.list.includes(this) || !this.opened) throw new Error("gone"); K.log.push(d[0]); on(this, new Uint8Array(d)); } };
   };
-  const swap = (to, ms = 25) => { K.list.length = 0; if (to) setTimeout(() => { K.list.length = 0; K.list.push(to()); }, ms); };
+  const swap = (to, ms = 25) => { K.list.length = 0; K.away = !!to; if (to) setTimeout(() => { K.list.length = 0; K.list.push(to()); K.away = false; }, ms); };
   const normal = () => make(0x1234, 0x5678, 0xff00, (d, b) => { if (b[0] === 0x55 && b[1] === 0xaa) swap(updater); });
   const soul = () => make(0x1209, 1, 0xffab, (d, b) => { if (b[0] === 0xd7) { K.left = true; swap(updater); } });
   let buf = null, size = 0;
@@ -58,7 +60,7 @@ function keyboard({ sameId = false } = {}) {
       if (K.cutAt != null && a >= K.cutAt) { K.cutAt = null; K.list.length = 0; return; }
       buf.set(b.subarray(6, 6 + k), a); return d.say([0x82, 0, ...b.subarray(1, 5)]);
     }
-    if (b[0] === 3) { if (!buf || v.getUint32(1, true) !== crc32(buf)) return no(d, "crc"); d.say([0x83, 0]); K.flash = buf; setTimeout(() => swap(K.dead ? null : same(buf, stock) ? normal : soul), 5); return; }
+    if (b[0] === 3) { if (!buf || v.getUint32(1, true) !== crc32(buf)) return no(d, "crc"); d.say([0x83, 0]); K.flash = buf; K.away = true; setTimeout(() => swap(K.dead ? null : same(buf, stock) ? normal : soul), 5); return; }
     no(d, "command");
   });
   K.plug = (w = "normal") => { K.list.length = 0; K.list.push({ normal, updater, soul }[w]()); };
@@ -76,11 +78,11 @@ async function record(K, sameId = false) {
   const use = async (id) => { const d = K.list[0]; await d.open(); d.addEventListener("inputreport", (e) => { const b = new Uint8Array(e.data.buffer.slice(0)); add(id, "in", { r: 0, h: hx(b) }); box.push(b); }); return d; };
   const send = async (id, d, b, wait = true) => { const p = new Uint8Array(64); p.set(b); add(id, "out", { r: 0, h: hx(p) }); box = []; await d.sendReport(0, p); while (wait && !box.length) await new Promise((r) => setImmediate(r)); };
   const le = (v) => [v & 255, (v >> 8) & 255, (v >> 16) & 255, v >>> 24];
-  const a = await use("a"); await send("a", a, [0x55, 0xaa, 1], false); add("a", "gone"); t += 900; await nap(50); add("b", "back");
+  const a = await use("a"); await send("a", a, [0x55, 0xaa, 1], false); add("a", "gone"); t += 900; await settled(K); add("b", "back");
   const b = await use("b"); await send("b", b, [1, ...le(SIZE)]);
   for (let o = 0; o < SIZE; o += 48) { const d = stock.subarray(o, Math.min(SIZE, o + 48)), m = new Uint8Array(55); m.set([2, ...le(BASE + o), d.length]); m.set(d, 6); m[54] = m.subarray(0, 54).reduce((x, y) => x + y, 0); await send("b", b, m); }
   await send("b", b, [3, ...le(crc32(stock))]); add("b", "gone");
-  await nap(60);
+  await settled(K);
   return { format: "soulhe-trace", v: 1, source: "webhid", site: "", when: "", files: [], events: ev,
     devices: [{ id: "a", vid: 0x1234, pid: 0x5678, name: "Mystery 65 HE", collections: cols(0xff00) }, { id: "b", vid: 0x1234, pid: sameId ? 0x5678 : 0x0bad, name: "", collections: cols(0xff01) }] };
 }
@@ -92,14 +94,15 @@ for (const sameId of [false, true]) {
   const r = await learn.learn(learn.readTrace(T));
   ok(r.ok && r.proof.explained === r.proof.packets && same(r.stock.bytes, stock), `${who}: learned from ${r.proof?.packets} messages ${r.why}`);
   if (!r.ok) continue;
-  const eng = createEngine({ hid: K.hid, usb: undefined, wait: { look: 5, first: 200, restart: 400, leave: 600 } }), id = { vid: 0x1234, pid: 0x5678 }, template = r.template;
-  const put = (bytes, from, more = {}) => eng.write({ template, bytes, ...id, from, ...more }).then(() => nap(60).then(() => ""), (e) => e);
+  const eng = createEngine({ hid: K.hid, usb: undefined, wait: { look: 5, first: 200, restart: 5000, leave: 5000 } }), id = { vid: 0x1234, pid: 0x5678 }, template = r.template;
+  const put = (bytes, from, more = {}) => eng.write({ template, bytes, ...id, from, ...more }).then(() => settled(K).then(() => ""), (e) => e);
   K.flash = null;   // so what comes back can only be what was written
   let e = await put(stock, "stock");
   ok(!e && same(K.flash, stock) && K.list[0].productId === 0x5678 && K.list[0].collections[0].usagePage === 0xff00, `${who}: the stock firmware goes on first and the keyboard is back ${e}`);
   const s = await eng.soulFor({ chip: "at32f405", stock: { bytes: r.stock.bytes, base: BASE }, template });
-  const long = learn.room(template).longer;   // (this updater is told the size, so a longer file may go)
-  ok(s.ok && (s.bytes.length <= SIZE || (long && s.longer > 0)) && s.bytes.length > 60000 && s.small === (SIZE < 100000), `${who}: Soul for this address, ${s.bytes?.length} bytes, stock ${SIZE} ${s.why || ""}`);
+  // never longer than what was recorded: what lies behind it could not be put back
+  if (SIZE < 60000) { K.log.length = 0; const at = K.flash, big = new Uint8Array(65536).fill(1); big.set(stock); e = await put(big, "stock"); ok(!s.ok && /does not fit/.test(s.why) && e.message && !K.log.length && K.flash === at, `${who}: Soul is longer than the stock firmware, so nothing is sent: ${s.why}`); continue; }
+  ok(s.ok && s.bytes.length <= SIZE && s.bytes.length > 60000 && s.small === (SIZE < 100000), `${who}: Soul for this address, ${s.bytes?.length} bytes, stock ${SIZE} ${s.why || ""}`);
   if (!s.ok) continue;
   const held = await sha256(s.bytes);
   e = await put(s.bytes, "stock");
@@ -111,18 +114,24 @@ for (const sameId of [false, true]) {
   ok(e.written === true, `${who}: cable out half way is told as "something was written" (${e.message})`);
   K.plug("updater"); e = await put(s.bytes, "updater");
   ok(!e && K.list[0]?.vendorId === 0x1209, `${who}: finished from the update mode ${e}`);
+  // another model waits in the same maker's updater: only its name tells
+  if (!sameId) {
+    const t = structuredClone(template); t.enter.to.name = "Mystery update"; K.plug("updater"); K.list[0].productName = "Other update"; K.log.length = 0;
+    e = await put(stock, "updater", { template: t }); ok(/another one with the same USB number/.test(e.message) && !K.log.length, `${who}: another model waiting there gets nothing (${e.message})`);
+    K.list[0].productName = "Mystery update"; e = await put(stock, "updater", { template: t }); ok(!e, `${who}: its own does ${e}`);
+  }
   // nothing goes to another keyboard, and nothing too long is started
   K.plug(); K.log.length = 0; const before = K.flash;
   e = await eng.write({ template, bytes: stock, vid: 0x1234, pid: 0x9999 }).then(() => "", (x) => x); ok(/another keyboard/.test(e.message) && !K.log.length, `${who}: not for another keyboard`);
-  e = await put(new Uint8Array(learn.room(template).most + 4096), "stock"); ok(e.message && !K.log.length && K.flash === before, `${who}: too long a file is refused before a byte is sent`);
+  e = await put(new Uint8Array(learn.room(template).recorded + 4096), "stock"); ok(e.message && !K.log.length && K.flash === before, `${who}: too long a file is refused before a byte is sent`);
   K.list.length = 0; e = await put(stock, "stock"); ok(/not plugged in/.test(e.message) && !e.written, `${who}: not plugged in, said plainly`);
   // the same knowledge through a shared file
   const text = exportLearned({ ...id, name: "Mystery 65 HE", chip: "at32f405", template, stock: { bytes: stock, sha256: await sha256(stock), size: SIZE, base: BASE }, wiring: null });
   const back = readLearned(text, id);
   ok(back.ok && learn.canCarry(back.data.template, stock).ok, `${who}: shared file, ${text.length} bytes ${back.why || ""}`);
-  if (back.ok) { K.plug(); K.flash = null; e = await eng.write({ template: back.data.template, bytes: stock, ...id, from: "stock", other: true }).then(() => nap(60).then(() => ""), (x) => x); ok(!e && same(K.flash, stock), `${who}: and it works from the shared file ${e}`); }
+  if (back.ok) { K.plug(); K.flash = null; e = await eng.write({ template: back.data.template, bytes: stock, ...id, from: "stock", other: true }).then(() => settled(K).then(() => ""), (x) => x); ok(!e && same(K.flash, stock), `${who}: and it works from the shared file ${e}`); }
 }
-// The same with a short stock firmware: Soul is longer than it, and the small one (nothing says the chip has more than 128 KB)
-if (!process.env.STOCK) { const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { env: { ...process.env, STOCK: "49000" }, encoding: "utf8" }); ok(r.status === 0, `a stock firmware of 49000 bytes: ${r.stdout.trim().split("\n").filter((l) => /FAIL|passed/.test(l)).join("; ")}`); }
+// The same with a stock firmware only the small Soul fits, and with one it doesn't
+if (!process.env.STOCK) for (const n of ["70000", "49000"]) { const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { env: { ...process.env, STOCK: n }, encoding: "utf8" }); ok(r.status === 0, `a stock firmware of ${n} bytes: ${r.stdout.trim().split("\n").filter((l) => /FAIL|passed/.test(l)).join("; ")} ${/^\w*Error.*/m.exec(r.stderr)?.[0] || ""}`); }
 console.log(bad ? `${bad} of ${n} checks FAILED` : `all ${n} checks passed`);
 process.exit(bad ? 1 : 0);

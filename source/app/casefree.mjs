@@ -213,7 +213,7 @@ export const RY_BOOT_PID = 0x502a;
 // Brands that put RongYuan's board on a USB vendor ID of their own (or a newer
 // RongYuan one): what the update mode is called there is read from a whole
 // stock copy (ryBootIdIn), never guessed
-export const RY_OWN_VIDS = [0x39ab, 0x38ee, 0x379a, 0x374a, 0x046a, 0x0db0, 0x391d];
+export const RY_OWN_VIDS = [0x39ab, 0x38ee, 0x379a, 0x374a, 0x046a, 0x0db0, 0x391d, 0x38a9, 0x39a8, 0x3984, 0x0984, 0x14a5, 0x2ea8, 0x3299, 0x331a, 0x54ab];
 export const RY_NORMAL_USAGE = { usagePage: 0xffff, usage: 2 };   // feature reports, report ID 0
 export const RY_BOOT_USAGE = { usagePage: 0xff01 };
 
@@ -383,7 +383,7 @@ export function ryVerdict(devId, { vid = RY_VID, stock = null } = {}) {
   if (!p) return { model: null, platform: null, ...no, why: "This RongYuan model is not on the list this program has." };
   const model = m || { devId, brand: p.brand, name: p.name, cloud: false, sha256: null, bytes: 0 };
   const label = `${model.brand} ${model.name}`;
-  if (!p.at32) return { model, platform: p, ...no, refuse: true, why: `The ${label} is built on ${p.chip}, not an Artery AT32 chip, so Soul can't go on it. Nothing will be sent to it.${p.note ? ` ${p.note}` : ""}` };
+  if (!p.at32) return { model, platform: p, ...no, refuse: true, why: p.why ? `The ${label} ${p.why}` : `The ${label} is built on ${p.chip}, not an Artery AT32 chip, so Soul can't go on it. Nothing will be sent to it.${p.note ? ` ${p.note}` : ""}` };
   const base = { model, platform: p, ...no, importable: true };
   const boot = stock?.boot && Number.isInteger(stock.boot.vid) && Number.isInteger(stock.boot.pid) ? stock.boot : null;
   if (vid !== RY_VID) {

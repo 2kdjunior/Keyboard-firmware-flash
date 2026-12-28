@@ -426,7 +426,7 @@ def lines(kb, names):
 
 PER_KEY = ["key_matrix", "intent_state", "soul_noise", "soul_lp_keys", "soul_lp_learned", "rebound",
            "rt_ext_adc", "rt_down_us", "raw_prev", "raw_prev2", "ema_frac", "noise_floor", "still_windows",
-           "windows_since_press", "boot_rest", "capture_deep", "capture_hi", "capture_lo", "deep_last",
+           "windows_since_press", "boot_rest", "capture_deep", "capture_span", "deep_last",
            "deep_now", "soul_ev_busy", "ev_keys", "soul_ev_pre", "bottom_settle", "capture_settle",
            "active_keycodes", "active_advanced_keys", "window_min", "window_max", "sa_values"]
 SKIP = {"sa_ahead", "sa_pin_epoch", "sa_ram", "__malloc_av_", "impure_data"}

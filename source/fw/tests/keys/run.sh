@@ -29,10 +29,19 @@ for f in core/soul_core.c $T/keys_fake.c $T/keys_test.c; do
   cc ${CFLAGS:-} -O1 -g -std=gnu17 -include $T/config.h -I $T -I fw/include \
     -I "$TINYUSB" -I core -c "$f" -o "$OUT/$(basename "$f" .c).o"
 done
-rm -f "$OUT/lanes_test.o"
+rm -f "$OUT/lanes_test.o" "$OUT/fuzz_test.o"
 cc ${CFLAGS:-} "$OUT"/*.o -o "$OUT/keys_test"
 "$OUT/keys_test"
-[ "$HOOK" = 2 ] || exit 0
+if [ "$HOOK" != 2 ]; then
+  # ... and random keys, SOCD pairs and polls (fuzz_test.c)
+  cc ${CFLAGS:-} -O1 -g -std=gnu17 -include $T/config.h -I $T -I fw/include \
+    -I "$TINYUSB" -I core -c $T/fuzz_test.c -o "$OUT/fuzz_test.o"
+  mv "$OUT/keys_test.o" "$OUT/keys_test.old"
+  cc ${CFLAGS:-} "$OUT"/*.o -o "$OUT/fuzz_test"
+  rm "$OUT/fuzz_test.o"
+  "$OUT/fuzz_test" ${ROUNDS:-300}
+  exit
+fi
 cc ${CFLAGS:-} -O1 -g -std=gnu17 -include $T/config.h -I $T -I fw/include \
   -I "$TINYUSB" -I core -c $T/lanes_test.c -o "$OUT/lanes_test.o"
 rm "$OUT/keys_test.o"

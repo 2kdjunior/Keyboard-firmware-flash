@@ -156,6 +156,14 @@ def symbols(elf: Path) -> dict[str, tuple[int, int]]:
     return syms
 
 
+def no_constructors(elf: Path, driver: str) -> None:
+    """AT32F405 builds start without running constructors (small_libc.c)"""
+    if driver == "at32f405xx":
+        out = subprocess.run([tool("objdump"), "-h", str(elf)], check=True, capture_output=True, text=True).stdout
+        if any(int(size, 16) for size in re.findall(r"^\s*\d+ \.(?:pre)?init_array\s+([0-9a-f]+)", out, re.M)):
+            sys.exit("a constructor is linked in (.init_array), and nothing would run it")
+
+
 def soul_crc(words: list[int]) -> int:
     """STM32-style CRC-32 (fw/src/soul_rescue.c soul_image_crc_sw)."""
     crc = 0xFFFFFFFF
@@ -362,7 +370,7 @@ def finish_wooting_image(elf: Path, raw: Path, w: dict, kb: str) -> None:
         assert struct.pack("<I", key) not in img, f"option byte key {key:#010x} in the image"
     # (ob_* here are Soul's own on-board actuation steps, core/soul_core.h and
     # fw/src/soul_live.c, not GigaDevice's option-byte calls)
-    own = {"ob_move", "ob_add", "ob_readout", "ob_ref", "ob_step", "ob_save", "ob_task", "ob_press", "ob_release"}
+    own = {"ob_move", "ob_shift", "ob_add", "ob_readout", "ob_ref", "ob_step", "ob_save", "ob_task", "ob_press", "ob_release"}
     bad = [n for n in syms if (re.match(r"(fmc_|ob_)", n) and n not in own) or "mass_erase" in n]
     assert not bad, f"flash library functions linked in: {bad}"
     crc = wooting_crc24(bytes(img))
@@ -871,7 +879,8 @@ def main() -> None:
 
     def opt(src: Path, flags: list[str]) -> list[str]:
         if any(fnmatch.fnmatch(src.stem, pat) for pat in size_opt):
-            return [("-Os" if f == "-O2" else f) for f in flags]
+            # (Without the last two gcc makes it longer, to save a cycle)
+            return [("-Os" if f == "-O2" else f) for f in flags] + ["-fno-move-loop-invariants", "-fno-schedule-insns2"]
         return flags
 
     jobs = []
@@ -892,8 +901,9 @@ def main() -> None:
     # boards with that chip
     cc = ([shutil.which("ccache")] if shutil.which("ccache") else []) + [tool("gcc")]
     # The compact images (_soul.lto): the compiler sees the whole program at once.
-    # Without SRA the AT32F405 one is 164 bytes shorter: it has to stay under 64 KB
-    lto = ["-flto", "-fno-fat-lto-objects", "-fno-tree-sra"] if soul_cfg.get("lto") else []
+    # Without SRA the AT32F405 one is 164 bytes shorter, without moving blocks
+    # about another 84: it has to stay under 64 KB
+    lto = ["-flto", "-fno-fat-lto-objects", "-fno-tree-sra", "-fno-reorder-blocks", "-DSOUL_LTO"] if soul_cfg.get("lto") else []
     if lto:
         jobs = [(s, f + lto if s.suffix == ".c" else f) for s, f in jobs]
 
@@ -928,8 +938,13 @@ def main() -> None:
         # Witmod W669: the code goes on both sides of the bootloader's header
         # sector at 0x08010000 (fw/linker/at32f405-soul-w669.ld)
         link += ["-Wl,--enable-non-contiguous-regions"]
+
     if lto:
         link += ["-flto=2", "-flto-partition=one", "-fuse-linker-plugin", "-Os", "-ffunction-sections", "-fdata-sections"]
+    if driver == "at32f405xx":
+        # No crti / crtbegin: they hold a constructor that does nothing here,
+        # and the start-up's walk over them is an empty function (small_libc.c)
+        link += ["-nostartfiles"]
     link += [str(o) for o in objs] + ["-o", str(elf), "-lm"]
     if any_cfg:
         import movable
@@ -952,6 +967,7 @@ def main() -> None:
                 sys.exit(f"linking at {app:#x} / {pages:#x} failed:\n" + "\n".join(
                     x for x in r.stderr.splitlines() if "newlib" not in x and "libc_nano" not in x and x.strip()))
             to = out / "link.bin"
+            no_constructors(elf, driver)
             subprocess.run([tool("objcopy"), "-O", "binary", str(elf), str(to)], check=True)
             return to.read_bytes(), elf
 
@@ -960,6 +976,7 @@ def main() -> None:
         print(f"built {elf}")
         return
     subprocess.run(link, check=True)
+    no_constructors(elf, driver)
     raw = out / "firmware.bin"
     subprocess.run([tool("objcopy"), "-O", "binary", str(elf), str(raw)], check=True)
     subprocess.run([tool("size"), str(elf)], check=True)

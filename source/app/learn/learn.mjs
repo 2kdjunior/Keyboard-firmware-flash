@@ -70,6 +70,10 @@ async function learnIt(T, file) {
   const outOf = (s) => s.steps.reduce((n, x) => n + (x.k === "o" ? x.b.length : 0), 0);
   const main = [...all].sort((a, b) => outOf(b) - outOf(a))[0];
   if (!main || outOf(main) < 1024) throw new LearnError("There is no firmware update in this recording.", "no-update");
+  // Without its start the part that clears the chip may be missing, without its
+  // end the part that starts the firmware: what is left would look complete
+  if (!main.seen) throw new LearnError("The recording starts in the middle of the update. Start recording first, then start the update from the beginning.", "truncated");
+  if (main.ended == null && !all.some((s) => s.start > main.end)) throw new LearnError("The recording stops before the keyboard came back. Record the update again, and press Stop only when the keyboard works again.", "truncated");
   const enterStep = findEnter(all, main);
   const both = all.filter((s) => s !== main && s.dev.vid === main.dev.vid && s.dev.pid === main.dev.pid && s.start < main.end && s.end > main.start && s.steps.some((x) => x.k !== "i"));
   if (both.length) throw new LearnError("The maker's program talks to the keyboard on two channels at once. Soul HE can't follow that yet.", "layout", { enter: enterStep });
@@ -123,9 +127,24 @@ function quiet(steps) {
   return steps.filter((s) => s.k !== "i" || !drop.has(s.key));
 }
 
+// Do all the pieces have the same byte at one place? No program has: then a
+// part of the messages themselves was taken for the file
+function ownHead({ image, n }) {
+  const rows = [];
+  for (let a = 0; a + n <= image.length; a += n) { const r = image.subarray(a, a + n); if (r.some((x) => x && x !== 0xff)) rows.push(r); }
+  if (n < 8 || rows.length < 24) return false;
+  for (let q = 0; q < n; q++) {
+    const had = new Map();
+    for (const r of rows) had.set(r[q], (had.get(r[q]) || 0) + 1);
+    for (const [v, k] of had) if (v && v !== 0xff && k > rows.length * 0.9) return true;
+  }
+  return false;
+}
+
 // A row of pieces as a program: as it is, with every bit flipped, or with the
 // first piece from a message with a longer head in front of it
 function asProgram(c, S) {
+  if (ownHead(c)) return null;
   const good = (b) => { const p = findProgram(b, { deep: false, strict: true }); return p && coherent(b) ? p : null; };
   const flip = (b) => b.map((v) => v ^ 0xff);
   if (good(c.image)?.at === 0) return c.image;
@@ -267,7 +286,8 @@ async function fromPlaces(T, main, enterStep, loc0, file, blind) {
   if (sh.ignore.length) notes.push("Some messages from the keyboard have nothing to do with the update and are skipped");
   if (!enterStep) notes.push("The recording starts with the keyboard already in update mode, so how it gets there is not known");
   saved.notes = notes;
-  const done = { ok: true, why: "", code: "ok", template: saved, stock: { bytes: img, base: saved.image.base }, proof: { packets: raw.length, explained: raw.length }, enter: enterStep, chip: { arch: info.arch, base: info.base, at: info.at }, notes };
+  const done = { ok: true, why: "", code: "ok", template: saved, stock: { bytes: img, base: saved.image.base }, proof: { packets: raw.length, explained: raw.length }, enter: enterStep, chip: { arch: info.arch, base: info.base, at: info.at }, notes,
+    noEnter: !enterStep && main.seen === "back" };   // it had just come back on USB: what sent it there is not in the recording
   return Object.defineProperty(done, "raw", { value: raw, enumerable: false });
 }
 
@@ -516,6 +536,8 @@ function wholeNumbers(ctx) {
       if (n === 1) {
         if (echo.length || whole.some((q) => !q.alts.some((z) => z.lit))) throw new LearnError(`One byte (${hx(part)}) in a message that is different for every file follows no rule Soul HE knows.`, "unexplained", { detail: { message: hx(b), at: o, n } });
         if (one?.length && sec.x.g > firstCar(X)) whole.push({ at: o, w: 1, alts: [{ lit: hx(part) }, ...dedupe(one.map((r) => ({ ...r, w: 1, be: false, at: o })))], say: ONE_BYTE });
+        // after the file it may be a check over it: right for the recorded file and for no other
+        else if (sec.x.g > firstCar(X) && !isCommand(sec.x, o)) whole.push({ at: o, w: 1, alts: [{ lit: hx(part) }], stock: ["crc:32:4c11db7:r", "crc:32:1edc6f41:r"].map((fn) => ({ fn, scope: "image", v: evalSum({ fn }, img) })), say: ONE_BYTE });
         else ctx.notes.push(`Byte ${o} of one message (${hx(part)}) is sent as it was recorded; what it means is not known`);
         continue;
       }
@@ -698,9 +720,10 @@ function timing(ctx) {
 // Into update mode
 //--------------------------------------------------------------------+
 function findEnter(all, main) {
-  const before = all.filter((s) => s !== main && s.start < main.start && s.steps.some((x) => x.k !== "i") && s.end <= main.start + 1);
+  // the keyboard left before it came back in update mode; one that stayed is another one
+  const before = all.filter((s) => s !== main && s.start < main.start && s.steps.some((x) => x.k !== "i") && s.end <= main.start + 1 && s.ended != null && s.ended <= main.start + 1);
   if (!before.length) return null;
-  const from = before.reduce((a, b) => (b.end >= a.end ? b : a));
+  const from = before.reduce((a, b) => (b.ended >= a.ended ? b : a));
   const host = from.steps.filter((x) => x.k !== "i");
   const last = host[host.length - 1];
   let steps = from.steps.filter((x) => x.t >= last.t - 2000);

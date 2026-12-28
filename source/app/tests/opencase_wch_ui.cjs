@@ -47,7 +47,7 @@ const mock = () => {
   const appOnly = Buffer.from(F.makeRiscvImage({ size: 0x9000, linkAt: 0x5000 }));
   const flash = new Uint8Array(256 * 1024).fill(0xe3); flash.set(stock); for (let i = 0; i < 0x400; i++) flash[0x2e000 + i] = i & 255;
   const fs = require("node:fs"), path = require("node:path");
-  const soul96 = fs.readFileSync(path.join(__dirname, "../firmware/ch32v/Soul-CH32V-96K-v1.18.1.bin"));
+  const soul96 = fs.readFileSync(path.join(__dirname, "../firmware/ch32v/Soul-CH32V-96K-v1.20.0.bin"));
 
   const b = await chromium.launch();
   const p = await b.newPage({ viewport: { width: 1180, height: 1100 } });

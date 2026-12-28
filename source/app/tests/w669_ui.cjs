@@ -8,11 +8,12 @@
 //     stock info block; back to stock from Soul (LEAVE 1 -> update mode ->
 //     the kept stock program), byte for byte; only the one write packet sent.
 //  C. An updater with no W669 program: refused, nothing kept, nothing sent.
+//  D. Another Soul keyboard next to it is not "Soul is on".
 // usage: PORT=8743 node w669_ui.cjs   (app served on 127.0.0.1:$PORT by app/run.py)
 const { chromium } = require("playwright");
 const PORT = process.env.PORT || 8768;
 const URL = `http://127.0.0.1:${PORT}/?boxes`;
-const SOUL = "firmware/soul-at32/Soul-AT32-W669-v1.18.1.bin";
+const SOUL = "firmware/soul-at32/Soul-AT32-W669-v1.20.0.bin";
 
 const mock = () => {
   const L = { connect: [], disconnect: [] };
@@ -39,6 +40,7 @@ const mock = () => {
       plug: add, unplug: drop, stockApp,
       onApp: async (kind) => {
         if (kind === "soul") {
+          if (window.__gone) return null;
           const d = new F.FakeHid(0x1209, 0x0001, "Soul AT32", [{ usagePage: 0xffab, usage: 1 }], async (dev, q) => {
             (window.__soulCmds ||= []).push([...q.subarray(0, 2)]);
             if (q[0] === 0xd7) { drop(dev); if (q[1] === 1) window.__kb.mem.fill(0xff, 0x10000, 0x10800); window.__kb.plugUpdate(); }
@@ -91,6 +93,7 @@ const mock = () => {
     const card = await text(p, "#w669card");
     ok(/The way back, first/.test(card) && /S \+ G \+ C|maker's manual/.test(card) && /never runs it/.test(card), "the way back first: boot keys, the updater is only read");
     ok(/not built yet/.test(card) && await p.isDisabled('#w669card button:has-text("2. Install")'), "Soul build missing: not built yet, Install off");
+    await p.waitForSelector("#devs .dev");   // the box and the list are drawn each on their own
     const dev = await text(p, "#devs");
     ok(/AULA WIN 60 \/ 68 HE/.test(dev) && /Witmod's own update mode/.test(dev), "the keyboard card: W669, Witmod's update mode");
     await choose(p, "1. Keep the stock file", "GD278CKB_W669KBSI_SI2828HEARGB_V31430.exe", exe);
@@ -111,7 +114,7 @@ const mock = () => {
     await msg(p, /Kept:/);
     ok(await p.isDisabled('#w669card button:has-text("2. Install")'), "still locked until the way back is ticked");
     await p.check("#w669ack");
-    await p.waitForSelector('#w669card button:has-text("2. Install Soul AT32 (W669) 1.18.1 (beta)"):not([disabled])');
+    await p.waitForSelector('#w669card button:has-text("2. Install Soul AT32 (W669) 1.20.0 (beta)"):not([disabled])');
     await p.click('#w669card button:has-text("2. Install")');
     await p.waitForFunction(() => /hold S \+ G \+ C/.test(document.querySelector("#w669prog span")?.textContent || ""));
     ok(true, "install asks the owner to replug holding S + G + C");
@@ -142,6 +145,22 @@ const mock = () => {
     await msg(p, /No stock firmware for this keyboard in other\.exe/);
     ok(await p.isDisabled('#w669card button:has-text("2. Install")') && (await p.evaluate(() => window.__kb.sent.length)) === 0, "refused: nothing kept, Install off, nothing sent");
     ok(p.errs.length === 0, "C: no page errors " + JSON.stringify(p.errs));
+    await p.close();
+  }
+
+  // D. Another Soul keyboard is plugged in, and this one does not start
+  {
+    const p = await page(soulImg);
+    await p.waitForSelector("#w669card");
+    await choose(p, "1. Keep the stock file", "updater.exe", exe);
+    await msg(p, /Kept: /);
+    await p.check("#w669ack");
+    await p.evaluate(() => { window.__gone = true; window.__add(new window.__F.FakeHid(0x1209, 0x0001, "Soul 68 HE", [{ usagePage: 0xffab, usage: 1 }], async () => {})); });
+    await p.click('#w669card button:has-text("2. Install")');
+    await p.waitForTimeout(600);
+    await p.evaluate(() => window.__kb.plugUpdate());
+    await msg(p, /is on, with no case opening|If Soul does not show up/);
+    ok(/If Soul does not show up/.test(await p.textContent("#w669msg")), "the other Soul keyboard is not taken for the one that was written");
     await p.close();
   }
   await b.close();

@@ -1,5 +1,6 @@
 """Two sa_quiet_test outputs side by side: presses and let-gos of each key in
-order, the scan each came in, and the rest values at the end."""
+order, the scan each came in, and the rest values at the end. --exact: they
+have to be the same (exit code 1)."""
 import sys
 from collections import defaultdict
 
@@ -15,7 +16,8 @@ def load(path):
     return ev, rest
 
 
-(a, ra), (b, rb) = load(sys.argv[1]), load(sys.argv[2])
+exact = "--exact" in sys.argv
+(a, ra), (b, rb) = map(load, [x for x in sys.argv[1:] if x != "--exact"])
 total = same = 0
 odd = []
 moved, gone, new = [], 0, 0
@@ -49,3 +51,7 @@ print(f"moved: {len(late)} later, {len(early)} earlier, {sum(abs(m) <= 2 for m i
       f"only without quiet keys {gone}, only with them {new}")
 for (c, k), x, y, nx, ny in odd[:40]:
     print(f"  case {c} key {k}: only without {nx} {x}, only with {ny} {y}")
+if exact:
+    bad = not total or odd or any(drift) or any(span)
+    print("FAIL not the same" if bad else "ok   every press, let-go and rest the same")
+    sys.exit(1 if bad else 0)

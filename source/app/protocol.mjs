@@ -154,7 +154,8 @@ export class Keyboard {
         else out[i++] = a & 255;
       }
       const r = await this.tx(out);
-      if (r[0] !== id) throw new Error(`The keyboard refused command 0x${id.toString(16)}`);
+      if (r[0] === 0xff) throw new Error(`The keyboard refused command 0x${id.toString(16)}`);
+      if (r[0] !== id) throw new Error("The keyboard did not answer");   // (the answer to another command)
       return r;
     };
     const p = this.queue.then(run, run);
@@ -199,8 +200,17 @@ export class Keyboard {
   }
 
   async soulInfo() {
+    // No Soul empties its answer first: what this version doesn't write is what
+    // the last answer left there, and could pass for a newer version or another
+    // keyboard. The chip ID right before it leaves text in 1-24 (0-9, A-F: 48
+    // and up) and 0 in 25-32 (or more text), none of which is an answer here;
+    // the settings version says it too (2: 2.06, 3: 2.07, 4: 2.08)
+    this.cmd(CMD.GET_SERIAL).catch(() => {});
     const r = await this.cmd(CMD.SOUL_INFO);
-    const td = new TextDecoder();
+    const td = new TextDecoder(), v = this.format = r[5];
+    if (v < 3 || r[24] >= 48) r[24] = 0;
+    if (v < 3) r[22] = r[23] = 0;
+    if (v < 2) r[21] = 0;
     return {
       magic: td.decode(r.slice(1, 5)), version: r[5], numKeys: r[6], numProfiles: r[7],
       numPairs: r[8], recording: !!r[9],
@@ -223,13 +233,14 @@ export class Keyboard {
       v212: r[24] >= 5,
       v213: r[24] >= 6,
       v214: r[24] >= 7,
+      v217: r[24] >= 10,  // the quicker early press (settingscost.mjs), a change of profile without a light (0xB0)
       // The version itself from 2.08 on (tools/fwversions.py)
-      soul: r[24] ? `2.${String(r[24] + 7).padStart(2, "0")}` : null,
+      soul: r[24] ? `2.${String(r[24] + 7).padStart(2, "0")}` : v < 2 && r[20] < 2 ? "2.05" : null,   // (2.04 and older leave a letter of the chip ID in 20)
       echoGuard: r[24] >= 4 && r[27] === 1,
       // 2.11: the Proof Recorder (0xB9) and the depth floor, byte 28
       proof: r[24] >= 4 && r[28] === 1,
       // 3.0: the switch type can be picked (0xBD, switchpick.mjs)
-      switches: r[29] === 1,
+      switches: r[24] >= 8 && r[29] === 1,
       // 3.0: the small images say what they leave out (small.mjs LEFT), after
       // the letters "SL" (older firmware leaves old bytes there)
       leftOut: r[24] >= 7 && r[58] === 0x53 && r[59] === 0x4c ? r[60] : 0,
@@ -263,6 +274,7 @@ export class Keyboard {
     for (let off = 0; off < this.n; off += 8) {
       const r = await this.cmd(CMD.LP_GET, off);
       bits = r[1]; current = r[2];
+      if (this.format < 4) r[60] = r[61] = r[62] = 0;   // (2.06 and 2.07 don't write them)
       for (let i = 0; i < r[3]; i++) {
         const o = 4 + i * 7;
         // 2.08: [60] confirms for 1 ms or longer, [61] 1.5 ms, [62] a reach key (starts stricter: limit 8)
@@ -349,6 +361,10 @@ export class Keyboard {
     return all;
   }
   async resetKeyStats() { await this.cmd(CMD.KEY_STATS, 1); }
+  // Ends the bottom capture resetKeyStats() started and puts every key's old
+  // bottom back (2.17 and newer; true too when none was going on). false: this
+  // firmware can't, the capture runs out by itself.
+  async stopBottomCapture() { try { await this.cmd(CMD.KEY_STATS, 2); return true; } catch { return false; } }
 
   // libhmk ANALOG_INFO (command 5, every Soul build): each key's filtered
   // ADC reading now and its travel 0-255, 21 keys a reply. Reads only.
@@ -534,14 +550,21 @@ export class Keyboard {
 
   async kpSuggestions() {
     const all = [];
+    let size = 10, dz = true;
+    if (this.format < 2) {
+      // 2.03 sends 7 x 8 bytes, without the dead zones: bytes 9 and 10 of the
+      // answer for the last key are then still the chip ID's
+      const id = this.cmd(CMD.GET_SERIAL), r = await this.cmd(CMD.KP_SUGGEST, this.n - 1), s = await id;
+      if (s[9] >= 48 && r[9] === s[9] && r[10] === s[10]) { size = 8; dz = false; }
+    }
     for (let off = 0; off < this.n; off += 6) {
       const r = await this.cmd(CMD.KP_SUGGEST, off);
       for (let i = 0; i < Math.min(6, this.n - off); i++) {
-        const b = r.subarray(1 + i * 10);
+        const b = r.subarray(1 + i * size, 1 + i * size + 10);
         all.push({
           ok: !!b[0], point: b[1], rtDown: b[2], rtUp: b[3], itSpeed: b[4], itPoint: b[5],
           itLift: b[6], ultraOk: !!(b[7] & 1), stricter: !!(b[7] & 2),
-          topDz: b[8], bottomDz: b[9],
+          topDz: dz ? b[8] : 0, bottomDz: dz ? b[9] : 0,
         });
       }
     }
@@ -691,22 +714,25 @@ export function encodeSoulKey(k) {
 // WebHID transport (browser only)
 export async function webHidTransport(device) {
   if (!device.opened) await device.open();
-  let waiting = null;
+  // late: a command was given up on, and its answer may still come. It must not
+  // be taken for the next one's (settings of other keys), so a plain question
+  // goes first and everything before its answer is thrown away
+  let waiting = null, late = false, lateId = 0;
   device.addEventListener("inputreport", (e) => {
     if (waiting) {
       const w = waiting;
-      waiting = null;
       w(new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength).slice(0, 64));
     }
   });
-  return (out) =>
+  const ask = (out, mine = (r) => r[0] === out[0] || r[0] === 0xff) =>
     new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        waiting = null;
+        waiting = null; late = true;
         reject(new Error("The keyboard did not answer"));
       }, 1500);
       waiting = (r) => {
-        clearTimeout(timer);
+        if (!mine(r)) return;
+        clearTimeout(timer); waiting = null;
         resolve(r);
       };
       device.sendReport(0, out).catch((e) => {
@@ -715,4 +741,14 @@ export async function webHidTransport(device) {
         reject(e);
       });
     });
+  return async (out) => {
+    if (late) {
+      const id = lateId === CMD.FIRMWARE_VERSION ? CMD.GET_PROFILE : CMD.FIRMWARE_VERSION, q = new Uint8Array(64);
+      q[0] = id;
+      await ask(q, (r) => r[0] === id);
+      late = false;
+    }
+    lateId = out[0];
+    return ask(out);
+  };
 }

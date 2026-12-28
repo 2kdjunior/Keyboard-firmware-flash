@@ -37,6 +37,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const win = await app.firstWindow();
   await win.waitForFunction(() => { const t = document.querySelector("#devs")?.innerText || ""; return t && !/^Looking for keyboards/.test(t); }, null, { timeout: 20000 });
   console.log(`     started in ${Date.now() - t0} ms (with the test's own start)`);
+  // (xvfb-run -s "-screen 0 911x512x24": a 1366x768 laptop at 150 %)
+  const [size, min, room] = await app.evaluate(({ BrowserWindow, screen }) => { const w = BrowserWindow.getAllWindows()[0]; return [w.getSize(), w.getMinimumSize(), Object.values(screen.getPrimaryDisplay().workAreaSize)]; });
+  ok([0, 1].every((i) => size[i] <= room[i] && min[i] <= room[i]), "the window fits on this screen", JSON.stringify([size, min, room]));
   const mock = path.join(__dirname, "record_mock.js");
   await app.evaluate(({ session }, mock) => session.fromPartition("catcher").registerPreloadScript({ type: "frame", filePath: mock }), mock);
 

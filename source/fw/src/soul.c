@@ -23,6 +23,9 @@
 #include "soul_usb.h"
 #include "usb_poll.h"
 #include "soul_small.h"
+#if defined(SA_USB_LOCK)
+#include "soul_at32_hw.h"
+#endif
 
 #include <string.h>
 
@@ -46,12 +49,11 @@ soul_echo_t soul_echo;
 #if defined(MATRIX_QUIET_KEYS) && defined(__arm__)
 // Runs once a command or once a power-up: small, not fast (the room pays for
 // the quiet keys in matrix.c)
-#define SOUL_COLD __attribute__((optimize("Os")))
+#define SOUL_COLD __attribute__((optimize("Os", "no-move-loop-invariants")))
 #else
 #define SOUL_COLD
 #endif
-// More of the same, only where the room is needed: the MadLions V2 build has
-// 80 bytes of flash left (3.1.1)
+// More of the same, only where the room is needed: the MadLions V2 build
 #if defined(SOUL_AT32_VENDOR)
 #define SOUL_COLD_AT32 SOUL_COLD
 #else
@@ -208,6 +210,9 @@ void soul_stats_kb_arm(void) {
   // soul_stats_kb_loaded runs
   st_irq_taken = false;
   st_load_cyc = board_cycle_count();
+#if defined(SA_USB_LOCK)
+  sa_lock_loaded();
+#endif
 }
 
 void soul_stats_kb_taken_irq(void) {
@@ -323,7 +328,7 @@ static const uint8_t default_pairs[SOUL_NUM_PAIRS][2] = {
 // 255 = none. The neighbour shadow never acts between two of them.
 static uint8_t soul_move[4] = {255, 255, 255, 255};
 
-static void soul_load_move(void) {
+SOUL_COLD static void soul_load_move(void) {
   soul_fill_default_pairs();
   for (uint32_t p = 0; p < 2; p++)
     for (uint32_t i = 0; i < 2; i++)
@@ -778,7 +783,7 @@ SOUL_COLD_AT32 static bool soul_lp_defaults(void) {
   return ok;
 }
 
-static void soul_lp_load(void) {
+SOUL_COLD static void soul_lp_load(void) {
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
     lp_learned_t l;
     // (sets the key's start step: home or reach)
@@ -839,7 +844,7 @@ SOUL_COLD_AT32 bool soul_reset(void) {
 
 // Quick Stop and Multi-tap of the current profile start over before its
 // tables change
-static void soul_profile_changing(uint8_t profile) {
+SOUL_COLD static void soul_profile_changing(uint8_t profile) {
   if (profile == eeconfig->current_profile && soul_layout_reset())
     hid_send_reports();
 }
@@ -1189,7 +1194,7 @@ _Static_assert(NUM_KEYS < 255, "the save counts keys in a byte");
  * @return Whether every write went well
  */
 #if !defined(SOUL_LEAN)
-static bool soul_lp_save_from(uint8_t *next, uint32_t most) {
+SOUL_COLD static bool soul_lp_save_from(uint8_t *next, uint32_t most) {
   bool ok = true;
   for (uint32_t n = 0; *next < NUM_KEYS && n < most; (*next)++) {
     const uint32_t i = *next;
@@ -1220,14 +1225,14 @@ bool soul_lp_save(void) {
 #endif
 }
 
-void soul_lp_reset(uint8_t key) {
+SOUL_COLD void soul_lp_reset(uint8_t key) {
   for (uint32_t i = 0; i < NUM_KEYS; i++)
     if (key == 255 || key == i)
       lp_reset_key_as(&soul_lp_keys[i], &soul_lp_learned[i], !soul_is_home(i));
   soul_lp_dirty = true;
 }
 
-void soul_lp_task(uint32_t now_us, bool active) {
+SOUL_COLD void soul_lp_task(uint32_t now_us, bool active) {
   static uint32_t last_active_us, last_save_us;
   // Latched once each wait is over, so a long wait cannot look short again
   // when the 32-bit microsecond clock wraps (every 71.6 min)
@@ -1460,7 +1465,7 @@ static bool soul_multi_task(void) {
   return changed;
 }
 
-bool soul_layout_reset(void) {
+SOUL_COLD bool soul_layout_reset(void) {
   bool changed = soul_qstop_reset();
   changed |= soul_multi_reset();
   return changed;
@@ -1472,11 +1477,23 @@ bool soul_layout_reset(void) { return false; }
 #define soul_multi_task() false
 #endif
 
+// 0xB0's switch; quiet: the new profile's number key does not light up
+static bool soul_select_profile(uint8_t profile, bool quiet) {
+  const uint8_t was = eeconfig->current_profile;
+  if (!layout_select_profile(profile))
+    return false;
+  if (quiet && profile != was)
+    soul_live_quiet();
+  return true;
+}
+
 // A profile switch from the program (0xB0) that came while a key was down:
 // done once every key is up, or after SOUL_PENDING_MS (255 = none). A game
 // watcher switching on alt-tab then never drops the W you hold (2.10).
+// + SOUL_PENDING_QUIET: a quiet one (r9).
 #if SOUL_PROFILE_WAIT
 #define SOUL_PENDING_MS 2000u
+#define SOUL_PENDING_QUIET 0x80u
 static uint8_t soul_pending_profile = 255;
 static uint32_t soul_pending_since;
 
@@ -1499,7 +1516,7 @@ static bool soul_pending_task(void) {
     return false;
   const uint8_t p = soul_pending_profile;
   soul_pending_profile = 255;
-  layout_select_profile(p);
+  soul_select_profile(p & (uint8_t)~SOUL_PENDING_QUIET, p & SOUL_PENDING_QUIET);
   return true;
 }
 #else
@@ -1799,7 +1816,6 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // [22] 1 = firmware 2.07 or newer [23] 0 (was the Tournament mode
     // flags, removed)
     out[22] = 1;
-    out[23] = 0;
     // [24] 1 = firmware 2.08 or newer: neighbour shadow (0xB2), misclick key
     // and 0xB1, per-key noise (0xD6), the speed ladder in 0xCF; 2 = 2.09 or
     // newer (the hold guard); 3 = 2.10 or newer (live learning 0xB5, STATS
@@ -1980,23 +1996,25 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
   }
 #endif
   case SOUL_CMD_NOISE: {
-    // in [1] 0 = read from key [2], 1 = start a new idle measurement;
+    // in [1] 0 = read from key [2], 1 = start a new idle measurement, 2 =
+    // stop "Check my keys" (r9; OK also when it does not run);
     // out [1] keys in packet (up to 7), then per key: rest (u16), bottom-out
     // (u16), idle peak-to-peak (ADC counts), idle standard deviation x10,
     // deepest travel of a movement that did not press the key, 0
-    if (in[1] == 1) {
+    if (in[1] > 2 || (!in[1] && in[2] >= NUM_KEYS))
+      return false;
+#if defined(MATRIX_BOTTOM_CAPTURE_MS)
+    // "Check my keys" starts with 1: its press step then sets every key's
+    // bottom, also lower than before (2.10). It reads the numbers twice, the
+    // idle ones and the result: that keeps them. 2 puts them back.
+    if (in[1] || !in[2])
+      matrix_bottom_capture(in[1]);
+#endif
+    if (in[1] == 1)
       for (uint32_t i = 0; i < SOUL_NOISE_KEYS; i++)
         soul_noise_reset(&soul_noise[i]);
-#if defined(MATRIX_BOTTOM_CAPTURE_MS)
-      // "Check my keys" starts with this: its press step then sets every
-      // key's bottom, also lower than before (2.10)
-      matrix_bottom_capture_start();
-#endif
-      out[1] = 0;
+    if (in[1])
       return true;
-    }
-    if (in[1] != 0 || in[2] >= NUM_KEYS)
-      return false;
     const uint32_t n = M_MIN(NOISE_PER_PACKET, NUM_KEYS - in[2]);
     out[1] = (uint8_t)n;
     for (uint32_t i = 0; i < n; i++) {
@@ -2014,8 +2032,7 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
   }
   case SOUL_CMD_WAS_TOURNAMENT:
     // Was Tournament mode (removed): older programs still ask, and always
-    // hear that it is off. in [1] 0-3 as before.
-    out[1] = out[2] = out[3] = 0; // (the answer buffer keeps old bytes)
+    // hear that it is off (out [1..3] 0). in [1] 0-3 as before.
     return in[1] <= 3;
   case SOUL_CMD_SET_PROFILE: {
     // in [1] profile: switches to it like the profile keys do (everything
@@ -2024,19 +2041,21 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // (2.10) While a key is down the switch waits until every key is up (at
     // most 2 s): out [1] is then still the old profile and out [2] = 1. A
     // newer switch replaces a waiting one.
+    // (r9) in [2] = 1: quiet, the new profile's number key does not light
+    // up (older firmware lights it whatever [2] is)
 #if SOUL_PROFILE_WAIT
     if (in[1] >= NUM_PROFILES || in[1] >= eeconfig->active_profiles)
       return false;
     soul_pending_profile = 255;
-    out[2] = 0;
     if (in[1] != eeconfig->current_profile && soul_any_key_down()) {
-      soul_pending_profile = in[1];
+      soul_pending_profile =
+          (uint8_t)(in[1] | (in[2] == 1 ? SOUL_PENDING_QUIET : 0u));
       soul_pending_since = timer_read();
       out[2] = 1;
-    } else if (!layout_select_profile(in[1]))
+    } else if (!soul_select_profile(in[1], in[2] == 1))
       return false;
 #else
-    if (in[1] >= NUM_PROFILES || !layout_select_profile(in[1]))
+    if (in[1] >= NUM_PROFILES || !soul_select_profile(in[1], in[2] == 1))
       return false;
 #endif
     out[1] = eeconfig->current_profile;
@@ -2294,7 +2313,6 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[3] = (uint8_t)n;
     // [60] bit per key in this packet: confirmation 1 ms or longer (2.08
     // speed ladder) [61] 1.5 ms [62] a reach key (starts stricter)
-    out[60] = out[61] = out[62] = 0;
     for (uint32_t i = 0; i < n; i++) {
       const uint32_t k = offset + i;
       uint8_t *o = &out[4 + i * 7];
@@ -2425,6 +2443,27 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
 #if SOUL_TWO_LANES
   case SOUL_CMD_LANES:
     return soul_lanes_command(in, out);
+#endif
+#if defined(MATRIX_LIVE_SWITCH)
+  case 0xDE: {
+    // SCAN op 22, "Always reading" (docs/PROTOCOL.md), as on the Soul AT32
+    // builds: [2] 1 = set it, [3] on; out [1] 4 = not saved [2] on now
+    // [3] 1 = the scan that can is running
+    if (in[1] != 22 || in[2] > 1 || in[3] > 1)
+      return false;
+    const uint8_t off = !in[3];
+    out[1] = 0;
+    if (in[2] && off != soul_settings->live_off &&
+        !wear_leveling_write(SOUL_SETTINGS_OFFSET +
+                                 offsetof(soul_settings_t, live_off),
+                             &off, 1))
+      out[1] = 4;
+    uint8_t scan[8];
+    analog_scan_state(scan);
+    out[2] = !soul_settings->live_off;
+    out[3] = scan[0] == scan[1] && !scan[7];
+    return true;
+  }
 #endif
   default:
 #if defined(SOUL_AT32_UNIVERSAL)

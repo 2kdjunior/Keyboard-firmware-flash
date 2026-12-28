@@ -4,6 +4,7 @@
 //   send(ch, bytes)          the PC sends
 //   read(ch, bytes, length)  the PC asks (feature report, control read) -> bytes, or null when refused
 //   next(ms, ch)             what the keyboard sends by itself -> { ch, bytes } or null after ms
+//   drop()                   throws away what has come in and nobody asked for yet -> [{ ch, bytes }]
 //   close()
 //
 // ch and bytes are as in trace.mjs: control transfers carry wValue and wIndex
@@ -13,7 +14,9 @@
 // the terms of the GNU General Public License as published by the Free Software
 // Foundation, either version 3 of the License, or (at your option) any later
 // version. See <https://www.gnu.org/licenses/>.
-const u8 = (d) => (d instanceof Uint8Array ? d : ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d || 0));
+// (.buffer, not ArrayBuffer.isView: V8 13.6, in Node 24 and Chrome 136, sometimes says no to a DataView once
+// the code is compiled, and a whole report became one of 0 bytes)
+const u8 = (d) => (d instanceof Uint8Array ? d : d?.buffer ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d || 0));
 
 function inbox() {
   const q = [], wait = [];
@@ -27,9 +30,17 @@ function inbox() {
         wait.push(w);
       });
     },
-    get size() { return q.length; },
+    clear() { return q.splice(0); },
   };
 }
+
+// A browser waits without end for a keyboard that takes nothing more
+const STUCK = 30000;
+function inTime(job) {
+  let t;
+  return Promise.race([job, new Promise((_, no) => { t = setTimeout(() => no(new Error("The keyboard takes no more messages. Unplug it, plug it back in and try again.")), STUCK); })]).finally(() => clearTimeout(t));
+}
+const ends = (l) => ({ ...l, send: (...a) => inTime(l.send(...a)), read: (...a) => inTime(l.read(...a)) });
 
 const LISTS = { out: "outputReports", in: "inputReports", fout: "featureReports", fin: "featureReports" };
 const idsOf = (d, l) => (d.collections || []).flatMap((c) => (c[l] || []).map((r) => r.reportId || 0));
@@ -55,7 +66,7 @@ export function hidLink(devices, { collections = null } = {}) {
     return cache.get(key);
   };
   const on = list.map((d) => { const f = (e) => box.put({ r: e.reportId || 0, b: Uint8Array.from(u8(e.data)) }); d.addEventListener("inputreport", f); return () => d.removeEventListener?.("inputreport", f); });
-  return {
+  return ends({
     async send(ch, b) {
       const { dev, inside } = pick(ch.k, ch.r || 0);
       const r = inside ? b[0] : ch.r || 0, d = inside ? b.slice(1) : b;
@@ -73,8 +84,9 @@ export function hidLink(devices, { collections = null } = {}) {
       if (ch && !ch.r && x.r && pick("in", 0).inside) { const b = new Uint8Array(x.b.length + 1); b[0] = x.r; b.set(x.b, 1); return { ch: { k: "in", r: 0 }, bytes: b }; }
       return { ch: { k: "in", r: x.r }, bytes: x.b };
     },
+    drop() { return box.clear().map((x) => ({ ch: { k: "in", r: x.r }, bytes: x.b })); },
     close() { for (const f of on) f(); },
-  };
+  });
 }
 
 const TYPES = ["standard", "class", "vendor"], WHO = ["device", "interface", "endpoint", "other"];
@@ -83,7 +95,7 @@ export function usbLink(dev, { packet = 512 } = {}) {
   const pend = new Map();
   const setup = (ch, b) => ({ requestType: TYPES[(ch.bm >> 5) & 3], recipient: WHO[Math.min(3, ch.bm & 31)], request: ch.req, value: b[0] | (b[1] << 8), index: b[2] | (b[3] << 8) });
   const ok = (r, what) => { if (r && r.status && r.status !== "ok") throw new Error(`The keyboard refused ${what} (${r.status}).`); return r; };
-  return {
+  return ends({
     async send(ch, b) {
       if (ch.k === "bulkout") return void ok(await dev.transferOut(ch.ep, b), "a message");
       if (ch.k !== "ctlout") throw new Error("This recording needs a USB connection of another kind (WebHID).");
@@ -99,7 +111,7 @@ export function usbLink(dev, { packet = 512 } = {}) {
     async next(ms, ch) {
       if (!ch || ch.k !== "bulkin") return null;
       let p = pend.get(ch.ep);                                    // a read that ran out of time is still there: keep it
-      if (!p) { p = dev.transferIn(ch.ep, packet).then((r) => ({ r }), (e) => ({ e })); pend.set(ch.ep, p); }
+      if (!p) { const read = { got: null }; p = read.p = dev.transferIn(ch.ep, packet).then((r) => (read.got = { r }), (e) => (read.got = { e })); pend.set(ch.ep, read); } else p = p.p;
       let t; const late = new Promise((res) => { t = setTimeout(() => res(null), ms); });
       const x = await Promise.race([p, late]);
       clearTimeout(t);
@@ -109,8 +121,13 @@ export function usbLink(dev, { packet = 512 } = {}) {
       ok(x.r, "a read");
       return { ch, bytes: Uint8Array.from(u8(x.r.data)) };
     },
+    drop() {
+      const out = [];
+      for (const [ep, x] of [...pend]) if (x.got?.r?.data) { pend.delete(ep); out.push({ ch: { k: "bulkin", ep }, bytes: Uint8Array.from(u8(x.got.r.data)) }); }
+      return out;
+    },
     close() {},
-  };
+  });
 }
 
 // device: { send(ch, bytes, say), read(ch, bytes) } where say(ch, bytes) is the
@@ -123,6 +140,7 @@ export function pretendLink(device) {
     now: () => t, sleep: async (ms) => { t += ms; device.tick?.(ms, say); },
     async send(ch, b) { t += 0.1; await device.send(ch, Uint8Array.from(b), say); },
     async read(ch, b) { t += 0.1; const a = await device.read(ch, Uint8Array.from(b)); return a ? Uint8Array.from(a) : null; },
+    drop: () => q.splice(0),
     async next(ms) { if (q.length) return q.shift(); t += ms; device.tick?.(ms, say); return q.shift() || null; },
     close() {},
   };

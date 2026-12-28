@@ -12,6 +12,7 @@
 // Not new: free web trainers (jumpthrow.gg, xbitlabs) do the same. It is here
 // so it sits next to the keyboard's own switch timing.
 import { addStyle, esc } from "./ui208.mjs";
+import { pcText } from "./keycode.mjs";
 import { POLL_MS, strafeTracker, describeMs, median, holdKeyPrint, releaseKeyPrint } from "./strafe.mjs";
 
 // CS2 movement on flat ground (sv_friction 5.2, sv_stopspeed 80,
@@ -167,6 +168,8 @@ export function createShotDrill(ctx) {
   const pct = (x) => Math.round(x * 100) + "%";
   const val = () => gun.max === 0;
   const keyOf = (dir) => (dir < 0 ? "A" : "D");
+  // the key a keyboard's key is to the game, whatever the PC calls it (keycodes 2 and 5)
+  const does = (k) => ({ 2: "A", 5: "D" })[(ctx.keymap?.[0] || ctx.BOARD.defaultKeymap[0])[k]] || "";
 
   // Keys and clicks: the clock is read first, so all three share it
   function onKey(e) {
@@ -183,7 +186,7 @@ export function createShotDrill(ctx) {
     if (!r) {
       note = model.rep?.judged ? "Not counted: one shot counts for each stop. Strafe and stop again, then shoot."
         : model.held.A || model.held.D ? "Not counted: you were still moving the same way. Stop first (let go, or tap the other key), then shoot."
-          : "Not counted: strafe first. Hold A or D, stop, then shoot.";
+          : pcText("Not counted: strafe first. Hold A or D, stop, then shoot.");
       draw();
       return;
     }
@@ -198,7 +201,7 @@ export function createShotDrill(ctx) {
   function heard(fresh) {
     const now = performance.now();
     for (const s of fresh) {
-      const from = ctx.keyName(s.from), to = ctx.keyName(s.to);
+      const from = does(s.from), to = does(s.to);
       if (!((from === "A" && to === "D") || (from === "D" && to === "A"))) continue;
       lastKb = { from, to, ms: s.ms, got: now };
       // The reply can come in just after the shot
@@ -209,8 +212,8 @@ export function createShotDrill(ctx) {
 
   // An SOCD pair on A and D: CS2 bans it
   function socdLine() {
-    const pair = (ctx.socdAll || []).find((x) => [ctx.keyName(x.a), ctx.keyName(x.b)].sort().join() === "A,D");
-    return pair ? `<p class="note warn" id="shsocd">SOCD is set on A and D. CS2 bans it (it kicks for it). Take it off on Game keys, SOCD, or play CS2 on a profile without it.</p>` : "";
+    const pair = (ctx.socdAll || []).find((x) => [does(x.a), does(x.b)].sort().join() === "A,D");
+    return pair ? `<p class="note warn" id="shsocd">SOCD is set on ${pcText("A and D")}. CS2 bans it (it kicks for it). Take it off on Game keys, SOCD, or play CS2 on a profile without it.</p>` : "";
   }
 
   function curve(r) {
@@ -245,13 +248,13 @@ export function createShotDrill(ctx) {
     const last = shots[shots.length - 1];
     const s = sessionOf(shots);
     const fast = msToAccurate(gun.max || 215, true), slow = msToAccurate(gun.max || 215, false);
-    const lastHtml = !last ? running ? `<p class="note" id="shlast">Hold A or D, stop, then click the pad.</p>` : ""
-      : val() ? `<div class="shnow" id="shlast">${last.stopToShot} ms</div><div class="shwho" id="shwho">from letting go of ${keyOf(last.dir)} (or pressing ${keyOf(-last.dir)}) to your click</div>`
+    const lastHtml = !last ? running ? `<p class="note" id="shlast">Hold ${pcText("A or D")}, stop, then click the pad.</p>` : ""
+      : val() ? `<div class="shnow" id="shlast">${last.stopToShot} ms</div><div class="shwho" id="shwho">from letting go of ${pcText(keyOf(last.dir))} (or pressing ${pcText(keyOf(-last.dir))}) to your click</div>`
         : `<div class="shnow ${last.accurate ? "hit" : "miss"}" id="shlast">${WORDS[last.verdict]}</div>
           <div class="shwho" id="shwho">About ${pct(last.speed)} of full speed at the click${last.accurate ? `; accurate is ${pct(CS2.accurate)} or less. You waited ${last.wait} ms after becoming accurate.`
-            : last.verdict === "early" ? `, still sliding ${last.dir < 0 ? "left" : "right"}. Accurate is ${pct(CS2.accurate)} or less.` : `, now moving ${last.dir < 0 ? "right" : "left"}: you held ${keyOf(-last.dir)} too long.`}
+            : last.verdict === "early" ? `, still sliding ${last.dir < 0 ? "left" : "right"}. Accurate is ${pct(CS2.accurate)} or less.` : `, now moving ${last.dir < 0 ? "right" : "left"}: you held ${pcText(keyOf(-last.dir))} too long.`}
           Shot ${last.stopToShot} ms after the stop.</div>`;
-    const kbHtml = last?.kb ? `<div class="shwho" id="shkb">The keyboard timed that switch: ${esc(last.kb.from)} to ${esc(last.kb.to)}, ${describeMs(last.kb.ms)}.</div>` : "";
+    const kbHtml = last?.kb ? `<div class="shwho" id="shkb">The keyboard timed that switch: ${pcText(last.kb.from)} to ${pcText(last.kb.to)}, ${describeMs(last.kb.ms)}.</div>` : "";
     // Before the first start: the title, one line and the button
     const started = running || began;
     const open = box.querySelector("details")?.open;
@@ -272,7 +275,7 @@ export function createShotDrill(ctx) {
       <details class="tuck"><summary>What this measures</summary>
         <p class="note" id="shmodel">${val() ? "Practice only: it presses nothing. Times only: Valorant's movement numbers are not reliable enough here for a speed verdict. For how accurate a shot was, use Valorant's own shooting error graph in the Range."
           : "Practice only: it presses nothing. A model of flat-ground CS2 movement, good to about 10 ms. It says about how fast you were still moving when you clicked: <b>too early</b> (still sliding), <b>good</b>, <b>over-tapped</b> (moving the other way), or <b>accurate, but you waited</b>."}</p>
-        <p class="note">This window gets A, D and your click on one clock, the same keys a game would get after the keyboard's actuation, Rapid Trigger and SOCD. From them it works out your speed in flat-ground CS2, a millisecond at a time. The speed is a model, so take it as "about". From full speed, pressing the other key at once makes you accurate in about ${fast} ms; only letting go takes about ${slow} ms. "Good" means you clicked within ${WAIT_OK} ms of becoming accurate: that is our aim, not a number from the game. ${kbOk ? "While Key Print records, the keyboard also times each A/D switch itself (gap or both held), shown under the shot." : ""}</p>
+        <p class="note">This window gets ${pcText("A, D")} and your click on one clock, the same keys a game would get after the keyboard's actuation, Rapid Trigger and SOCD. From them it works out your speed in flat-ground CS2, a millisecond at a time. The speed is a model, so take it as "about". From full speed, pressing the other key at once makes you accurate in about ${fast} ms; only letting go takes about ${slow} ms. "Good" means you clicked within ${WAIT_OK} ms of becoming accurate: that is our aim, not a number from the game. ${kbOk ? "While Key Print records, the keyboard also times each A/D switch itself (gap or both held), shown under the shot." : ""}</p>
         <p class="note">Free web trainers do the same thing; it is here so it sits next to the keyboard's own switch timing. It reads only: it sends nothing to a game, changes no setting and listens to nothing outside this window.</p></details>`;
     if (open) box.querySelector("details").open = true;
     $("sdgo").addEventListener("click", () => (running ? stop(true) : start()));
@@ -302,7 +305,7 @@ export function createShotDrill(ctx) {
     running = began = true;
     listen(true);
     tracker.rebase();
-    ctx.status("Stop-and-Shoot practice is on. Strafe with A and D, stop, and click the pad.", "ok");
+    ctx.status(pcText("Stop-and-Shoot practice is on. Strafe with A and D, stop, and click the pad."), "ok");
     draw();
     if (kbOn) poll();
   }

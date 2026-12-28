@@ -11,8 +11,10 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const maps = () => [[55, 2, 3], [55, 2, 3], [41, 2, 3], [39, 2, 3]];
 let r = planProfiles(maps(), 0, [[0, 39]]);
 ok(same(r.writes, [[0, 0, 55, 39], [1, 0, 55, 39]]), "written where the key had the same old code");
-ok(same(r.changed, [0, 1, 3]) && same(r.skipped, [2]), "another code is left alone; one that has the new code already counts");
-ok(planWords(r, 4) === "Changed on 3 profiles; profile 3 has its own key there.", planWords(r, 4));
+ok(same(r.changed, [0, 1]) && same(r.already, [3]) && same(r.skipped, [2]), "another code is left alone; one that has the new code already is not counted as changed");
+ok(planWords(r, 4) === "Changed on 2 profiles; 1 had it already; profile 3 has its own key there.", planWords(r, 4));
+r = planProfiles([[39], [39]], 0, [[0, 39]]);
+ok(!r.writes.length && planWords(r, 2) === "It was so on all 2 profiles already.", "nothing to change: says so");
 ok(planWords(planProfiles([[55], [55]], 0, [[0, 39]]), 2) === "Changed on all 2 profiles.", "all of them: says so");
 ok(planWords(planProfiles([[55], [1], [2], [55]], 0, [[0, 39]]), 4) === "Changed on 2 profiles; profiles 2 and 3 have their own keys there.", "two with their own are both named");
 
@@ -20,6 +22,12 @@ ok(planWords(planProfiles([[55], [1], [2], [55]], 0, [[0, 39]]), 4) === "Changed
 const sw = [[55, 2], [55, 9], [55, 2]];
 r = planProfiles(sw, 0, [[0, 2], [1, 55]], true);
 ok(same(r.skipped, [1]) && !r.writes.some((w) => w[0] === 1) && r.writes.length === 4, "a swap is whole or not at all");
+// profile 2 has one of the two codes on both keys (its own), 3 is swapped
+// already, 4 has other keys, 5 is as the one shown
+const dup = [[31, 33], [33, 33], [33, 31], [9, 8], [31, 33]];
+r = planProfiles(dup, 0, [[0, 33], [1, 31]], true);
+ok(same(r.writes, [[0, 0, 31, 33], [0, 1, 33, 31], [4, 0, 31, 33], [4, 1, 33, 31]]), "a swap writes only where both keys were as on the one shown");
+ok(same(r.changed, [0, 4]) && same(r.already, [2]) && same(r.skipped, [1, 3]), "one code on both keys is its own; swapped before is not changed");
 r = planProfiles(sw, 0, [[0, 2], [1, 55]]);
 ok(same(r.skipped, [1]) && r.writes.some((w) => w[0] === 1 && w[1] === 0), "several keys (Clear): each on its own");
 

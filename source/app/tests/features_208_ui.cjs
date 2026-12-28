@@ -43,7 +43,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1300, height: 900 }, acceptDownloads: true });
   const page = await open(context);
-  ok(/2\.15/.test(await page.textContent("#devfw")), "pretend keyboard says firmware 2.15");
+  ok(/2\.17/.test(await page.textContent("#devfw")), "pretend keyboard says firmware 2.17");
 
   // Travel graph
   await tab(page, "live");
@@ -87,7 +87,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok(await page.isChecked('input[name=calmode][value="raise"]'), "keeps the keys that are fine unless you ask for all of them");
   await page.check('input[name=calmode][value="all"]');
   await page.click("#caluse");
-  await statusIs(page, /Safe lowest points set on 68 keys in profile 1; noisy keys start stricter/);
+  await statusIs(page, /Safe lowest points set on 67 keys in profile 1; noisy keys start stricter/);
   const sp = await row("Space");
   ok(sp[4] === sp[5] && sp[4] === "0.44 mm", `Space now fires at its safe point (${sp[4]})`);
   await page.click("#calundo");

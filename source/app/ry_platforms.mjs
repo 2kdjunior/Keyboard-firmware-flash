@@ -27,7 +27,14 @@ export const RY_PLATFORMS = {
   ry66xx: { at32: false, chip: "WCH CH584M (marked RY6602) or ry6609 (most likely a WCH CH585)" },
   notat32: { at32: false, chip: "YiChip, or a WCH CH584M (marked RY6602)" },
   pan1086: { at32: false, chip: "Panchip PAN1086" },
+  nothall: { at32: false, chip: "Artery AT32F405 (a RongYuan RY5088 board that is not Hall effect)", why: "has mechanical or optical switches, not Hall effect ones, so Soul can't read its keys. Nothing will be sent to it." },
 };
+// Boards on RongYuan's RY5088 chip whose keys are not Hall effect: the same
+// chip and updater, so only the model number tells. RongYuan's own registry
+// says magneticSwitches false for the first four (three are named "_machine";
+// the GV10M-8K is sold as a mechanical keyboard, danawa.com, 2026-12-27) and
+// names 4032 "optical".
+export const RY_NOT_HALL = new Set([2342, 2727, 2801, 2820, 4032]);
 
 // [platform, brand, model, dev_ids...]
 const ROWS = [
@@ -185,7 +192,7 @@ for (const [id, , platform, , brand, name] of RY_REGISTRY_ROWS) if (!MAP.has(id)
 export function ryPlatform(devId) {
   const m = ryModel(devId), r = MAP.get(devId);
   if (!m && !r) return null;
-  const platform = r?.platform || "ry5088";
+  const platform = RY_NOT_HALL.has(devId) ? "nothall" : r?.platform || "ry5088";
   return { devId, platform, ...RY_PLATFORMS[platform], brand: m ? m.brand : r.brand, name: m ? m.name : r.name, listed: !!m };
 }
 

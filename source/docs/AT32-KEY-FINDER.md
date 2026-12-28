@@ -40,7 +40,10 @@ pretend keyboards (see Checks).
    works with the board's real layout.
 6. **Put the saved copy back** from the same recovery mode at any time
    (Home: "Restart in recovery mode", or the BOOT pad). The size must match the
-   chip, so a copy from another keyboard is refused.
+   chip, and what is on the chip is compared with the copy first: flash above
+   128 KB is still the keyboard's own. Another keyboard's firmware is refused,
+   and when the chip can't tell which keyboard it is, the program asks. The
+   last stock copy is never replaced by a copy of a chip with Soul on it.
 
 ## The firmware (`fw/keyboards/soul-at32`)
 
@@ -276,6 +279,9 @@ its id, op bytes and the light block layout sit at the top of
   board.
 - `app/tests/dfu_check.mjs`: the recovery-mode flasher against a pretend
   chip (locked, empty, write, verify, option bytes never written).
+- `app/tests/recovery_target_check.mjs`: two keyboards mixed up in recovery
+  mode (put back, a half-done update, a half-done Soul Instant 68 load), the
+  same things on the right one, and the last stock copy kept.
 - `app/tests/at32_ui.cjs`: the whole flow in the program: save the chip,
   install, the finder on a 60% board, settings pages, back to recovery mode,
   the saved copy put back byte for byte.

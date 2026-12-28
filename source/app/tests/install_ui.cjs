@@ -37,7 +37,10 @@ const mock = () => {
       remove(updater);
       const { fakeKeyboard } = await import("/fake.mjs");
       const fk = fakeKeyboard();
-      add(new Dev(0x1209, 0x0001, "Soul 68 HE", [0xffab], async (dd, q) => dd.reply(await fk(q))));
+      add(new Dev(0x1209, 0x0001, "Soul 68 HE", [0xffab], async (dd, q) => {
+        if (q[0] === window.__hold) { window.__hold = null; window.__held = true; await new Promise((r) => { window.__go = r; }); }   // this one's answer waits for __go()
+        dd.reply(await fk(q));
+      }));
     }, 300);
   });
   let fs = null;
@@ -66,7 +69,7 @@ const mock = () => {
     downloadStock: async (...a) => (window.__dl = a, { folder: "C:\\Users\\you\\Documents\\Soul HE\\stock-backup", files: ["Mad68_list_v1.01.bin"] }),
     openCatcher: async (url) => { window.__catchUrl = url; window.__catcherCb({ type: "opened", url, folder: "C:\\Users\\you\\Documents\\Soul HE\\caught-firmware\\hub.f.gg" }); },
     onCatcher: (cb) => { window.__catcherCb = cb; },
-    readSaved: async () => new Uint8Array(await (await fetch("/firmware/Soul68HE-v2.15.bin")).arrayBuffer()),
+    readSaved: async () => new Uint8Array(await (await fetch("/firmware/Soul68HE-v2.17.bin")).arrayBuffer()),
     saveInfo: async (name, text) => { window.__info = { name, text }; return "C:\\Users\\you\\Documents\\Soul HE\\keyboard-info\\" + name; },
     saveSettings: async (name, text) => { window.__savedSettings = { name, text }; return "C:\\Users\\you\\Documents\\Soul HE\\settings-backup\\" + name; },
   };
@@ -81,7 +84,7 @@ const mock = () => {
   p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
   await p.addInitScript(mock);
   await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/?boxes");
-  await p.waitForSelector(".dev");
+  await p.waitForSelector("#devs .dev");
   const devs = (await p.textContent("#devs")).replace(/\s+/g, " ");
   ok(/MAD68 HE Limited/.test(devs) && /Supported/.test(devs) && !/mouse/i.test(devs), "finds the stock MAD68 HE Limited, says it is supported, ignores the mouse");
   ok(await p.isHidden("#settings"), "settings stay hidden until a Soul keyboard is connected");
@@ -116,7 +119,7 @@ const mock = () => {
   await p.click("#catchopen");
   ok(await p.evaluate(() => window.__catchUrl === "https://hub.f.gg/"), "it opens the MadLions updater page in the catcher");
   await p.evaluate(async () => {
-    const b = new Uint8Array(await (await fetch("/firmware/Soul68HE-v2.15.bin")).arrayBuffer());
+    const b = new Uint8Array(await (await fetch("/firmware/Soul68HE-v2.17.bin")).arrayBuffer());
     b[3] = 0x53; b[7] = 0x1f; b[5] = 0x20;   // pretend it is the MAD60 HE's file (373B:1053, update mode 201F)
     let sum = 0; const len = (b[10] << 24) | (b[11] << 16) | (b[12] << 8) | b[13];
     window.__catcherCb({ type: "caught", folder: "x", item: { name: "Mad60_list_v1.02.bin", size: b.length, bytes: b } });
@@ -126,21 +129,21 @@ const mock = () => {
   for (const [pid, page, what] of [[0x2027, 0xff, "another keyboard waiting in update mode"], [0x105c, 0xff60, "two of the same keyboard"]]) {
     await p.evaluate(([a, b]) => { window.__gone = window.__twin(a, b); }, [pid, page]); await p.waitForTimeout(500);
     await p.evaluate(() => { document.querySelector("#status").textContent = ""; });   // not the last round's words
-    await p.locator("text=Install Soul 68 HE 2.15").first().click();
+    await p.locator("text=Install Soul 68 HE 2.17").first().click();
     await p.waitForFunction(() => /Unplug (it|the other one)/.test(document.querySelector("#status").textContent));
     ok(await p.evaluate(() => !window.__log.length), `${what}: nothing is sent to either`);
     await p.evaluate(() => window.__gone()); await p.waitForTimeout(500);
   }
-  await p.click("text=Install Soul 68 HE 2.15");
+  await p.click("text=Install Soul 68 HE 2.17");
   await p.waitForSelector("#flashbox:not(.hidden)");
   await p.waitForTimeout(600);
   await p.screenshot({ path: "/tmp/ui-flashing.png" });
   await p.waitForSelector("#settings:not(.hidden)", { state: "attached", timeout: 60000 });
   await p.waitForTimeout(800);
   const st = await p.textContent("#status");
-  ok(/Done: firmware 2.15/.test(st) || /Connected/.test(st), "install finished: " + st);
+  ok(/Done: firmware 2.17/.test(st) || /Connected/.test(st), "install finished: " + st);
   const same = await p.evaluate(async () => {
-    const f = new Uint8Array(await (await fetch("/firmware/Soul68HE-v2.15.bin")).arrayBuffer());
+    const f = new Uint8Array(await (await fetch("/firmware/Soul68HE-v2.17.bin")).arrayBuffer());
     const n = (f[10] << 24) | (f[11] << 16) | (f[12] << 8) | f[13];
     const img = f.subarray(14, 14 + n);
     return img.every((x, i) => x === window.__flash[i]);
@@ -174,6 +177,38 @@ const mock = () => {
   await p.click("#importundo");
   await p.waitForFunction(() => /Undone/.test(document.querySelector("#importresult").textContent));
   ok((await onnow()) === before, "Undo puts every setting back");
+  // Undo takes its turn: a save or another profile pressed while it writes comes after it, whole
+  const SET_ACT = 131, prof = async (n) => { await p.click(`#profseg [data-prof="${n - 1}"]`); await p.waitForFunction((n) => new RegExp(`Showing profile ${n}`).test(document.querySelector("#status").textContent), n); };
+  const says = (re) => p.waitForFunction((re) => new RegExp(re).test(document.querySelector("#status").textContent), re.source, { timeout: 8000 }).catch(async () => console.log("     status: " + await p.textContent("#status")));
+  const undoAnd = async (press) => {
+    await p.evaluate(() => document.querySelector("#importagain").click());
+    await p.evaluate(() => document.querySelector("#importgo").click());
+    await p.waitForFunction(() => /Done: profile 1/.test(document.querySelector("#importresult").textContent));
+    await p.evaluate((c) => { window.__held = false; window.__hold = c; document.querySelector("#importundo").click(); }, SET_ACT);
+    await p.waitForFunction(() => window.__held);
+    await p.evaluate((s) => document.querySelector(s).click(), press);
+    await p.waitForTimeout(200);
+    await p.evaluate(() => window.__go());
+    await p.waitForFunction(() => /Undone/.test(document.querySelector("#importresult").textContent));
+  };
+  await prof(2); const two = await onnow(); await prof(1);
+  await p.evaluate(() => document.querySelector("#presettype").click());
+  await says(/Typing setup in profile 1/);
+  const typing = await onnow();
+  await p.evaluate(() => document.querySelector("#presetundo").click());
+  await says(/undone/);
+  await undoAnd("#presettype");
+  await says(/Typing setup in profile 1/);
+  await prof(2); await prof(1);   // read again from the keyboard
+  ok(typing !== before && (await onnow()) === typing, "a quick setup pressed while Undo writes: whole, after it");
+  await p.evaluate(() => document.querySelector("#presetundo").click());
+  await says(/undone/);
+  ok((await onnow()) === before, "and its own Undo goes back to what the first Undo had put back");
+  await undoAnd('#profseg [data-prof="1"]');
+  await says(/Showing profile 2/);
+  ok((await onnow()) === two && (await p.$eval("#profile", (e) => e.value)) === "1", "another profile pressed while Undo writes: shown, with its own settings");
+  await prof(1);
+  ok((await onnow()) === before, "and Undo is whole on the first one");
   await p.screenshot({ path: "/tmp/ui-done.png", fullPage: false });
   ok(!errs.length, "no page errors " + JSON.stringify(errs));
   await b.close();

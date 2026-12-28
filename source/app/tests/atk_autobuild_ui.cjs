@@ -95,7 +95,7 @@ const mock = () => {
   });
   await p.addInitScript(mock);
   await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/?boxes");
-  await p.waitForSelector(".dev");
+  await p.waitForSelector("#devs .dev");
   const card = (await p.textContent("#devs")).replace(/\s+/g, " ");
   ok(/ATK68 V2 Pro/.test(card) && /Build Soul for this keyboard/.test(card) && /Get its stock firmware file \(ATK hub\)/.test(card), "an ATK68 V2 Pro offers Build Soul and getting its file from the ATK hub");
   ok(!/Save its stock firmware/.test(card), "no MadLions download button (its update-mode ID is not known yet)");
@@ -121,7 +121,7 @@ const mock = () => {
   await p.waitForSelector("#settings:not(.hidden)", { state: "attached", timeout: 60000 });
   await p.waitForSelector("#keytest:not(.hidden)", { timeout: 20000 });
   const saved = await p.evaluate(() => window.__saved);
-  ok(saved.some(([k]) => k === "stock") && saved.some(([k, n]) => k === "built" && /^Soul-ATK68-V2-Pro-1048-v2.15.bin$/.test(n)), "the stock file and the built file are saved: " + JSON.stringify(saved));
+  ok(saved.some(([k]) => k === "stock") && saved.some(([k, n]) => k === "built" && /^Soul-ATK68-V2-Pro-1048-v2.17.bin$/.test(n)), "the stock file and the built file are saved: " + JSON.stringify(saved));
   const flashOk = await p.evaluate(async () => {
     const m = new TextEncoder().encode("SOULBRD1");
     const f = window.__flash;

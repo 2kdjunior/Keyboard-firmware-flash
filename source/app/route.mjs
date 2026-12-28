@@ -21,11 +21,12 @@
 //   settingsApp  "yes" when a settings driver answers for it }
 //
 // A way: { id, kind, box, title, line, caseOpen, tested: "real" | "pretend",
-//   needs: [ids of NEED], back: "saved" | "maker" | "oneway" | "none",
+//   needs: [ids of NEED], back: "saved" | "again" | "file" | "maker" | "oneway" | "none",
 //   go (false = nothing to press, only told), open(host) }
 // back "none" is only for ways that put no firmware on the keyboard.
 import { identify } from "./devices.mjs";
 import { ryPlatform } from "./ry_platforms.mjs";
+import { ryModel } from "./ry_models.mjs";
 import { fingerprint } from "./chipid.mjs";
 
 // What the owner must have in hand, in plain words
@@ -44,6 +45,8 @@ export const BADGE = {
 };
 export const BACK = {
   saved: "Your stock firmware is saved first, and one button puts it back.",
+  again: "Your stock firmware is saved first. To put it back, you start the keyboard this same way again.",
+  file: "The maker's firmware file you pick is your way back. To put it on, you start the keyboard this same way again.",
   maker: "The maker's own updater can put the stock firmware back.",
   oneway: "There is no way back to the stock firmware. Soul HE asks you to agree first.",
   none: "Nothing on the keyboard is replaced.",
@@ -113,7 +116,7 @@ const KNOWN = [
   { box: "sonix", on: (r) => r.sonix, maker: "the maker", back: "saved", needs: ["cable", "stock"] },
   { box: "nations", on: (r) => r.nations, maker: "Luminkey", back: "saved", needs: ["cable"] },
   { box: "sparklink", on: (r) => r.sparklink, maker: "SparkLink", back: "saved", needs: ["cable", "stock"] },
-  { box: "keychron", on: (r) => r.keychron, maker: "the chip", back: "saved", needs: ["cable"] },
+  { box: "keychron", on: (r) => r.keychron, maker: "the chip", back: "again", needs: ["cable"] },
 ];
 const INSTALLS = new Set(["ready", "family", "casefree", "beta", "romdfu"]);
 
@@ -126,7 +129,7 @@ function knownWay(row, f) {
   if (!row || !INSTALLS.has(row.status)) return null;
   const k = KNOWN.find((x) => x.on(row));
   if (row.box) return way({ id: `known-${row.box}`, kind: "known", box: row.box, title: "Use the maker's own updater", line: "Soul HE already knows how this keyboard updates.", needs: row.needs || ["cable", "stock"], back: row.back || "saved" });
-  if (k?.box === "keychron") return way({ id: "known-keychron", kind: "known", box: k.box, title: "Use the chip's own update mode", line: "Plug it in with a button held. The whole chip is saved first.", needs: k.needs });
+  if (k?.box === "keychron") return way({ id: "known-keychron", kind: "known", box: k.box, title: "Use the chip's own update mode", line: "Plug it in with a button held. The whole chip is saved first.", needs: k.needs, back: k.back });
   if (k?.box === "sonix") return way({ id: "known-sonix", kind: "known", box: k.box, title: "Add Soul to the maker's firmware", line: "Soul's extra features go on top of the firmware it has now.", needs: k.needs });
   if (k) return way({ id: `known-${k.box}`, kind: "known", box: k.box, title: k.maker === "the maker" ? "Use the maker's own updater" : `Use ${k.maker}'s own updater`, line: "Soul HE already knows how this keyboard updates.", needs: k.needs, back: k.back });
   const ry = row.vid !== 0x373b;
@@ -153,10 +156,10 @@ function learnWay(f, { updating } = {}) {
 function openWay(chip) {
   const kind = chip ? openKind(chip) : "unknown";
   if (kind == null) return null;
-  const o = { kind: "open", caseOpen: true };
+  const o = { kind: "open", caseOpen: true, back: "again" };
   if (chip === "at32") return way({ ...o, id: "open-at32", box: "at32", title: "Open the case once", line: "Touch one pad while plugging in. The whole chip is saved first.", needs: ["cable", "case"] });
   if (kind === "loader") return way({ ...o, id: "open-loader", box: "opencase", title: "Open the case once", line: "The chip has its own way in. The whole chip is saved first.", needs: ["cable", "case"] });
-  if (kind === "stockloader") return way({ ...o, id: "open-loader", box: "opencase", title: "Open the case once", line: "The chip has its own way in. You need the maker's full firmware file first.", needs: ["cable", "case", "stock"] });
+  if (kind === "stockloader") return way({ ...o, id: "open-loader", box: "opencase", title: "Open the case once", line: "The chip has its own way in. You need the maker's full firmware file first.", needs: ["cable", "case", "stock"], back: "file" });
   if (chip === "m480") return way({ ...o, id: "open-loader", box: "opencase", title: "Open the case once", line: "A small probe saves the whole chip first, then installs.", needs: ["cable", "case", "probe"] });
   return way({ ...o, id: "open-probe", box: "probe", title: "Open the case once", line: "A small probe reads the chip, saves all of it, and says if Soul fits.", needs: ["cable", "case", "probe"] });
 }
@@ -191,17 +194,23 @@ export function waysFor(facts = {}) {
   const out = [];
   const updating = !!row?.updater || row?.kind === "updater";
   // A RongYuan board that says it is not an Artery one: its own updater box has nothing for it
-  const known = plat && !plat.at32 ? null : row && chip && chip !== chipOf(row.chip) && row.status === "casefree" && !row.w669 && !row.nuphy ? null : knownWay(row, f);
-  if (known) out.push(known);
+  // ... and neither has one that names a model nobody has on a list
+  const isRy = row && !row.updater && (row.ryCheck || (row.casefree && row.vid === 0x3151));
+  const known = (plat && !plat.at32) || (isRy && f.devId != null && !plat) ? null : row && chip && chip !== chipOf(row.chip) && row.status === "casefree" && !row.w669 && !row.nuphy ? null : knownWay(row, f);
+  // A RongYuan board under its brand's own USB ID, with no stock copy on RongYuan's
+  // server or on this PC: the case shut way waits for a copy, so it goes last
+  const later = known && isRy && row.ryCheck && plat && !f.copy && !ryModel(f.devId)?.cloud;
+  if (known && !later) out.push(known);
   if (row?.sonix && !known) out.push(way({ id: "sonix-keep", kind: "known", box: "sonix", title: "Keep its stock file safe", line: "Soul features for it are still to come. They start from this file.", needs: ["cable", "stock"], installs: false }));
   // The chip itself is waiting in its built-in loader: nothing of the maker's is running
   const inRom = updating && /built-in|own ROM|ISP loader/i.test(row.name);
   // MelGeek's updater turns down any file but MelGeek's own
   const closed = /only takes [^.]*own files/i.test(row?.note || "");
   const canLearn = !inRom && !closed && !row?.keychron && !row?.sonix && chip !== "sonix";
-  if (canLearn) out.push(learnWay(f, { updating: updating && !known }));
+  if (canLearn && !later) out.push(learnWay(f, { updating: updating && !known }));
   const open = openWay(chip);
   if (open && !(row && ["wooting", "keychron", "nuphy", "sonix"].some((k) => row[k]))) out.push(open);
+  if (later) out.push(learnWay(f), { ...known, needs: ["cable", "stock"], line: "The case can stay shut once you have a whole stock copy of this model. An owner who opened theirs can save one." });
   if (settings) out.push(settings);
   // A recording that said no goes under the ways still untried
   if (f.learned?.ok === false) out.sort((a, b) => (a.refused != null) - (b.refused != null));

@@ -667,6 +667,7 @@
       "SOUL_NO_NEIGHBOURS": 1,
       "SOUL_NO_EXTRAS": 1,
       "SOUL_ONLY_WIRE": 1,
+      "SOUL_NO_LEARN_SETTLE": 1,
       "MATRIX_NO_QUIET_KEYS": 1
     },
     "ldscript": "soul-any-cm.ld",

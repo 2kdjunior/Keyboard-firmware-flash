@@ -32,6 +32,7 @@
 //     update protocol cannot reach it. No option bytes, no read protection.
 // Untested on a keyboard: checked against app/fake_nations.mjs only.
 import { soulCrc } from "./casefree.mjs";
+import { oneKeyboard } from "./safewrite.mjs";
 
 export const LUMINKEY_VID = 0x19f5;
 export const MAGGER60_PID = 0xfb49;
@@ -387,7 +388,23 @@ export function hidIo(device, kind) {
 }
 // The stock app's read interface: usage page 0x01, usage 0x00 (open-magger60)
 export const pickStockHid = (list) => list.find((d) => isMagger60(d) && d.collections?.some((c) => c.usagePage === 0x01 && c.usage === 0x00)) || null;
-export const pickBootHid = (list) => list.find((d) => isBootloader(d) && d.collections?.some((c) => c.usagePage === 0xff00)) || list.find(isBootloader) || null;
+// The keyboard in update mode, or null. The update mode does not say which
+// keyboard it is in, so two of them throw.
+export function pickBootHid(list) {
+  const boot = list.filter(isBootloader), vendor = boot.filter((d) => d.collections?.some((c) => c.usagePage === 0xff00));
+  return oneKeyboard(vendor.length ? vendor : boot, "in update mode");
+}
+// Is the copy from this keyboard? Its settings pages (calibration too) are the
+// same in the stock firmware and under Soul, which leaves them alone.
+// read(offset, length) -> bytes
+export async function sameSettings(read, dump, progress = () => {}) {
+  for (let o = L.settings; o < L.settingsEnd; o += READ_MAX) {
+    const got = await read(o, Math.min(READ_MAX, L.settingsEnd - o));
+    for (let i = 0; i < got.length; i++) if (got[i] !== dump[o + i] && o + i !== L.flag) return false;
+    progress((o - L.settings) / (L.settingsEnd - L.settings));
+  }
+  return true;
+}
 
 //--------------------------------------------------------------------+
 // Finder pin names: AT32 numbering (port * 16 + pin) -> N32H48x pin. Must

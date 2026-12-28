@@ -5,7 +5,7 @@
 // e.g. HabibAlShaikh/A75Keyboard firmware/firmwareFile.bin (VGN A75 v1.12).
 // Run: node app/tests/yichip_check.mjs [firmwareFile.bin]
 import fs from "node:fs";
-import { ryPlatform, RY_PLATFORMS, RY_PLATFORM_IDS, YICHIP_WHY } from "../ry_platforms.mjs";
+import { ryPlatform, RY_PLATFORMS, RY_PLATFORM_IDS, YICHIP_WHY, RY_NOT_HALL } from "../ry_platforms.mjs";
 import { RY_MORE_ROWS, RY_MORE_PLATFORMS } from "../ry_platforms_more.mjs";
 import { RY_MODELS } from "../ry_models.mjs";
 import { ryVerdict } from "../casefree.mjs";
@@ -23,7 +23,7 @@ ok(RY_MORE_ROWS.every((r) => RY_PLATFORMS[r[0]]), "every extra row has a known p
 ok(RY_MORE_ROWS.every((r) => r[0] !== "ry5088"), "no RY5088 rows in the extra table (ry_models.mjs owns those)");
 ok(Object.values(RY_MORE_PLATFORMS).every((p) => p.at32 === false), "every new platform is refused (not AT32)");
 const models = new Set(RY_MODELS.map((m) => m[0]));
-ok(RY_MODELS.every((m) => ryPlatform(m[0])?.at32), `all ${RY_MODELS.length} RY5088 models still read as Artery AT32`);
+ok(RY_MODELS.every((m) => ryPlatform(m[0])?.at32 || RY_NOT_HALL.has(m[0])), `all ${RY_MODELS.length} RY5088 models still read as Artery AT32, but for the ones without Hall sensors`);
 ok(RY_MORE_ROWS.flatMap((r) => r.slice(4)).every((id) => models.has(id) || !ryPlatform(id).at32), "every extra dev_id is refused unless ry_models.mjs lists it");
 ok(RY_PLATFORM_IDS.length > 750, `${RY_PLATFORM_IDS.length} dev_ids known by platform`);
 

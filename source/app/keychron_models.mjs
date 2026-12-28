@@ -6,7 +6,7 @@
 
 export const KEYCHRON_VID = 0x3434;
 export const LEMOKEY_VID = 0x362d;
-export const SOUL_KEYCHRON_VERSION = "2.15";
+export const SOUL_KEYCHRON_VERSION = "2.17";
 
 // [brand, model, [[layout, pid, keys]], entry]   entry: how to reach the update mode
 const MODELS = [

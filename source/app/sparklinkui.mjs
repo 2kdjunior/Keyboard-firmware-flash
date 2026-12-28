@@ -15,6 +15,7 @@ import {
   SPARKLINK_MODELS, sparklinkModel, isUpdateChannel, hidIo, deviceInfo, checkStock, checkSoul, installSoul, restoreStock,
   restoreBackup, checkBackupBank, plan, USAGE, RUN,
 } from "./sparklink.mjs";
+import { oneKeyboard } from "./safewrite.mjs";
 
 const KEY = "soulhe-sparklink-stock";     // { model, vid, pid, board, sha256, knownVersion, b64 }
 const BACKUP = "soulhe-sparklink-backup"; // { board, size, crc, isStock, sameAsStock, at }
@@ -30,7 +31,7 @@ let owner = 0;
 
 // ctx: { kb: () => Soul Keyboard | null, vendor: () => Soul's updater vendor
 // (16 = SparkLink) | 0, status(text, kind), desktop }
-export const SOUL_BUILT_IN = { file: "firmware/hpm/Soul-HPM-SparkLink-v1.18.1.bin", name: "Soul HPM (SparkLink) 1.18.1" };
+export const SOUL_BUILT_IN = { file: "firmware/hpm/Soul-HPM-SparkLink-v1.20.0.bin", name: "Soul HPM (SparkLink) 1.20.0" };
 
 export function createSparkLinkUI(ctx = {}) {
   const box = document.getElementById("sparklinkbox");
@@ -56,6 +57,9 @@ export function createSparkLinkUI(ctx = {}) {
     try { await navigator.hid.requestDevice({ filters: [{ vendorId: vid, productId: pid, usagePage: USAGE.page }] }); } catch { /* closed */ }
     return found();
   }
+
+  // The same model twice looks the same on USB, in its loader too
+  const alone = async (k) => oneKeyboard((await devices()).filter((d) => d.vendorId === k.vid && d.productId === k.pid && isUpdateChannel(d)), "plugged in that look the same on USB");
 
   // After 08 01 the keyboard comes back as its loader (same IDs, run mode 255)
   async function reconnect({ info }) {
@@ -99,7 +103,7 @@ export function createSparkLinkUI(ctx = {}) {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes])); a.download = name; a.click(); return name;
   }
   async function keep(rec, bytes) {
-    try { localStorage.setItem(KEY, JSON.stringify({ ...rec, b64: b64(bytes) })); } catch { throw new Error("This PC's browser storage is full; the stock file was not kept."); }
+    try { localStorage.setItem(KEY, JSON.stringify({ ...rec, b64: b64(bytes) })); } catch { throw new Error("This PC's browser storage is full; the stock file was not kept. Make some room on this PC, then try again."); }
     return saveFile(`sparklink-${hex(rec.vid)}-${hex(rec.pid)}-board-${hex(rec.board, 8)}-stock-${rec.sha256.slice(0, 8)}.bin`, bytes);
   }
 
@@ -140,6 +144,7 @@ export function createSparkLinkUI(ctx = {}) {
     const st = read(KEY);
     if (!st) throw new Error("Keep the stock file first.");
     if (!soulFile) soulFile = await builtInSoul(st);
+    await alone(k);
     cur = k;
     progress(true, 0, "Installing Soul");
     const r = await installSoul(await open(k.dev), {
@@ -154,6 +159,7 @@ export function createSparkLinkUI(ctx = {}) {
   async function putStockBack(k) {
     const st = read(KEY);
     if (!st) throw new Error("No stock file is kept on this PC.");
+    await alone(k);
     cur = k;
     progress(true, 0, "Putting the stock firmware back");
     await restoreStock(await open(k.dev), { stock: st.bytes, vid: k.vid, pid: k.pid, progress: (p) => progress(true, p, "Writing the stock firmware") });
@@ -163,6 +169,7 @@ export function createSparkLinkUI(ctx = {}) {
   async function useBackup(k) {
     const b = read(BACKUP);
     if (!b?.ok) throw new Error("The backup copy was not checked. Use the stock file.");
+    await alone(k);
     await restoreBackup(await open(k.dev), { backup: b });
     say("The loader restarts and copies its backup (the stock firmware) back.", "ok");
   }
@@ -191,14 +198,19 @@ export function createSparkLinkUI(ctx = {}) {
     say("Soul restarted into SparkLink's loader. Put the stock firmware back, or install a new Soul.", "ok");
   }
 
+  // The last redraw counts: an older one that still waits for the keyboard
+  // would draw what is no longer so, or over a job's progress
+  let drawing = 0;
   async function render() {
     if (!box || me !== owner) return;
+    const my = ++drawing;
     const k = await found();
+    let mode = null;
+    if (k?.dev) { try { mode = (await deviceInfo(await open(k.dev))).runMode; } catch { mode = null; } }
+    if (my !== drawing || busy || me !== owner) return;
     const soulHere = ctx.kb?.() && ctx.vendor?.() === 16;
     if (!k && !soulHere) { box.innerHTML = ""; return; }
     const st = read(KEY), bk = read(BACKUP);
-    let mode = null;
-    if (k?.dev) { try { mode = (await deviceInfo(await open(k.dev))).runMode; } catch { mode = null; } }
     const name = k ? k.model.name : "Soul (SparkLink XS117 board)";
     const where = mode === RUN.LOADER ? " (in its SparkLink loader)" : "";
     box.innerHTML = `<div class="card" id="sparklinkcard">
