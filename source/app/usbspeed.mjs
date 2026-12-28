@@ -76,14 +76,15 @@ export function createUsbSpeed(ctx, more) {
   const row = $("usbspeedrow");
   let saved = null, gen = 0, now = null, nowKb = null, busy = false;
 
-  // The bar, on every page until it is answered (on one page only, the
-  // keyboard picture jumped when you changed page)
+  // The bar, on every page of a keyboard until it is answered (on one page only,
+  // the picture jumped when you changed page). Not on the first page: the
+  // wizard has one thing to do there
   const bar = $("fastbar"), id = () => (ctx.pretend ? "pretend" : ctx.kbId || "any");
   const page = () => {
     if (!bar) return;
     // (one question at a time: not over the first steps or an update)
     const quiet = ["firstrun", "updbar", "backbar"].every((x) => !$(x) || $(x).classList.contains("hidden"));
-    const on = !!ctx.kb && nowKb === ctx.kb && quiet && offers8k(now) && !keepsRate(id());
+    const on = !!ctx.kb && nowKb === ctx.kb && ctx.page() !== "home" && quiet && offers8k(now) && !keepsRate(id());
     bar.classList.toggle("hidden", !on);
     if (on) $("fasttext").textContent = OFFER;
     for (const b of bar.querySelectorAll("button")) b.disabled = busy;

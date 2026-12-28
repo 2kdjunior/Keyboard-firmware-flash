@@ -106,7 +106,8 @@ with these settings, it pressed 69 on the X68 (now 48) and 87 on the FUN60 (now 
 On the MAD Light 60 HE the average got better or stayed level, but the slowest 5 of 100 slow strokes (50 mm/s) got later: 1.13 ms in place
 of 0.72 with the defaults, 1.34 in place of 0.97 at a plain 1.0 mm point.
 
-Wrong strokes (missing, double or never let go) in all of these runs together: 3.1.1 one, 3.3 none.
+Wrong strokes (missing, double or never let go) in all of these runs together: 3.1.1 one, 3.3 none. In 36,000 more
+strokes with 3.3 (six boards, default and very shallow settings, 70 to 250 mm/s): none.
 
 Below 0: decided a little before the true point, because of noise. It does not look ahead.
 
