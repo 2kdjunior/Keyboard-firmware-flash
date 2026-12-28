@@ -10,7 +10,13 @@ sensor, or from the real firmware image in an emulator.
 
 ## In short
 
-@@SHORT@@
+- **Letting go and pressing again (Rapid Trigger)** wait for the finger, hardly for the firmware any more. At 150 mm/s, mean delay in the
+  model: MAD Light 60 HE let-go 0.07 ms, now under 0.01; MAD68 HE 0.21, now 0; X68 HE 0.45, now 0.18. Pressing again: MAD68 HE
+  0.47, now 0.01; X68 HE 0.94, now 0.24.
+- **Fast first presses with the default settings** (350 mm/s): MAD Light 1.14 ms, now 0.83; MAD68 HE 1.63, now 0.72; X68 HE 2.53, now 1.80.
+- **Fewer presses you didn't mean** with very shallow points: about a half to a fortieth of before, by board.
+- **Not everything is faster:** at 150 mm/s with the default settings the X68 HE and FUN60 press 0.7 and 1.1 ms later than before.
+  See "What got slower" below.
 
 **Always reading** is now on 413 of the 427 keyboards Soul can be installed on today. The list, and why 14 don't have
 it: `ALWAYS-READING.md`.
@@ -59,7 +65,48 @@ the movable files. In 3.1.1 it was the same.
 
 ## Before and after
 
-@@TABLE@@
+Mean delay after the finger is really there, in ms, for strokes of 50 / 150 / 350 mm/s (peak), 200 of each, noise 1.5 counts.
+
+**Let-go, Rapid Trigger 0.1 mm**
+
+| | 3.1.1 | 3.3 |
+|---|---|---|
+| MAD Light 60 HE | 0.11 / 0.07 / 0.05 | -0.04 / 0.00 / 0.01 |
+| MAD68 HE Limited | 0.33 / 0.20 / 0.22 | -0.10 / -0.01 / 0.02 |
+| Attack Shark X68 HE | 0.41 / 0.45 / 0.68 | 0.12 / 0.18 / 0.32 |
+| FUN60 (counter) | 0.37 / 0.53 / 0.96 | 0.18 / 0.15 / 0.33 |
+| Keychron Q1 HE | 0.38 / 0.33 / 0.34 | 0.00 / 0.04 / 0.11 |
+| Wooting 60HE+ | 0.36 / 0.24 / 0.24 | -0.08 / 0.01 / 0.04 |
+
+**Pressing again, Rapid Trigger 0.1 mm**
+
+| | 3.1.1 | 3.3 |
+|---|---|---|
+| MAD Light 60 HE | 0.32 / 0.15 / 0.11 | 0.13 / 0.05 / 0.04 |
+| MAD68 HE Limited | 0.62 / 0.47 / 0.55 | 0.00 / 0.01 / 0.04 |
+| Attack Shark X68 HE | 1.30 / 0.94 / 0.82 | 0.30 / 0.24 / 0.55 |
+| FUN60 (counter) | 1.39 / 1.08 / 0.82 | 0.37 / 0.22 / 0.51 |
+| Keychron Q1 HE | 0.82 / 0.74 / 0.78 | 0.11 / 0.04 / 0.14 |
+| Wooting 60HE+ | 0.65 / 0.52 / 0.57 | 0.05 / 0.02 / 0.05 |
+
+**First press, default settings (counted from the early point)**
+
+| | 3.1.1 | 3.3 |
+|---|---|---|
+| MAD Light 60 HE | 0.40 / 1.01 / 1.14 | -0.11 / 0.14 / 0.83 |
+| MAD68 HE Limited | 0.25 / 0.91 / 1.63 | -0.16 / 0.93 / 0.72 |
+| Attack Shark X68 HE | 0.18 / 0.30 / 2.53 | 0.36 / 0.99 / 1.80 |
+| FUN60 (counter) | 0.36 / -0.11 / 2.34 | -0.18 / 1.01 / 1.99 |
+| Keychron Q1 HE | 0.21 / 4.56 / 1.70 | -0.13 / 3.35 / 1.24 |
+| Wooting 60HE+ | 0.28 / 1.33 / 1.60 | -0.01 / 0.92 / 0.72 |
+
+**What got slower.** With the default settings, a first press at 150 mm/s comes later than in 3.1.1 on two boards: X68 HE by 0.7 ms,
+FUN60 by 1.1 ms. 3.1.1 was quick there because it pressed on less proof. Of 10,000 made-up touches that stop short or are too slow,
+with these settings, it pressed 69 on the X68 (now 48) and 87 on the FUN60 (now 36). A lower speed limit brings the press forward again.
+On the MAD Light 60 HE the average got better or stayed level, but the slowest 5 of 100 slow strokes (50 mm/s) got later: 1.13 ms in place
+of 0.72 with the defaults, 1.34 in place of 0.97 at a plain 1.0 mm point.
+
+Wrong strokes (missing, double or never let go) in all of these runs together: 3.1.1 one, 3.3 none.
 
 Below 0: decided a little before the true point, because of noise. It does not look ahead.
 
@@ -69,16 +116,16 @@ neighbours, shifting fingers and knocks (noise 0.8):
 | | 3.1.1 | 3.3 |
 |---|---|---|
 | MAD Light 60 HE | 18.4 | 1.9 |
-| MAD68 HE | 42.2 | 5.4 |
-| Keychron Q1 HE | 35.8 | 11.0 |
+| MAD68 HE | 42.2 | 1.1 |
+| Keychron Q1 HE | 35.8 | 10.6 |
 | X68 HE | 5.1 | 2.5 |
-| FUN60 | 6.9 | 1.9 |
+| FUN60 | 6.9 | 1.4 |
 
 ## The program
 
 - **8000 Hz in one press.** The MAD68 HE Limited and the other MadLions V1 boards start at 1000 Hz. The wait for the
   PC is then the largest part of the delay: about 0.4 ms on average and up to 1 ms, in place of about 0.06 and up to
-  0.13. A bar on the Actuation page and a button in Settings, Keyboard speed switch it. "Don't ask again" is for good,
+  0.13. A bar at the top and a button in Settings, Keyboard speed switch it. "Don't ask again" is for good,
   and picking a rate by hand counts as an answer. Nothing is switched by itself. Every other keyboard that can do
   8000 Hz starts with it.
 - **Always reading** shows wherever the keyboard says it has it. There is no list of keyboards in the program.

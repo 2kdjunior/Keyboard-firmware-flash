@@ -1,6 +1,6 @@
 // Polling rate on the MAD68 HE Limited (Soul 2.10, Settings page) and the
-// other MadLions V1 boards (3.0). They start at 1000 Hz, so the Actuation page
-// offers 8000 Hz once in a bar (#fastbar): one press, or never again.
+// other MadLions V1 boards (3.0). They start at 1000 Hz, so a bar
+// (#fastbar) offers 8000 Hz once: one press, or never again.
 //
 // The board's chip has a high-speed USB port (its stock MadLions firmware
 // runs at 8000 Hz). Soul runs it at full speed, 1000 Hz, unless the saved
@@ -76,13 +76,14 @@ export function createUsbSpeed(ctx, more) {
   const row = $("usbspeedrow");
   let saved = null, gen = 0, now = null, nowKb = null, busy = false;
 
-  // The bar on the Actuation page
+  // The bar, on every page until it is answered (on one page only, the
+  // keyboard picture jumped when you changed page)
   const bar = $("fastbar"), id = () => (ctx.pretend ? "pretend" : ctx.kbId || "any");
   const page = () => {
     if (!bar) return;
     // (one question at a time: not over the first steps or an update)
     const quiet = ["firstrun", "updbar", "backbar"].every((x) => !$(x) || $(x).classList.contains("hidden"));
-    const on = !!ctx.kb && nowKb === ctx.kb && ctx.page() === "keys" && quiet && offers8k(now) && !keepsRate(id());
+    const on = !!ctx.kb && nowKb === ctx.kb && quiet && offers8k(now) && !keepsRate(id());
     bar.classList.toggle("hidden", !on);
     if (on) $("fasttext").textContent = OFFER;
     for (const b of bar.querySelectorAll("button")) b.disabled = busy;
