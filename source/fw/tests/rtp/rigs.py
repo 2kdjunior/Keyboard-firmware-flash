@@ -18,6 +18,9 @@ from scenario import Rig
 from unicorn import UC_HOOK_BLOCK, UcError
 
 
+SIZED = "rtp_slots", "intent_state", "key_matrix"
+
+
 def sizes(elf, *names):
     """Bytes of these symbols in the image"""
     for nm in ("arm-none-eabi-nm", "riscv-none-elf-nm", "riscv32-unknown-elf-nm", "nm"):
@@ -244,7 +247,7 @@ class ChainRig(Rig):
     def __init__(self, kb, name, note, elf=None, slots=8):
         self.kb, self.name, self.note, self.slots = kb, name, note, slots
         self.S = kb.S
-        self.sizes = sizes(elf, "rtp_slots") if elf else {}
+        self.sizes = sizes(elf, *SIZED) if elf else {}
         if "_usbd_dev" in self.S:           # (a PC talks: else it restarts on the other USB port)
             kb.uc.mem_write(self.S["_usbd_dev"], b"\1")
         self.keys = tuple(k for k in Rig.keys if k < kb.board.nk)
@@ -259,7 +262,6 @@ class ChainRig(Rig):
             del log[:]                      # (any_emu.py keeps every register write)
 
     full = 700.0            # counts of the model's whole travel
-    frames_a_scan = 1
 
     def set(self, k, counts): self.kb.board.press[k] = counts / self.full
     def read(self, a, n): return self.kb.uc.mem_read(a, n)
@@ -268,12 +270,14 @@ class ChainRig(Rig):
     def meter_begin(self):
         kb = self.kb
         kb.board.seen = {}
-        self._m = kb.frames(), kb.now()
+        self._m = kb.frames(), kb.now(), kb.board.scans
 
     def meter_end(self, k):
         kb, b = self.kb, self.kb.board
-        n, t = self._m
-        frames = (kb.frames() - n) / self.frames_a_scan
+        n, t, scans = self._m
+        frames = kb.frames() - n            # (frames the matrix took)
+        if b.scans > scans:                 # (the model counts the scan's own visits)
+            frames = (b.scans - scans) / len({s // len(b.ch) for s in b.sites})
         gap = b.every(k)[0] if len(b.seen.get(k, [])) > 2 else None
         b.seen = None
         return (kb.now() - t) / kb.us / frames if frames > 0 else None, gap
@@ -304,7 +308,7 @@ class At32Info(Rig):
         e.boot()
         assert e.stopped_at == "board_task", f"power-on reaches the main loop ({e.stopped_at} {e.error})"
         self.S = e.syms
-        self.sizes = sizes(elf, "rtp_slots")
+        self.sizes = sizes(elf, *SIZED)
         self.note = "check_any_emu.py's start of the image; commands only (no emulator runs this chip's scan)"
 
     def command(self, *data, most_ms=0):
@@ -335,11 +339,22 @@ def any_chip(root, build, slow=None):
     class Fast(ArmFast, Kb):
         pass
     slow = slow or 2
-    if small and chip.startswith("stm32f4"):    # (no scan by itself in these: nothing to hurry along)
-        kb = settled(Fast("mux", ms=25, noise=1.0, slow=slow))
-    else:
-        kb = A.calibrated(Fast, "mux", noise=1.0, slow=slow)
-    how = "scan by itself (DMA)" if kb.chain_on() else "plain scan in the main loop"
+    moved = ""
+    for _ in range(2):
+        try:
+            if small and chip.startswith("stm32f4"):    # (no scan by itself in these: nothing to hurry along)
+                kb = settled(Fast("mux", ms=25, noise=1.0, slow=slow))
+            else:
+                kb = A.calibrated(Fast, "mux", noise=1.0, slow=slow)
+            break
+        except SystemExit as e:
+            # The image has outgrown the place the chain test gives it: one
+            # 4 KB lower, so that the rule can be looked at all the same
+            if "does not fit" not in str(e) or moved:
+                raise
+            moved = f"; AT {Kb.app - 0x1000:#x}, NOT THE CHAIN TEST'S {Kb.app:#x} ({e})"
+            Fast.app = Kb.app - 0x1000
+    how = ("scan by itself (DMA)" if kb.chain_on() else "plain scan in the main loop") + moved
     return ChainRig(kb, build, f"any_chain_emu.py, board 'mux' ({kb.board.nk} keys), {how}, {kb.us} cycles a us, "
                     f"{slow} cycles an instruction, noise 1 count", root / "build" / build / "firmware.elf",
                     slots=2 if chip == "n32g43x" and not small else 8)
@@ -677,7 +692,7 @@ def keychron(root, build, slow=None):
         name, uc = build, c.uc
         note = ("check_keychron_quick_emu.py: analog_task and matrix_scan in turn with the scan's interrupts, "
                 "72 cycles a us, 1.25 cycles an instruction, noise 1 count")
-        sizes_ = sizes(elf, "rtp_slots")
+        sizes_ = sizes(elf, *SIZED)
 
         def now(self): return c.t / mod.MHZ
         def run(self, us): c.loop(us / 1000)
@@ -791,7 +806,7 @@ def nuphy(root, build, slow=None):
             gap = b.every(k, t)[0]
             return (b.t / US - t) / frames if frames else None, gap or None
     r = R()
-    r.sizes = sizes(elf, "rtp_slots")
+    r.sizes = sizes(elf, *SIZED)
     r.keys = tuple(k for k in Rig.keys if k in set(g["SITES"].values()))
     assert len(r.keys) == len(Rig.keys), "the test's keys are keys"
     for _ in range(400):
@@ -950,7 +965,7 @@ def wooting(root, build, slow=None):
                     (v[-1] - v[0]) / (len(v) - 1) if len(v) > 1 else None)
     r = R()
     r.uc = uc
-    r.sizes = sizes(out / "firmware.elf", "rtp_slots")
+    r.sizes = sizes(out / "firmware.elf", *SIZED)
     where = {matrix[i][a] - 1: (a, i) for i in range(n_in) for a in range(16) if matrix[i][a]}
     r.keys = tuple(k for k in Rig.keys if k in where)
     assert len(r.keys) == len(Rig.keys), "the test's keys are keys"

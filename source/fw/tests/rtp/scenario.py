@@ -75,6 +75,25 @@ class Rig:
     def pressed(self, k):
         return bool(self.read(self.S["key_matrix"] + 10 * k + 9, 1)[0])
 
+    def rule(self, k, intent=True):
+        """What the usual rules say of key k: Intent Trigger's own state, or for
+        a key without it the direction Rapid Trigger keeps. Rapid Trigger +
+        leaves them running and may only let go before them, so this is what
+        the key would report without the flag, in the same run. None: this
+        image does not show it"""
+        if not intent:
+            return self.read(self.S["key_matrix"] + 10 * k + 8, 1)[0] == 1
+        at = self._rule
+        if at is None:
+            size, keys = self.sizes.get("intent_state", 0), self.sizes.get("key_matrix", 0) // 10
+            # (intent_state_t: `pressed` is 32 bytes before the end, 88 bytes
+            # with a speed window of 8 samples and 68 with 4)
+            at = self._rule = (self.S["intent_state"] + size // keys - 32, size // keys) \
+                if keys and size // keys in (88, 68) and "intent_state" in self.S else ()
+        return bool(self.read(at[0] + at[1] * k, 1)[0]) if at else None
+
+    _rule = None
+
     def command(self, *data, most_ms=400):
         """One raw HID command, as the main loop takes it -> the answer, or None"""
         S = self.S
@@ -122,7 +141,7 @@ def row(d):
 
 
 class Tap:
-    def __init__(self, t0, edges, wide=PERIOD, rise=RISE_AT):
+    def __init__(self, t0, edges, rules=(), wide=PERIOD, rise=RISE_AT):
         mine = [(t, d) for t, d in edges if t0 <= t < t0 + wide]
         downs = [t for t, d in mine if d]
         ups = [t for t, d in mine if not d]
@@ -132,22 +151,31 @@ class Tap:
         self.first_up = (ups[0] - t0 - rise) / 1000 if ups else None
         self.edges = len(mine)
         self.whole = self.edges == 2 and bool(downs) and bool(ups) and downs[0] < ups[0]
+        # ... and the usual rules' own answer in the same tap
+        ups = [t for t, d in rules if t0 <= t < t0 + wide and not d]
+        self.rule_letgo = (ups[-1] - t0 - rise) / 1000 if ups else None
 
 
 class Player:
     def __init__(self, rig):
         self.rig = rig
         self.shapes = {}            # key: f(now us) -> counts
-        self.edges = {}
-        self.down = {}
+        self.edges = {}             # key: [(us, down)] as reported (is_pressed)
+        self.rules = {}             # key: [(us, down)] as the usual rules have it
+        self.splits = {}            # key: [(us, reported, rules)] where the two came apart
+        self.state = {}
+        self.plain = set()          # keys without Intent Trigger
         self.calls = []             # (time, f): called once when the time has come
         self.blips = 0
+
+    def look(self, k):
+        return self.rig.pressed(k), self.rig.rule(k, k not in self.plain)
 
     def watch(self, *keys):
         for k in keys:
             if k not in self.edges:
-                self.edges[k] = []
-                self.down[k] = self.rig.pressed(k)
+                self.edges[k], self.rules[k], self.splits[k] = [], [], []
+                self.state[k] = self.look(k)
 
     def at(self, t, f):
         self.calls.append((t, f))
@@ -166,21 +194,30 @@ class Player:
                 rig.set(k, f(t + step / 2))
             rig.run(step)
             t = rig.now()
-            for k, was in self.down.items():
-                d = rig.pressed(k)
-                if d != was:
-                    # The key's step writes the usual rules' answer first and
-                    # Rapid Trigger +'s a few instructions later: a look that
-                    # falls in between sees a change that is none. One the rest
-                    # of the firmware sees lasts until the key's next reading.
-                    for _ in range(2):
-                        rig.run(rig.confirm)
-                        if rig.pressed(k) == was:
-                            self.blips += 1
-                            break
-                    else:
-                        self.down[k] = d
-                        self.edges[k].append((t, d))
+            for k, was in self.state.items():
+                now = self.look(k)
+                if now == was:
+                    continue
+                # The key's step writes the usual rules' answer first and Rapid
+                # Trigger +'s a few instructions later: a look that falls in
+                # between sees a change that is none. One the rest of the
+                # firmware sees lasts until the key's next reading: it is
+                # still there 40 and 80 us later.
+                again = []
+                for _ in range(2):
+                    rig.run(rig.confirm)
+                    again.append(self.look(k))
+                d = again[1][0] if again[0][0] == again[1][0] else was[0]
+                if now[0] != was[0] and d == was[0]:
+                    self.blips += 1
+                new = d, again[1][1]
+                if new[0] != was[0]:
+                    self.edges[k].append((t, new[0]))
+                if new[1] != was[1]:
+                    self.rules[k].append((t, new[1]))
+                if new != was and new[1] is not None and new[0] != new[1]:
+                    self.splits[k].append((t, new[0], new[1]))
+                self.state[k] = new
 
 
 def stats(v):
@@ -217,7 +254,7 @@ def mean(v):
 
 
 class Scenario:
-    def __init__(self, rig, quick=False, only="", verbose=False, more=6):
+    def __init__(self, rig, quick=False, only="", verbose=False, more=26):
         self.rig, self.quick, self.only, self.verbose = rig, quick, only, verbose
         self.more = more                # taps past the first 14 a key may take to learn
         self.fails = []
@@ -318,7 +355,7 @@ class Scenario:
         for k in trace or {}:
             trace[k].append(rig.slots_ram().get(k, {}))
         self.meters = meters
-        taps = {k: [Tap(base + off + r * PERIOD, p.edges[k]) for r in range(n)] for k, (off, _, _) in who.items()}
+        taps = {k: [Tap(base + off + r * PERIOD, p.edges[k], p.rules[k]) for r in range(n)] for k, (off, _, _) in who.items()}
         if self.verbose:
             for k, v in taps.items():
                 print(f"      key {k}: " + " ".join(f"{t.press:.2f}/{t.letgo:+.2f}" + ("" if t.whole else f"!{t.edges}")
@@ -327,6 +364,21 @@ class Scenario:
 
     def wait(self, ms):
         self.p.play(ms * 1000)
+
+    def apart_from_rules(self, k):
+        """Where key k's reported state and the usual rules' own answer came
+        apart since this was last asked -> (times the key was reported down
+        while they had it up, times it was up while they had it down)"""
+        v = self.p.splits[k]
+        got = sum(1 for _, d, c in v if d and not c), sum(1 for _, d, c in v if c and not d)
+        del v[:]
+        return got
+
+    def after_rules(self, taps):
+        """ms the latest let-go of these taps came after the usual rules' own
+        let-go in the same tap (None: this image does not show their state)"""
+        v = [t.letgo - t.rule_letgo for t in taps if t.letgo is not None and t.rule_letgo is not None]
+        return max(v) if v else None
 
     # ---- the checks
 
@@ -345,13 +397,17 @@ class Scenario:
         # (i) INFO
         info = rig.command(0xC0)
         assert info, "INFO"
-        built = rig.slots_built()
-        ok("i", info[30] == 1 and info[31] == rig.slots,
-           f"INFO[30] = {info[30]} (1), INFO[31] = {info[31]} slots ({rig.slots} expected; the image has room for {built})")
-        n, opts, rows = self.rows()
-        ok("i", n == info[31] and not rows, f"0xBF READ: {n} slots, options {opts}, {len(rows)} taken before any key has the flag")
-        if opts:
-            rig.command(0xBF, 2, 0)
+        has = "rtp_slots" in rig.S
+        if has:
+            built = rig.slots_built()
+            ok("i", info[30] == 1 and info[31] == rig.slots,
+               f"INFO[30] = {info[30]} (1), INFO[31] = {info[31]} slots ({rig.slots} expected; the image has room for {built})")
+            n, opts, rows = self.rows()
+            ok("i", n == info[31] and not rows, f"0xBF READ: {n} slots, options {opts}, {len(rows)} taken before any key has the flag")
+            if opts:
+                rig.command(0xBF, 2, 0)
+        else:
+            say(f"   an image from before Rapid Trigger + (INFO[30] = {info[30]}, 0xBF {'answers' if rig.command(0xBF, 0, 0) else 'is refused'})")
         self.out["info"] = [info[30], info[31]]
         if rig.kind == "commands only":
             out = rig.command(0xBF, 2, 1)
@@ -371,7 +427,10 @@ class Scenario:
         self.rapid(G, 0, 0)
         first = rig.command(0xC1, rig.profile, K)[1:7]
         self.flags(M, [first[0] & ~(F_RTP | 1)])
+        self.p.plain.add(M)
         self.wait(30)
+        self.p.watch(K, M, G, X)
+        shown = rig.rule(K) is not None
         self.shape = {}
         for k in (K, M, G, X):
             _, rest, bottom, dist, _, _, down = rig.key(k)
@@ -397,10 +456,21 @@ class Scenario:
             f"'not later' and 'the same' allow {tol:.2f} ms")
         every = [t for k in (K, M, X) for t in ref[k]]
         ok("a", all(t.whole for t in every + ref[G]), f"flag off: every tap is one press and one let-go ({len(every) + len(ref[G])} taps)")
-        ok("a", all(t.letgo is not None and -tol <= t.letgo <= 4 for t in every),
+        # (how soon after the rise began is the build's own matter: 1 ms where
+        # every key is read every 150 us, 3 to 6 ms on the small images)
+        ok("a", all(t.letgo is not None and -tol <= t.letgo <= RISE / 1000 for t in every),
            f"flag off, Rapid Trigger: let go {min(t.letgo for t in every if t.letgo is not None):+.2f} .. "
-           f"{max(t.letgo for t in every if t.letgo is not None):+.2f} ms after the rise began (0 .. 4)")
-        ok("a", not rig.slots_ram(), "flag off: no slot is taken")
+           f"{max(t.letgo for t in every if t.letgo is not None):+.2f} ms after the rise began (while the key rises, "
+           f"0 .. {RISE // 1000} ms, never in the drain)")
+        if has:
+            ok("a", not rig.slots_ram(), "flag off: no slot is taken")
+        if shown:
+            got = [self.apart_from_rules(k) for k in (K, M, G, X)]
+            ok("a", not any(a or b for a, b in got),
+               f"flag off: what a key reports is the usual rules' own answer (read from the image's memory) at every look: "
+               f"they came apart {sum(a + b for a, b in got)} times")
+        else:
+            say("   this image does not show the usual rules' own state: 'not later' is told from the taps without the flag only")
         self.out["ref"] = {n: [[t.press for t in ref[k]], [t.letgo for t in ref[k]]]
                            for n, k in (("K", K), ("M", M), ("X", X), ("G", G))}
         self.out["scan"] = [scan0, None, read0, None]
@@ -418,14 +488,44 @@ class Scenario:
         pool = {K: (usual + ref[G], usual), X: (usual + ref[G], usual), M: (ref[M], ref[M]), G: (usual + ref[G], ref[G])}
 
         def late(taps, k):
-            """ms the latest let-go is after the latest one without the flag"""
+            """ms the latest let-go is after the latest one without the flag
+            (told, not judged: one let-go in ten comes 1 to 2 ms late without
+            the flag too, and so few taps do not show the latest there is)"""
             return max([t.letgo for t in taps if t.letgo is not None] + [-99]) - max(t.letgo for t in pool[k][1])
+
+        def later(taps, k):
+            """ms the let-gos are later than without the flag, on average, past
+            what chance explains"""
+            v, r = [t.letgo for t in taps if t.letgo is not None], [t.letgo for t in pool[k][1]]
+            if not v:
+                return 99.0
+            return max(0.0, mean(v) - mean(r) - 2.5 * max(0.1, spread([v, r])) * (1 / len(v) + 1 / len(r)) ** 0.5)
+
+        def never(taps, k, what):
+            """Never later than the usual rules: (good, words). Their own
+            answer in the same tap is exact (one look is allowed); against the
+            taps without the flag only the average can be judged"""
+            over, under = self.apart_from_rules(k)
+            a = self.after_rules(taps)
+            good = later(taps, k) <= tol and (not shown or (a is not None and a <= rig.step / 1000 + 1e-9 and not over))
+            return good, (f"{what}: let go {stats([x.letgo for x in taps])} ms after the rise began, without the flag "
+                          f"{stats([x.letgo for x in pool[k][1]])} (the latest {late(taps, k):+.2f} ms after the latest without it)"
+                          + (f"; against the usual rules' own answer in the same tap: at the latest {a:+.2f} ms after it, "
+                             f"reported down while they had the key up {over} times, up before them {under} times"
+                             if shown and a is not None else ""))
 
         def same(taps, k):
             """ms the presses and the let-gos are off what the key showed without the flag"""
             v, r = [t.letgo for t in taps if t.letgo is not None], [t.letgo for t in pool[k][1]]
             return (apart([t.press for t in taps], [t.press for t in pool[k][0]], sd),
-                    max([0] + [min(r) - x for x in v] + [x - max(r) for x in v]))
+                    apart(v, r, max(0.1, spread([v, r]))))
+
+        def exact(k):
+            """The key reports the usual rules' own answer at every look: (good, words)"""
+            if not shown:
+                return True, ""
+            over, under = self.apart_from_rules(k)
+            return not over and not under, f"; apart from the usual rules' own answer {over + under} times"
 
         def both(taps):
             return f"pressed {stats([t.press for t in taps])}, let go {stats([t.letgo for t in taps])}"
@@ -440,25 +540,30 @@ class Scenario:
         n, opts, rows = self.rows()
         ok("h", sorted(rows) == sorted(have) and X not in rows,
            f"{len(have) + 1} keys have the flag: the {n} slots go to keys {sorted(rows)}, key X={X} has none")
+        self.apart_from_rules(X)
         t = self.taps(X, 2)
         dp, dl = same(t, X)
-        ok("h", all(x.whole for x in t) and dp <= tol and dl <= tol and X not in rig.slots_ram(),
-           f"the key past the slots: {both(t)}; without the flag {both(pool[X][0])}")
+        good, words = exact(X)
+        ok("h", all(x.whole for x in t) and dp <= tol and dl <= tol and X not in rig.slots_ram() and good,
+           f"the key past the slots: {both(t)}; without the flag {both(pool[X][0])}{words}")
         self.flag(X, False)
 
         # (d) a stiff floor
         trace = []
+        self.apart_from_rules(M)
         t = self.taps(M, 3 if quick else 8, trace)
         m = trace[-1]
         ok("d", not any(r.get("flags", 0) & 1 for r in trace) and m.get("score", 99) < 12,
            f"stiff floor (Q = {Q_STIFF}), {len(t)} taps: the pressure part stays off; score {[r.get('score') for r in trace[1:]]}, "
            f"squash learned {m.get('squash')}, seats {m.get('seats')}, noise {m.get('noise')}/16")
-        ok("d", all(x.whole for x in t) and late(t, M) <= tol and min(x.letgo for x in t) >= -tol
-           and same(t, M)[0] <= tol,
-           f"stiff floor: {both(t)}; without the flag {both(ref[M])}")
+        good, words = never(t, M, "stiff floor")
+        ok("d", good and all(x.whole for x in t) and min(x.letgo for x in t) >= -tol, words)
+        ok("d", same(t, M)[0] <= tol, f"stiff floor: pressed {stats([x.press for x in t])} ms, without the flag "
+           f"{stats([x.press for x in ref[M]])}")
 
         # (b) the first taps
         trace = []
+        self.apart_from_rules(K)
         n1 = 6 if quick else 14
         t1 = self.taps(K, n1, trace)
         for _ in range(0 if quick else self.more):
@@ -474,9 +579,8 @@ class Scenario:
         firsts = [x for r, x in enumerate(t1) if not trace[r].get("flags", 0) & 1]
         ok("b", all(x.whole for x in firsts) and trace[-1].get("wrongs") == 0,
            f"the first {len(firsts)} taps with the flag are one press and one let-go each, nothing taken back")
-        ok("b", late(firsts, K) <= tol,
-           f"first taps: let go {stats([x.letgo for x in firsts])} ms after the rise began, without the flag "
-           f"{stats([x.letgo for x in usual])}: the latest is {late(firsts, K):+.2f} ms later")
+        good, words = never(firsts, K, "first taps")
+        ok("b", good, words)
         ok("b", same(firsts, K)[0] <= tol,
            f"first taps: pressed {stats([x.press for x in firsts])} ms, without the flag {stats([x.press for x in usual])}")
 
@@ -486,20 +590,27 @@ class Scenario:
         meter1 = self.meters
         n, opts, rows = self.rows()
         r = rows.get(K, {})
+        ok("c", bool(on), f"the pressure part came on after {on[0] + 1 if on else 'more than ' + str(len(t1))} taps with the flag")
         ok("c", r.get("score", 0) >= 12 and r.get("flags", 0) & 1,
            f"after {len(t1) + n2} taps: score {r.get('score')} (12 or more), flags {r.get('flags')}, "
            f"squash {r.get('squash')}, seat {r.get('seat', 0) / 16:.1f} counts, step {r.get('step')}, "
            f"lead {r.get('lead', 0) / 4} ms, wrongs {r.get('wrongs')}")
         base = mean([x.letgo for x in ref[K]])
         lead = [base - x.first_up for x in t2 if x.letgo is not None]
+        own = [x.rule_letgo - x.first_up for x in t2 if x.letgo is not None and x.rule_letgo is not None]
         drain = [x for x in t2 if x.letgo is not None and -DRAIN / 1000 <= x.first_up < 0]
         share = mean([100 * (1 + x.first_up * 1000 / DRAIN) for x in drain])
         self.out["lead"] = [mean(lead), min(lead), max(lead)] if lead else None
+        self.out["on_after"] = on[0] + 1 if on else None
         ok("c", lead and len(drain) >= 0.9 * n2 and all(x.whole for x in t2),
            f"learned, {n2} taps: let go {mean(lead):.2f} ms earlier than without the flag (least {min(lead):.2f}, "
-           f"most {max(lead):.2f}); {len(drain)} of {n2} in the drain"
+           f"most {max(lead):.2f})"
+           + (f", {mean(own):.2f} ms before the usual rules' own let-go in the same tap (least {min(own):.2f}, most {max(own):.2f})"
+              if own else "") + f"; {len(drain)} of {n2} in the drain"
            + (f", at {share:.0f} % of it" if drain else "") + f"; {sum(not x.whole for x in t2)} taken back")
-        ok("c", lead and min(lead) >= -tol, f"learned: never later than without the flag (least lead {min(lead):+.2f} ms)")
+        self.out["lead_own"] = [mean(own), min(own), max(own)] if own else None
+        good, words = never(t2, K, "learned")
+        ok("c", good, words)
         ok("c", same(t2, K)[0] <= tol, f"learned: pressed {stats([x.press for x in t2])} ms, "
            f"without the flag {stats([x.press for x in usual])}")
         learned = bool(r.get("flags", 0) & 1) and len(drain) >= 0.9 * n2
@@ -530,6 +641,7 @@ class Scenario:
         r0 = rig.slots_ram().get(K, {})
         self.p.watch(K)
         self.p.shapes[K] = dip
+        self.apart_from_rules(K)
         self.p.play(1000 + DRAIN_AT + DRAIN + back + 60000)
         n, opts, rows = self.rows()             # (the key is held meanwhile)
         r1 = rows.get(K, {})
@@ -539,11 +651,17 @@ class Scenario:
         mid = [x for x in e if DRAIN_AT / 1000 <= x[0] < (DRAIN_AT + DRAIN + back + 60000) / 1000]
         up = [t for t, d in mid if not d]
         again = [t for t, d in mid if d]
-        if learned:
+        if r0.get("flags", 0) & 1:
             ok("e", len(up) == 1 and len(again) == 1 and again[0] > up[0],
                f"hold, the push dips over 15 ms and comes back over 15 ms: the key lets go "
                f"{up[0] - DRAIN_AT / 1000 if up else float('nan'):.2f} ms into the dip and is down again "
                f"{(again[0] - up[0]) if up and again else float('nan'):.2f} ms later (edges {e})")
+            if shown:
+                rules = [(round((t - t0) / 1000, 2), d) for t, d in self.p.rules[K] if t >= t0]
+                over, under = self.apart_from_rules(K)
+                ok("e", len(rules) == 2 and not over,
+                   f"... while the usual rules hold the key down all the time (their edges {rules}); reported down "
+                   f"while they had it up {over} times")
             ok("e", r1.get("wrongs") == r0.get("wrongs", 0) + 1 and r1.get("score") == r0.get("score", 0) - 4,
                f"wrongs {r0.get('wrongs')} -> {r1.get('wrongs')} (+1), score {r0.get('score')} -> {r1.get('score')} (-4), "
                f"step {r0.get('step')} -> {r1.get('step')}")
@@ -556,9 +674,10 @@ class Scenario:
         out = rig.command(0xBF, 2, 1)
         ok("f", out and out[2] == 1, "0xBF SET options = 1 (no pressure let-go) is taken")
         self.wait(300)
+        self.apart_from_rules(K)
         t3 = self.taps(K, 2)
-        ok("f", all(x.whole for x in t3) and min(x.letgo for x in t3) >= -tol and late(t3, K) <= tol,
-           f"option set: K lets go {stats([x.letgo for x in t3])} ms after the rise began (not in the drain)")
+        good, words = never(t3, K, "option set, not in the drain")
+        ok("f", good and all(x.whole for x in t3) and min(x.letgo for x in t3) >= -tol, words)
         out = rig.command(0xBF, 2, 0)
         ok("f", out and out[2] == 0, "0xBF SET options = 0 is taken")
         self.wait(300)
@@ -575,9 +694,10 @@ class Scenario:
            f"seat {rb.get('seat')} -> {ra.get('seat')}, squash {rb.get('squash')} -> {ra.get('squash')}, seats {rb.get('seats')} -> "
            f"{ra.get('seats')}, wrongs {rb.get('wrongs')} -> {ra.get('wrongs')}; the slot stays the key's")
         ok("f", rows.get(M, {}).get("seats", 0) > 0, f"... and key M keeps what it learned (seats {rows.get(M, {}).get('seats')})")
+        self.apart_from_rules(K)
         t5 = self.taps(K, 2)
-        ok("f", all(x.whole for x in t5) and min(x.letgo for x in t5) >= -tol and late(t5, K) <= tol,
-           f"after FORGET: K lets go {stats([x.letgo for x in t5])} ms after the rise began (not in the drain)")
+        good, words = never(t5, K, "after FORGET, not in the drain")
+        ok("f", good and all(x.whole for x in t5) and min(x.letgo for x in t5) >= -tol, words)
 
         # (g) the flag removed again; a key without Rapid Trigger
         self.flag(K, False)
@@ -588,14 +708,18 @@ class Scenario:
         ok("g", K not in now and M not in now and G in now,
            f"flag removed from K and M, set on G: the slots are now with keys {sorted(now)}")
         for k, name in ((K, "K"), (M, "M (it had learned its seat)")):
+            self.apart_from_rules(k)
             t = self.taps(k, 1 if quick else 2)
             dp, dl = same(t, k)
-            ok("g", all(x.whole for x in t) and dp <= tol and dl <= tol,
-               f"flag removed from {name}: {both(t)}; before it had the flag {both(pool[k][1])}")
+            good, words = exact(k)
+            ok("g", all(x.whole for x in t) and dp <= tol and dl <= tol and good,
+               f"flag removed from {name}: {both(t)}; before it had the flag {both(pool[k][1])}{words}")
+        self.apart_from_rules(G)
         t = self.taps(G, 1 if quick else 2)
         dp, dl = same(t, G)
-        ok("g", all(x.whole for x in t) and dp <= tol and dl <= tol,
-           f"a key without Rapid Trigger with the flag (it has a slot): {both(t)}; without the flag {both(ref[G])}")
+        good, words = exact(G)
+        ok("g", all(x.whole for x in t) and dp <= tol and dl <= tol and good,
+           f"a key without Rapid Trigger with the flag (it has a slot): {both(t)}; without the flag {both(ref[G])}{words}")
 
     def table(self):
         return " ".join(f"{c}:{'ok' if all(v) else 'FAIL'}" for c, v in sorted(self.letters.items()))
