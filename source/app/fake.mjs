@@ -124,7 +124,7 @@ export function fakeKeyboard(opts = {}) {
     if (m.ev[1]) f = Math.max(f, Math.min(m.ev[1] + 8, 38));
     return Math.min(255, Math.max(f, point + 2));
   };
-  const lpRt = (m, own) => (own ? Math.max(3, Math.min(255, Math.max(own + m.rt, m.ev[2] ? m.ev[2] + 3 : 0))) : 0);
+  const lpRt = (m, own) => (own ? Math.max(3, Math.min(255, Math.max(own + m.rt, m.ev[2] ? m.ev[2] + Math.min(3, Math.max(1, Math.floor(m.ev[2] / 3))) : 0))) : 0);
   const learnedKey = (k) => {
     const p = st.profile, m = st.more[k], l = st.learned[k], [point, rtDown, rtUp] = st.act[p][k], u = st.soul[p][k];
     const all = !!(st.learn[p] & 2), menu = st.keymap[p][0][k] >= 0xa0;   // (layer, profile and menu keys never learn)
@@ -136,7 +136,7 @@ export function fakeKeyboard(opts = {}) {
     if (!lp && !(all && !menu)) return out;
     const rest = Math.min(l.rest, 20), early = Math.max(6, rest + 2), top = Math.max(Math.min(rest, early - 1), u[1]);
     if (lp) out.slow = lpFirm(l.firm, m, Math.max(early, top + 1));
-    else { out.slow = lpFirm(Math.min(l.firm, point), m, top); out.plain = true; }
+    else { out.slow = Math.min(point, lpFirm(l.firm, m, top)); out.plain = true; }   // (never deeper than its own point)
     out.letGo = rtDown ? lpRt(m, rtUp || rtDown) : lp ? lpRt(m, (u[5] || 8) - 1) + 1 : 0;
     out.lift = lp && !rtDown;   // (its let-go is the lift: it has no Rapid Trigger)
     return out;

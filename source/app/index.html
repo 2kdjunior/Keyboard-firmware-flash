@@ -404,7 +404,7 @@
       <h4><span>Let every key adjust itself</span> <span class="chip ok hidden" id="adjchip">on in profile 1</span><label class="switch"><span class="sr">Let every key adjust itself</span><input type="checkbox" id="adjon" disabled></label></h4>
       <p class="note" style="margin:0">Each key learns how you press it and tunes its own numbers while you play. It switches nothing on or off.</p>
       <details class="tuck"><summary>How it works</summary>
-        <p class="note">Keys with Intent Trigger or Ultra Click play as in Lowest point mode: they fire at 0.10 mm on purpose and learn from your misclicks. Every other key learns where it fires, starting at 0.60 mm (or at its own point, if that is lower), and how far it moves before Rapid Trigger lets go and presses again.</p>
+        <p class="note">Keys with Intent Trigger or Ultra Click play as in Lowest point mode: they fire at 0.10 mm on purpose and learn from your misclicks. Every other key learns where it fires, starting at 0.60 mm (or at its own point, if that is lower) and never deeper than its own point, and how far it moves before Rapid Trigger lets go and presses again.</p>
         <p class="note">Every 32 clean presses a key goes one step lower, so it reacts sooner. A misclick takes the step back at once, and that key then waits longer before it tries again.</p>
         <p class="note">Nothing gets switched on or off: a key without Rapid Trigger stays without it, and SOCD and your other switches stay as you set them. Fn and other layer keys never learn. The numbers on Actuation stay as you set them: what each key plays with is under <i>Show what each key learned</i>. <i>Lock what it learned</i> stops all of it.</p></details>
     </div>

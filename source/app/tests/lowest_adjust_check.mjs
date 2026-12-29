@@ -127,6 +127,9 @@ const W = 17, A = 31, S = 32, D = 33, Q = 16, E = 18, SPACE = 61, FN = 63, ESC =
   ok(m.keys[W].plain && m.keys[W].slow > 0 && m.keys[W].slow <= 38, "a key without early presses, set to 2 mm: learns its one point, from 0.6 mm at the deepest", JSON.stringify(m.keys[W]));
   ok(m.keys[W].letGo === 11 + m.keys[W].letGoLearned, "its let-go: its own Rapid Trigger distance and what it learned");
   ok(m.keys[A].plain && m.keys[A].slow <= 30 && m.keys[A].letGo === 0 && !m.keys[A].lift, "one set lower than 0.6 mm stays at its own or lower, and has no let-go distance without Rapid Trigger", JSON.stringify(m.keys[A]));
+  fk.st.act[0][A] = [6, 0, 0, 0];
+  ok((await kb.lowestMore()).keys[A].slow === 6, "one set to 0.1 mm, under the least the learner goes, plays at its own point");
+  fk.st.act[0][A] = [30, 0, 0, 0];
   ok(!m.keys[D].plain && m.keys[FN].slow === 0 && !m.keys[FN].plain, "the others as before, the Fn key never");
   await kb.setProfile(1);
   m = await kb.lowestMore();

@@ -41,7 +41,7 @@ With "Let every key adjust itself" on in a profile:
 | Intent Trigger or Ultra Click | It plays as a Lowest point key: the speed a press needs, and the point where a slow press fires | 9 speed steps; 0.2 to 0.8 mm |
 | Rapid Trigger | How far it rises before it lets go, and sinks before it presses again: your own distance, made finer or wider | never finer than 0.05 mm, never made wider than 0.45 mm |
 | An early press without Rapid Trigger | How far it rises before it lets go (the lift) | the same |
-| Neither (a plain key) | Its actuation point. It starts at 0.6 mm, or at your own point if that is lower | 0.2 to 0.8 mm |
+| Neither (a plain key) | Its actuation point. It starts at 0.6 mm, or at your own point if that is lower, and never fires deeper than your own point | 0.2 mm to your own point (0.8 mm at most) |
 
 Not changed by it: which switches are on, the SOCD rule, Quick Stop, tap and hold times, dead zones, the keymap, and
 layer and menu keys. A locked profile changes nothing at all. With Lowest point mode itself on, every key plays as a
@@ -49,6 +49,12 @@ Lowest point key as before, whatever this switch says.
 
 **A plain key set deeper than 0.6 mm fires at 0.6 mm as soon as the switch is on.** That is what "tend towards a
 lower actuation point" asks for, and it is the one thing the switch changes before it has learned anything.
+
+**A plain key never fires deeper than the point you set.** It plays at the lower of your point and what it learned,
+so a key you set lower later follows at once, and a key you set under 0.2 mm stays where you set it. Misclicks on
+such a key make it slower to try a step lower, but they do not push it past your point: how deep that key may go
+is your choice. (A Lowest point key is different: there misclicks do take the slow-press point deeper, up to
+0.8 mm, as before.)
 
 The learned values are one set per key, shared by all profiles, as in 3.3.0. "Reset all" forgets them.
 

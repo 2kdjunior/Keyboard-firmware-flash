@@ -938,8 +938,7 @@ typedef struct __attribute__((packed)) {
   // How deep a clean press of this key usually goes (0 = not known yet)
   uint8_t depth;
   // How careful each kind has become: two bits per LP_K_* (0 = a step lower
-  // after LP_LOWER_AFTER clean presses, each more: four times as many), and
-  // LP_STARTED
+  // after LP_LOWER_AFTER clean presses, each more: four times as many)
   uint8_t back;
   // What the key did that was no press, per LP_K_*: the fastest movement
   // that did not fire (units/ms), the deepest (travel), and the most a
@@ -949,11 +948,11 @@ typedef struct __attribute__((packed)) {
 } lp_more_t;
 
 _Static_assert(sizeof(lp_more_t) == 6, "lp_more_t is 6 bytes on the wire");
-// (lp_more_t.back) a key outside Lowest point mode has taken its own
-// actuation point as the start of what it learns
-#define LP_STARTED 0x40
 // (lp_key_t.once) the key's presses are not early ones: lp_feed_plain
 #define LP_ONCE_PLAIN 0x80
+// (lp_key_t.once) the profile is locked: the counts go on, but nothing the
+// key learned changes, nor what it is on the way to (lp_lock)
+#define LP_ONCE_LOCKED 0x40
 
 // The speed ladder (2.08): step -> speed limit (units/ms) and confirmation
 //   step   0    1    2    3    4    5     6     7     8
@@ -1116,7 +1115,8 @@ typedef struct {
   bool deep_held;      // it stayed that deep for LP_MISS_HOLD_US
   bool blocked;        // a fast press was held back in this stroke
   // 4.0: bit per kind, a misclick of that kind is remembered (the next one
-  // within LP_WINDOW presses takes the kind a step back up)
+  // within LP_WINDOW presses takes the kind a step back up); LP_ONCE_PLAIN,
+  // LP_ONCE_LOCKED
   uint8_t once;
   // 4.0, per kind (LP_K_*):
   // clean presses towards the next step lower (every 4th, 16th or 64th
@@ -1131,6 +1131,9 @@ typedef struct {
   uint8_t ext;
   uint8_t pend;
   lp_more_t more;      // learned and kept (lp_load)
+  // (in the padding) a key outside Lowest point mode: its own actuation
+  // point, which it never plays or learns deeper than (0: no such limit)
+  uint8_t cap;
   uint16_t tick;       // counts presses (wraps): what fades when
   uint16_t missed;     // strokes taken as dropped presses (since power-up)
   int16_t max_speed;   // fastest downward speed in the stroke, x16
@@ -1191,9 +1194,9 @@ void lp_effective_key(const soul_key_t *user, const lp_learned_t *l,
                       const lp_key_t *k, soul_key_t *out, uint8_t *firm);
 // 4.0: a key outside Lowest point mode that learns (no early press: a plain
 // actuation point). Returns the actuation point it plays with: what it
-// learned (lp_learned_t.firm; until its first stroke the key's own `own` if
-// that is lower), over its rest movement and over what it has seen. `out`
-// gets `user` with the top dead zone as in Lowest point mode.
+// learned (lp_learned_t.firm), over its rest movement and over what it has
+// seen, and never deeper than the key's own `own`. `out` gets `user` with
+// the top dead zone as in Lowest point mode.
 uint8_t lp_plain(const soul_key_t *user, const lp_learned_t *l,
                  const lp_key_t *k, uint8_t own, soul_key_t *out);
 // Forget everything: a home key (reach false) starts on the default step, a
@@ -1213,13 +1216,19 @@ bool lp_clamp(lp_learned_t *l);
 bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t rt,
              const intent_state_t *st, uint32_t now_us);
 // 4.0: the same for a key that learns outside Lowest point mode (lp_plain).
-// `own` is the key's own actuation point, `rt` its Rapid Trigger let-go
+// `own` is the key's own actuation point (the point it learned never goes
+// deeper, and its next step lower starts from there), `rt` its Rapid Trigger let-go
 // distance in use (0 = off), `pressed` what the key's rules decided, `speed`
 // its downward speed (x16, soul_speed_t.last), `held_us` how long ago it was
 // last pressed.
 bool lp_feed_plain(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t own,
                    uint8_t rt, bool pressed, int32_t speed, uint32_t held_us,
                    uint32_t now_us);
+// 4.0: a locked profile. Call before lp_feed / lp_feed_plain.
+static inline void lp_lock(lp_key_t *k, bool locked) {
+  k->once = (uint8_t)(locked ? k->once | LP_ONCE_LOCKED
+                             : k->once & (uint8_t)~LP_ONCE_LOCKED);
+}
 // 4.0: the let-go distance a key plays with: its own (`own`, 0 = off, stays
 // off) plus what it learned, LP_RT_MIN or more, and 1 to LP_RT_GAP over the
 // bounce it has seen. `k` may be NULL (the key's own).

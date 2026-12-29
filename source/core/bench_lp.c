@@ -66,7 +66,7 @@
 #endif
 // 4.0: what the key has seen is kept in lp_more_t and holds the values in
 // use; the let-go distance is learned without Rapid Trigger too
-#ifdef LP_STARTED
+#ifdef LP_ONCE_PLAIN
 #define CORE_40 1
 #define SIM_EV(s) ((s)->k.more.ev)
 #define SIM_EFFECTIVE(s, eff, firm)                                            \

@@ -6,6 +6,7 @@
  */
 #include "soul_core.h"
 
+#include <stddef.h>
 #include <string.h>
 
 #define CLAMP(x, lo, hi) ((x) < (lo) ? (lo) : ((x) > (hi) ? (hi) : (x)))
@@ -1409,14 +1410,15 @@ void lp_effective(const soul_key_t *user, const lp_learned_t *l,
 uint8_t lp_plain(const soul_key_t *user, const lp_learned_t *l,
                  const lp_key_t *k, uint8_t own, soul_key_t *out) {
   *out = *user;
-  lp_learned_t t = *l;
-  // Not played yet since it learns: a key set lower than the learner's
-  // start keeps its own point
-  if (!(k->more.back & LP_STARTED) && own < t.firm)
-    t.firm = own;
   const uint32_t top = lp_top(user, l, lp_point(l));
-  out->top_dz = (uint8_t)top;
-  return (uint8_t)lp_firm(&t, k, top);
+  const uint32_t firm = lp_firm(l, k, top);
+  // Never deeper than the point its owner set. (A key set lower than the
+  // learner goes keeps its own top dead zone where the learned one would
+  // reach its point.)
+  const uint32_t point = own < firm ? own : firm;
+  if (top < point)
+    out->top_dz = (uint8_t)top;
+  return (uint8_t)point;
 }
 
 KP_SMALL uint8_t lp_trim_step(uint8_t speed, int32_t trim) {
@@ -1481,12 +1483,20 @@ bool lp_clamp(lp_learned_t *l) {
   return memcmp(&before, l, sizeof(before)) != 0;
 }
 
-static uint8_t lp_firm_up(uint8_t firm) {
-  // (2.10: no longer stopped at the key's own actuation point, see lp_firm)
-  uint32_t f = (uint32_t)firm + LP_FIRM_STEP;
-  if (f > LP_FIRM_MAX)
-    f = LP_FIRM_MAX;
-  return (uint8_t)f;
+// The deepest a key's firm point is learned. (2.10: in Lowest point mode no
+// longer the key's own actuation point, see lp_firm. 4.0: it is for a key
+// outside that mode, which never plays deeper than its owner set it.)
+static uint32_t lp_firm_most(const lp_key_t *k) {
+  if (!k->cap || k->cap >= LP_FIRM_MAX)
+    return LP_FIRM_MAX;
+  return k->cap > LP_FIRM_MIN ? k->cap : LP_FIRM_MIN;
+}
+
+// Where the firm point stands for its next step: what was learned, or the
+// key's own point where it plays at that
+static uint32_t lp_firm_at(const lp_key_t *k, const lp_learned_t *l) {
+  const uint32_t most = lp_firm_most(k);
+  return l->firm < most ? l->firm : most;
 }
 
 static uint8_t lp_firm_down(uint8_t firm, uint8_t floor_) {
@@ -1541,7 +1551,7 @@ static bool lp_seen(lp_key_t *k, uint32_t kind, uint32_t v) {
   static const uint8_t most[LP_KINDS] = {LP_EV_SPEED_MAX, LP_FIRM_MAX, LP_RT_MAX};
   if (v > most[kind])
     v = most[kind];
-  if (v <= k->more.ev[kind])
+  if (v <= k->more.ev[kind] || (k->once & LP_ONCE_LOCKED))
     return false;
   k->more.ev[kind] = (uint8_t)v;
   return true;
@@ -1556,11 +1566,16 @@ KP_SMALL static bool lp_move(lp_key_t *k, lp_learned_t *l, uint32_t kind, bool u
       return false;
     l->speed = (uint8_t)(up ? l->speed + 1 : l->speed - 1);
   } else if (kind == LP_K_FIRM) {
-    const uint8_t firm =
-        up ? lp_firm_up(l->firm) : lp_firm_down(l->firm, LP_FIRM_MIN);
+    const uint32_t most = lp_firm_most(k);
+    if (up && l->firm >= most)
+      return false;
+    const uint32_t at = lp_firm_at(k, l);
+    uint32_t firm = up ? at + LP_FIRM_STEP : lp_firm_down((uint8_t)at, LP_FIRM_MIN);
+    if (firm > most)
+      firm = most;
     if (firm == l->firm)
       return false;
-    l->firm = firm;
+    l->firm = (uint8_t)firm;
   } else {
     // (wider is lp_bad's own: it knows how far)
     if (up || rt <= LP_RT_MIN || k->more.rt <= LP_RT_LOW)
@@ -1595,7 +1610,7 @@ KP_SMALL static void lp_good(lp_key_t *k, lp_learned_t *l, uint32_t kind, uint32
                                  ? l->speed > LP_SPEED_MIN &&
                                        lp_ladder_limit[l->speed - 1] > ev
                                  : kind == LP_K_FIRM
-                                       ? l->firm >= ev + LP_SINK_GAP + LP_FIRM_STEP
+                                       ? lp_firm_at(k, l) >= ev + LP_SINK_GAP + LP_FIRM_STEP
                                        : rt > ev + lp_rt_gap(ev));
   if (free && lp_move(k, l, kind, false, rt)) {
     k->run[kind] = 0;
@@ -1613,7 +1628,7 @@ KP_SMALL static void lp_bad(lp_key_t *k, lp_learned_t *l, uint32_t kind, uint32_
   const uint8_t bit = (uint8_t)(1u << kind);
   const bool again = (k->once & bit) && k->quiet[kind] < LP_WINDOW;
   const bool low = kind == LP_K_SPEED  ? l->speed < k->base
-                   : kind == LP_K_FIRM ? l->firm < LP_FIRM_DEFAULT
+                   : kind == LP_K_FIRM ? lp_firm_at(k, l) < LP_FIRM_DEFAULT
                                        : k->more.rt < 0;
   k->quiet[kind] = 0;
   k->run[kind] = 0;
@@ -1641,8 +1656,10 @@ KP_SMALL static void lp_bad(lp_key_t *k, lp_learned_t *l, uint32_t kind, uint32_
   if (kind == LP_K_FIRM) {
     // The firm point goes its whole gap past the sink that fired it in one
     // go, up to where it starts (past that: a step at a time)
-    const uint32_t to = ev + LP_SINK_GAP < LP_FIRM_DEFAULT ? ev + LP_SINK_GAP
-                                                           : LP_FIRM_DEFAULT;
+    uint32_t to = ev + LP_SINK_GAP < LP_FIRM_DEFAULT ? ev + LP_SINK_GAP
+                                                     : LP_FIRM_DEFAULT;
+    if (to > lp_firm_most(k))
+      to = lp_firm_most(k);
     if (l->firm < to)
       l->firm = (uint8_t)to;
   }
@@ -1664,6 +1681,11 @@ KP_SMALL static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t rt,
                                    uint8_t raw, bool still) {
   const lp_learned_t before = *l;
   const lp_more_t more = k->more;
+  // (once, run, probe, quiet: for a locked profile)
+  uint8_t kept[1 + 3 * LP_KINDS];
+  _Static_assert(offsetof(lp_key_t, quiet) + LP_KINDS - offsetof(lp_key_t, once) == sizeof(kept),
+                 "once, run, probe and quiet lie together");
+  memcpy(kept, &k->once, sizeof(kept));
   // A key without early presses: its one point is the firm point
   const bool plain = (k->once & LP_ONCE_PLAIN) != 0;
   const int32_t limit = (int32_t)lp_speed_limit(l) * 16;
@@ -1754,7 +1776,7 @@ KP_SMALL static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t rt,
     // to.)
     const bool held =
         quick ? k->held_us >= LP_HOLD_US
-              : k->held_us >= LP_HOLD_FIRM_US && l->firm >= LP_FIRM_DEFAULT;
+              : k->held_us >= LP_HOLD_FIRM_US && lp_firm_at(k, l) >= LP_FIRM_DEFAULT;
     k->holding = false;
     if (shallow)
       k->outcome = held ? LP_OUT_MEANT : LP_OUT_MISCLICK;
@@ -1805,6 +1827,16 @@ KP_SMALL static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t rt,
         k->more.ev[i]--;
   }
   k->in_stroke = false;
+  if (kept[0] & LP_ONCE_LOCKED) {
+    // Locked: the counts went on, what the key learned and what it was on
+    // the way to did not (a trial noted here would take a step back after
+    // the lock that the key never took)
+    *l = before;
+    k->more = more;
+    memcpy(&k->once, kept, sizeof(kept));
+    k->changed = 0;
+    return false;
+  }
   return lp_changed(k, &before, l, &more);
 }
 
@@ -1834,7 +1866,7 @@ KP_SMALL bool lp_mark_missed(lp_key_t *k, lp_learned_t *l) {
   if (!plain && l->speed > LP_SPEED_MIN)
     l->speed--;
   else
-    l->firm = lp_firm_down(l->firm, LP_FIRM_MIN);
+    l->firm = lp_firm_down((uint8_t)lp_firm_at(k, l), LP_FIRM_MIN);
   return memcmp(&before, l, sizeof(before)) != 0 ||
          memcmp(&more, &k->more, sizeof(more)) != 0;
 }
@@ -1986,28 +2018,23 @@ bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t rt,
   const lp_in_t in = {raw,           rt,          st->pressed,    st->by_intent,
                       st->held_back, st->repress, st->speed.last, st->down_us};
   k->once &= (uint8_t)~LP_ONCE_PLAIN;
+  k->cap = 0;
   return lp_scan(k, l, &in, now_us);
 }
 
 bool lp_feed_plain(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t own,
                    uint8_t rt, bool pressed, int32_t speed, uint32_t held_us,
                    uint32_t now_us) {
-  bool changed = false;
-  if (!(k->more.back & LP_STARTED)) {
-    // Its first stroke since it learns: a key set lower than the learner's
-    // start begins at its own point
-    k->more.back |= LP_STARTED;
-    if (own < l->firm)
-      l->firm = own;
-    changed = true;
-  }
   const uint32_t down_us = now_us - held_us;
   const lp_in_t in = {raw, rt, pressed, false, false,
                       // (pressed again later than the stroke's first press)
                       k->fired && (int32_t)(down_us - k->fire_us) > 1000,
                       speed, down_us};
   k->once |= LP_ONCE_PLAIN;
-  return lp_scan(k, l, &in, now_us) || changed;
+  // (never deeper than the point its owner set, and the next step lower
+  // starts there: lp_firm_most, lp_firm_at)
+  k->cap = own;
+  return lp_scan(k, l, &in, now_us);
 }
 
 //--------------------------------------------------------------------+

@@ -875,10 +875,6 @@ SOUL_COLD ROOM_COLD static void soul_lp_load(void) {
 #if !defined(SOUL_NO_LOWEST)
     const uint8_t *rec = soul_more_saved(i);
     lp_load(&soul_lp_keys[i], (const lp_more_t *)rec);
-    // (no room for the block: a point that was learned is not taken for a
-    // fresh one, which a plain key would start again from its own point)
-    if (!SOUL_MORE_KEPT && soul_lp_learned[i].firm != LP_FIRM_DEFAULT)
-      soul_lp_keys[i].more.back |= LP_STARTED;
     intent_state[i].trust = (uint8_t)M_MIN(rec[sizeof(lp_more_t)], SOUL_TRUST_MOST);
 #endif
   }

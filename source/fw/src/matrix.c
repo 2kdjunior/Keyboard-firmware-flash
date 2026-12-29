@@ -3201,6 +3201,7 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
       const lp_more_t more = soul_lp_keys[i].more;
       // (4.0: with the let-go distance it plays with: Rapid Trigger's, or
       // the lift, which lets go a unit sooner)
+      lp_lock(&soul_lp_keys[i], frame_lp_frozen);
       if (lp_feed(&soul_lp_keys[i], &soul_lp_learned[i], raw_distance,
                   rt_off || !actuation->rt_down
                       ? (uint8_t)(soul->it_lift - 1)
@@ -3370,6 +3371,7 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
     const lp_learned_t before = soul_lp_learned[i];
     const lp_more_t more = soul_lp_keys[i].more;
     const bool rt_on = !rt_off && actuation->rt_down;
+    lp_lock(&soul_lp_keys[i], frame_lp_frozen);
     if (lp_feed_plain(&soul_lp_keys[i], &soul_lp_learned[i], raw_distance,
                       own_point,
                       !rt_on             ? 0
