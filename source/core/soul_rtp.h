@@ -52,6 +52,14 @@
 #if !defined(SOUL_RTP)
 #define SOUL_RTP 1
 #endif
+
+// 4.1: the pressure part on a floor that gives too little for a share of the
+// squash as well ("stiff", below). A firmware file with no room for it leaves
+// it out (keyboard.json _soul.defines SOUL_RTP_STIFF 0): such a key then has
+// the off-the-floor part only, as in 4.0, and the program is told so
+#if !defined(SOUL_RTP_STIFF)
+#define SOUL_RTP_STIFF 1
+#endif
 // Keys that can have it at once
 #if !defined(SOUL_RTP_SLOTS)
 #define SOUL_RTP_SLOTS 8
@@ -81,8 +89,19 @@
 #define RTP_SLOW 2
 // This far above the seat: off the floor
 #define RTP_OFF 12
-// A floor that gives less than this cannot be read
+// A floor that gives at least this is read by the share of the squash that
+// has gone (RTP_STEPS below)
 #define RTP_SQUASH_MIN 6
+// A floor that gives less ("stiff") is read by the smallest change its noise
+// allows. In sixteenths of the noise at step 0, a tenth more a step (4.4 and
+// 1.9 noises at the first step): this far under the held level in one level
+// (and three quarters of it in the level before), or in the mean of the last
+// few levels (the patient mean, about 4 ms)
+#define RTP_STIFF_FAST 56
+#define RTP_STIFF_MEAN 24
+// The noise is taken as at least this there (sixteenths of a count): a change
+// of about one count is one step of the converter, whatever the noise
+#define RTP_QUIET_MIN 12
 // After a pressure let-go: the push is back when the reading has come back by
 // this share of the squash (sixteenths), at least RTP_BACK_MIN
 #define RTP_BACK 6
@@ -106,9 +125,11 @@
 // After this many let-gos a floor that still reads too stiff is called stiff
 #define RTP_SEATS_STIFF 16
 // The check time after a pressure let-go: twice what it usually leads by
-// and 8 ms, within these (ms)
+// and 8 ms, within these (ms). On a stiff floor the call comes as the stem is
+// about to leave: twice the lead and 4 ms, from RTP_CHECK_STIFF_MS
 #define RTP_CHECK_MIN_MS 16u
 #define RTP_CHECK_MAX_MS 40u
+#define RTP_CHECK_STIFF_MS 6u
 
 // `live` for rtp_step
 enum {
@@ -139,6 +160,7 @@ enum {
   RTP_B_FAST = 1u << 2,    // the last level rose fast
   RTP_B_FIRED = 1u << 3,   // rule 2 called this press's let-go
   RTP_B_OUT = 1u << 4,     // let go by this feature (the key reads up)
+  RTP_B_STIFF = 1u << 5,   // rule 2 called it the stiff floor's way
 };
 
 typedef struct {
@@ -157,7 +179,11 @@ typedef struct {
   uint8_t wrongs; // let-gos taken back, in all (stops at 255)
   int8_t trim;    // added to `step` (a learner outside may set it), -2..+2
   uint8_t key1;   // the key + 1; 0 = the slot is free
-  uint8_t zero;
+  // Like `noise`, the same wander, as a long and exact mean (128 levels):
+  // what a stiff floor's smallest change is sized by. (`noise` is a short
+  // mean in whole sixteenths. It sticks up to half a count off, and the sizes
+  // it sets were found with that)
+  uint8_t quiet;
   // --- This press (cleared when it ends) ---
   uint8_t state;
   uint8_t bits;
@@ -171,10 +197,14 @@ typedef struct {
   uint16_t off_at;  // when the stem left the floor
   uint16_t prev;
   uint16_t held;
-  uint16_t low;  // the lowest level since rule 2 fired
-  uint16_t slow; // the last quiet level on the floor (a seat, if a let-go follows)
+  // Held: the patient mean, how far the last levels lie under `held`, x4
+  // (signed). After rule 2 fired: the lowest level since
+  uint16_t low;
+  uint16_t
+      slow; // the last quiet level on the floor (a seat, if a let-go follows)
   uint16_t ring[RTP_RING];
   uint8_t have, ms, settle;
+  uint8_t quiet_lo; // learned: `quiet`, the part under one (x256)
 } rtp_slot_t;
 // The first bytes of a slot, as they are, are what a program is told about a
 // key (seat ... bits): this layout is part of the protocol

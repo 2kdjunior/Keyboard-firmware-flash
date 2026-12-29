@@ -46,7 +46,7 @@ void rtp_forget(rtp_slot_t *s) {
   s->trim = trim;
   s->bits = bits;
   s->step = RTP_STEP_FIRST;
-  s->noise = RTP_NOISE_FIRST;
+  s->noise = s->quiet = RTP_NOISE_FIRST;
 }
 
 rtp_slot_t *rtp_take(uint32_t key) {
@@ -165,7 +165,7 @@ static RTP_COLD void rtp_end(rtp_slot_t *s, uint32_t in, uint16_t now) {
     }
   }
   memset((uint8_t *)s + offsetof(rtp_slot_t, state), 0,
-         sizeof(*s) - offsetof(rtp_slot_t, state));
+         offsetof(rtp_slot_t, quiet_lo) - offsetof(rtp_slot_t, state));
 }
 
 // A level is full (or the press starts or ends): the rules
@@ -216,13 +216,54 @@ static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
     s->bits |= RTP_B_SEEN;
   }
 
+  // Rule 2, once this hold has a held level. How far under it the level is,
+  // and how far it must be for a let-go
+  const int32_t drop = (int32_t)s->held - (int32_t)level;
+  const int32_t squash = (int32_t)s->held - seat;
+  // (a call that is being checked stays what it was: the noise moves on)
+  const bool stiff =
+      SOUL_RTP_STIFF && (s->state == RTP_FIRED ? (s->bits & RTP_B_STIFF) != 0
+                                               : squash < squash_min);
+  // How much of the squash must be gone (sixteenths), by step: 50 to 81%
+  int32_t step = (int32_t)s->step + s->trim;
+  step = step < 0 ? 0 : step >= RTP_STEPS ? RTP_STEPS - 1 : step;
+  int32_t need = squash * (8 + step) / 16, patient = 0;
+  int32_t mean = (int16_t)s->low;
+  if (stiff) {
+    // A stiff floor, or a seat that is not known well: the squash is too
+    // small to take a share of. The share of all it can be (the squash and
+    // how far the seats lie apart), and no less than the smallest change the
+    // noise allows: in one level, or in the patient mean (a step makes these
+    // stricter, as it does the share)
+    const int32_t n1 = (s->quiet < RTP_QUIET_MIN   ? RTP_QUIET_MIN
+                        : s->quiet > RTP_NOISE_MAX ? RTP_NOISE_MAX
+                                                   : s->quiet) *
+                       (8 + step);
+    need = patient = (squash + 8 * (int32_t)s->spread) * (8 + step) / 16;
+    if (patient < RTP_STIFF_MEAN * n1 / 128)
+      patient = RTP_STIFF_MEAN * n1 / 128;
+    if (need < RTP_STIFF_FAST * n1 / 128)
+      need = RTP_STIFF_FAST * n1 / 128;
+    // The patient mean: how far the last few levels lie under the held one
+    if (s->held && s->state >= RTP_HOLD && s->state <= RTP_FIRED) {
+      // (x4; a level far off is a key on its way, not a mean)
+      const int32_t d4 = 4 * (drop > 2000 ? 2000 : drop < -2000 ? -2000 : drop);
+      mean += (d4 - mean) / 4;
+      s->low = (uint16_t)mean;
+    }
+  } else if (s->state == RTP_HOLD) {
+    s->low = 0;
+  }
+
   switch (s->state) {
   case RTP_LAND:
     if (!on_floor) {
       s->state = RTP_IDLE;
     } else if (d < slow && d > -slow) {
-      if (++s->settle >= RTP_SETTLE_MS)
+      if (++s->settle >= RTP_SETTLE_MS) {
         s->state = RTP_HOLD;
+        s->low = 0;
+      }
     } else {
       s->settle = 0;
     }
@@ -232,6 +273,12 @@ static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
     // How much the level wanders here, of itself
     const int32_t a = d < 0 ? -d : d;
     s->noise = (uint8_t)((15 * (int32_t)s->noise + (a > 48 ? 48 : a) + 8) / 16);
+    if (SOUL_RTP_STIFF) {
+      int32_t nz = (int32_t)s->quiet << 8 | s->quiet_lo;
+      nz += (((a > 48 ? 48 : a) << 8) - nz) / 128;
+      s->quiet = (uint8_t)(nz >> 8);
+      s->quiet_lo = (uint8_t)nz;
+    }
     s->acc += level;
     if (++s->ms >= RTP_BLOCK_MS) {
       s->at = (uint8_t)((s->at + 1u) % RTP_RING);
@@ -249,22 +296,24 @@ static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
       rtp_left(s, now, live1 && fast);
       break;
     }
-    if (!seat || !s->held || (in & RTP_IN_VETO))
+    // (not for a hold that hangs above its seat: that stem is on the spring,
+    // not on the floor)
+    if (!seat || !s->held || (in & RTP_IN_VETO) ||
+        squash <
+            (SOUL_RTP_STIFF ? -(slow + 8 * (int32_t)s->spread) : squash_min))
       break;
-    const int32_t squash = (int32_t)s->held - seat;
-    if (squash < squash_min)
-      break;
-    // How much of the squash must be gone (sixteenths), by step: 50 to 81%
-    int32_t step = (int32_t)s->step + s->trim;
-    step = step < 0 ? 0 : step >= RTP_STEPS ? RTP_STEPS - 1 : step;
-    const int32_t need = squash * (8 + step) / 16;
-    if ((int32_t)s->held - (int32_t)level >= need &&
-        (int32_t)s->held - (int32_t)before >= need * 3 / 4) {
+    if ((drop >= need && (int32_t)s->held - (int32_t)before >= need * 3 / 4) ||
+        (stiff && mean >= 4 * patient)) {
       // Most of the push has gone, and quickly: the finger is leaving
       s->state = RTP_FIRED;
-      s->bits |= RTP_B_FIRED;
+      s->bits = (uint8_t)((s->bits & ~RTP_B_STIFF) | RTP_B_FIRED |
+                          (stiff ? RTP_B_STIFF : 0));
       s->fire = now;
-      s->low = level;
+      // (stiff: the mean starts from this level if that is further down, so
+      // that a call by one level is not taken back for a mean that lags)
+      s->low = !stiff            ? level
+               : mean > 4 * drop ? (uint16_t)mean
+                                 : (uint16_t)(4 * drop);
       if ((in & RTP_LIVE_PRESSURE) && (s->flags & RTP_ON))
         s->bits |= RTP_B_OUT;
     }
@@ -272,20 +321,22 @@ static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
   }
 
   case RTP_FIRED: {
-    if (level < s->low)
+    if (!stiff && level < s->low)
       s->low = level;
     // (ticks: a quarter ms)
-    uint32_t check = 2u * s->lead + 32u;
+    const uint32_t least = 4u * (stiff ? RTP_CHECK_STIFF_MS : RTP_CHECK_MIN_MS);
+    uint32_t check = 2u * s->lead + (stiff ? 16u : 32u);
     check = !s->lead || check > 4u * RTP_CHECK_MAX_MS ? 4u * RTP_CHECK_MAX_MS
-            : check < 4u * RTP_CHECK_MIN_MS           ? 4u * RTP_CHECK_MIN_MS
+            : check < least                           ? least
                                                       : check;
-    int32_t back = ((int32_t)s->held - seat) * RTP_BACK / 16;
+    int32_t back = squash * RTP_BACK / 16;
     if (back < RTP_BACK_MIN * q)
       back = RTP_BACK_MIN * q;
     if (!on_floor)
       // The stem has left: it was a let-go
       rtp_left(s, now, live1 && fast);
-    else if ((int32_t)level - (int32_t)s->low >= back ||
+    else if ((stiff ? mean < 2 * (patient < need ? patient : need)
+                    : (int32_t)level - (int32_t)s->low >= back) ||
              (uint16_t)(now - s->fire) >= check)
       // The push is back: pressed again, by the finger. Or the stem still
       // sits on the floor: it never was a let-go

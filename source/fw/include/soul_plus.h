@@ -24,6 +24,9 @@ enum {
   // Rule 2 (pressure) never lets go: off the floor only
   SOUL_RTP_NO_PRESSURE = 1u << 0,
   SOUL_RTP_OPTS = 0x01,
+  // In the answer only (4.1), never saved or set: this firmware has the
+  // pressure part on a stiff floor too (SOUL_RTP_STIFF)
+  SOUL_RTP_HAS_STIFF = 1u << 7,
 };
 
 // Command 0xBF. in [1]: 0 read ([2] the first slot wanted) / 1 forget ([2]

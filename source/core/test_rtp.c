@@ -47,6 +47,12 @@ typedef struct {
   uint8_t live;
   bool veto;
   bool dip;          // the push dips to nothing and comes straight back, once
+  double hold_ms;    // held this long before the let-go (0: 130 ms)
+  double shift;      // 60 ms into the hold the reading falls by this many
+                     // counts for 100 ms, with no change of the push (a
+                     // neighbouring key, the finger rolling on the cap)
+  double lift_ms;    // the stem takes this long to come up 4 mm (0: 10 ms),
+                     // from rest: slowly at first
 } finger_t;
 
 typedef struct {
@@ -59,7 +65,10 @@ typedef struct {
 
 // The reading `ms` into a tap. *drain: when the last drain starts
 static double reading(const finger_t *f, double ms, double *drain) {
-  const double hold = 130.0, dip = f->dip ? f->drain_ms + 5.0 + 120.0 : 0.0;
+  const double hold = f->hold_ms > 0 ? f->hold_ms : 130.0;
+  const double dip = f->dip ? f->drain_ms + 5.0 + 120.0 : 0.0;
+  const double shift =
+      f->shift != 0 && ms >= 70.0 && ms < 170.0 ? f->shift : 0.0;
   *drain = 10.0 + hold + dip;
   if (ms < 8.0)
     return REST + (SEAT - REST) * ms / 8.0;
@@ -74,12 +83,13 @@ static double reading(const finger_t *f, double ms, double *drain) {
     return SEAT + f->squash;
   }
   if (ms < *drain)
-    return SEAT + f->squash;
+    return SEAT + f->squash - shift;
   const double t = ms - *drain;
   if (t < f->drain_ms)
     return SEAT + f->squash * (1.0 - t / f->drain_ms);
-  // (4 mm in 10 ms)
-  const double r = SEAT - (SEAT - REST) * (t - f->drain_ms) / 10.0;
+  // (4 mm in 10 ms; or from rest, as a stem does that a finger lets up)
+  const double u = (t - f->drain_ms) / (f->lift_ms > 0 ? f->lift_ms : 10.0);
+  const double r = SEAT - (SEAT - REST) * (f->lift_ms > 0 ? u * u : u);
   return r < REST ? REST : r;
 }
 
@@ -227,16 +237,83 @@ int main(void) {
   t = tap(s, &soft);
   CHECK("forgotten: as a new key, never later", !t.later && t.plus_ms <= t.usual_ms && t.back == 0);
 
-  // --- a stiff floor ---
+  // --- a stiff floor: it gives 2 counts. Too little to take a share of, so
+  // rule 2 goes by the smallest change the noise allows (the patient mean) ---
   finger_t stiff = soft;
   stiff.squash = 2;
+  stiff.lift_ms = 30;
   s = rtp_take(2);
-  n = learn(s, &stiff, 30);
-  CHECK("stiff floor: rule 2 never switches on", n == 0 && s->score == 0);
+  n = learn(s, &stiff, 40);
+  printf("stiff floor (2 counts): the pressure part is on after %d taps\n", n);
+  CHECK("stiff floor: rule 2 switches itself on all the same",
+        n > 0 && n <= 40);
+  lead = 0, least = 1e9;
+  for (int i = 0; i < 20; i++) {
+    t = tap(s, &stiff);
+    CHECK("stiff floor: never later, nothing taken back",
+          !t.later && t.plus_ms <= t.usual_ms + 1e-9 && t.back == 0);
+    lead += (t.usual_ms - t.plus_ms) / 20;
+    if (t.usual_ms - t.plus_ms < least)
+      least = t.usual_ms - t.plus_ms;
+  }
+  printf("  let-go sooner than the usual rules: mean %.2f ms, least %.2f ms\n",
+         lead, least);
+  CHECK("stiff floor: sooner on average", lead >= 2.0 && least >= 0.0);
   CHECK("stiff floor: said so", rtp_stiff(s));
-  t = tap(s, &stiff);
-  CHECK("stiff floor: never later, nothing taken back", !t.later && t.plus_ms <= t.usual_ms && t.back == 0);
-  printf("stiff floor: rule 1 lets go %.2f ms before the usual rules\n", t.usual_ms - t.plus_ms);
+  CHECK("stiff floor: no wrong one counted", s->wrongs == 0);
+  // Held for 20 s: the noise alone never lets it go
+  finger_t held = stiff;
+  held.hold_ms = 20000;
+  t = tap(s, &held);
+  CHECK("stiff floor: a long hold is never let go",
+        t.back == 0 && s->wrongs == 0 && !t.later);
+  // The reading falls by 4 counts with no change of the push, and stays:
+  // let go, taken back within the check time, counted
+  finger_t shifted = stiff;
+  shifted.shift = 4;
+  shifted.hold_ms = 300;
+  const uint8_t score3 = s->score, step3 = s->step;
+  t = tap(s, &shifted);
+  printf(
+      "  a shift of 4 counts: up for %.1f ms, score %u to %u, step %u to %u\n",
+      t.up_ms, score3, s->score, step3, s->step);
+  CHECK("stiff floor, a shift: the key goes down again by itself",
+        t.back >= 1 && s->wrongs >= 1);
+  CHECK("stiff floor, a shift: within the check time",
+        t.up_ms > 0 && t.up_ms <= RTP_CHECK_MAX_MS + 2);
+  CHECK("stiff floor, a shift: counted", s->score < score3 && s->step > step3);
+  CHECK("stiff floor, a shift: never later all the same",
+        !t.later && t.plus_ms <= t.usual_ms + 1e-9);
+  // ... and a key that keeps being shifted switches rule 2 off again
+  for (int i = 0; i < 8 && (s->flags & RTP_ON); i++)
+    tap(s, &shifted);
+  CHECK("stiff floor, shift after shift: rule 2 switches itself off",
+        !(s->flags & RTP_ON));
+
+  // --- a floor that gives nothing, and a stem that comes up from rest ---
+  finger_t rigid = soft;
+  rigid.squash = 0;
+  rigid.lift_ms = 30;
+  s = rtp_take(5);
+  n = learn(s, &rigid, 60);
+  printf("rigid floor (0 counts): the pressure part is %s",
+         n ? "on" : "not on after 60 taps\n");
+  if (n)
+    printf(" after %d taps\n", n);
+  lead = 0;
+  for (int i = 0; i < 20; i++) {
+    t = tap(s, &rigid);
+    CHECK("rigid floor: never later, nothing taken back",
+          !t.later && t.plus_ms <= t.usual_ms + 1e-9 && t.back == 0);
+    lead += (t.usual_ms - t.plus_ms) / 20;
+  }
+  printf("  let-go sooner than the usual rules: mean %.2f ms\n", lead);
+  CHECK("rigid floor: no wrong one counted", s->wrongs == 0);
+  held = rigid;
+  held.hold_ms = 20000;
+  t = tap(s, &held);
+  CHECK("rigid floor: a long hold is never let go",
+        t.back == 0 && s->wrongs == 0 && !t.later);
 
   // --- a key read once every 1.2 ms (no live reading) ---
   finger_t slow = soft;
