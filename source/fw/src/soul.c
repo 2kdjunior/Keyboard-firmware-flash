@@ -618,7 +618,10 @@ void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
   }
 #endif
 #if SOUL_EVENTS
-  if (pressed && !was_pressed) {
+  // (4.0: not a layer, menu or misclick key. The misclick key's own press,
+  // and Fn's before it, took the place of the key it was pressed for, so
+  // on the keyboard it never found one: only 0xB1 from the program did.)
+  if (pressed && !was_pressed && !soul_plain_key(key)) {
     soul_fire_last.key = (uint8_t)key;
     soul_fire_last.us = now_us;
   }

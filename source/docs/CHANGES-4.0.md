@@ -134,6 +134,8 @@ anything was built for release:
 
 - A locked profile still let a key's let-go distance grow. Locked now changes nothing.
 - The misclick and "missed it" keys did not reach a key that adjusts itself outside Lowest point mode.
+- The misclick key pressed on the keyboard never found a key that had fired without an early press: its own
+  press, and Fn's before it, took that key's place in the record. Only the same command sent by the program worked.
 - A half lift that did not let the key go, and the delay check's quick double presses, were taken for a
   bouncing finger and widened the let-go distance step by step.
 - A learned let-go distance more than 0.45 mm finer than the key's own was dropped at power-up.
