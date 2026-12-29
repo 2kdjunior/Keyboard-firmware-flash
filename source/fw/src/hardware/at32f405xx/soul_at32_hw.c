@@ -733,7 +733,7 @@ void sa_hw_finder_poll(void) {
   command_task();
 }
 
-void sa_hw_after_commit(const sa_block_t *b) {
+ROOM_COLD void sa_hw_after_commit(const sa_block_t *b) {
   // Every setting back to defaults: the default keymap and Key Print pairs
   // come from the block just written. The rest value calibrates down from
   // the top at every power-up; the travel is what the finder measured.

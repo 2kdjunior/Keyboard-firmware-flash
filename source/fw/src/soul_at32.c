@@ -63,6 +63,15 @@
 #define SA_SETUP
 #define SA_WALK
 #endif
+// The wiring block's checks (power-up, the key finder's commands) are small
+// already where SA_SETUP makes them so, and stay there as they were. Where it
+// does not (no chain, or not an ARM chip), a build that needs the room has
+// them small (soul_room.h)
+#if defined(SA_CHAIN) && defined(__arm__) && !defined(__clang__)
+#define SA_CHECK SA_SETUP
+#else
+#define SA_CHECK ROOM_COLD
+#endif
 
 static void put16(uint8_t *p, uint16_t v) {
   p[0] = (uint8_t)v;
@@ -147,7 +156,7 @@ static const uint8_t sa_adc_pin[16] = {
 // Pins the firmware never touches: USB (PA11, PA12, PB14, PB15), SWD (PA13,
 // PA14), the 32 kHz crystal (PC14, PC15). Only GPIOA..C and PD2 are used;
 // GPIOF carries the main crystal and BOOT0. Nor pins the lights hold.
-SA_SETUP ROOM_COLD static bool sa_pin_usable(uint8_t pin) {
+SA_CHECK static bool sa_pin_usable(uint8_t pin) {
   const uint8_t port = pin / 16, n = pin % 16;
   if (sl_pin_owned(pin))
     return false;
@@ -247,8 +256,7 @@ static uint32_t sa_addr_states(const sa_scan_t *s) {
 }
 
 // Every pin the scan drives, in one list
-SA_SETUP ROOM_COLD static uint32_t sa_control_pins(const sa_scan_t *s,
-                                                   uint8_t *out) {
+SA_CHECK static uint32_t sa_control_pins(const sa_scan_t *s, uint8_t *out) {
   uint32_t n = 0;
   for (uint32_t i = 0; i < s->num_addr && i < SA_MAX_ADDR; i++)
     out[n++] = s->addr[i];
@@ -265,8 +273,7 @@ SA_SETUP ROOM_COLD static uint32_t sa_control_pins(const sa_scan_t *s,
   return n;
 }
 
-SA_SETUP ROOM_COLD uint8_t sa_scan_validate(const sa_scan_t *s,
-                                            uint32_t *num_sites) {
+SA_CHECK uint8_t sa_scan_validate(const sa_scan_t *s, uint32_t *num_sites) {
 #if defined(SOUL_ONLY_WIRE)
   return SA_E_COUNTS; // this build knows SOULWIRE scans only
 #endif
@@ -322,7 +329,7 @@ static bool sa_site_ok(const sa_scan_t *s, uint16_t site) {
          SA_SITE_INPUT(site) < s->num_inputs;
 }
 
-SA_SETUP ROOM_COLD uint8_t sa_block_validate(const sa_block_t *b) {
+SA_CHECK uint8_t sa_block_validate(const sa_block_t *b) {
   if (memcmp(b->magic, SA_MAGIC, 8) != 0)
     return SA_E_MAGIC;
   if (b->size != sizeof(sa_block_t))
@@ -374,7 +381,7 @@ static const sa_block_t *sa_active;
 const sa_block_t *sa_block(void) { return sa_state == 1 ? sa_active : NULL; }
 uint8_t sa_block_state(void) { return sa_state; }
 
-SA_SETUP ROOM_COLD const sa_block_t *sa_block_written(void) {
+SA_CHECK const sa_block_t *sa_block_written(void) {
   const sa_block_t *b = sa_hw_page();
   if (sa_block_validate(b) != SA_OK ||
       sa_fnv1a(b, offsetof(sa_block_t, check)) != b->check)
