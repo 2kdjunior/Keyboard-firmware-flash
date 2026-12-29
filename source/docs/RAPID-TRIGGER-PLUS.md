@@ -62,9 +62,9 @@ when nearly all of the push is gone and the stem is about to leave the floor. So
 little sooner than the off-the-floor part would, not as much sooner as on a floor that gives.
 
 Everything else is as before. It starts by only counting and switches itself on when it would have
-been right 12 times. A let-go that was none is taken back within a few milliseconds, counted, and
-makes the key stricter. It is never later than Rapid Trigger alone. A key whose floor gives enough
-works exactly as in 4.0.
+been right 12 times. A let-go that was none is taken back as soon as the reading has come back
+(after 6 to 40 ms at the latest), counted, and makes the key stricter. It is never later than
+Rapid Trigger alone. A key whose floor gives enough works exactly as in 4.0.
 
 What it cannot do:
 
@@ -74,9 +74,10 @@ What it cannot do:
 - **Very quick let-gos on a rigid floor gain nothing more than in 4.0.** The finger is gone before
   there is a last moment to read. The pressure part then never proves itself and stays off, and
   after 64 let-gos the line under the switch says that it has found nothing to gain on that key.
-- **A reading shaken by something else can let such a key go for a few milliseconds.** A
-  neighbouring key pressed hard, or the finger rolling on the cap, can move the reading as much as
-  a finger that leaves. The key then lets go and comes back by itself. It counts each of those
+- **A reading shaken by something else can let such a key go for a moment.** A neighbouring key
+  pressed hard, or the finger rolling on the cap, can move the reading as much as a finger that
+  leaves. The key then lets go and comes back by itself: after about 9 ms in the PC's check, and
+  after 40 ms at the latest. It counts each of those
   ("taken back"), gets stricter, and switches its pressure part off by itself if it keeps
   happening. "Off the floor only" switches the pressure part off for the whole keyboard.
 - **A firmware file can be built without it** where the chip has no room (`"SOUL_RTP_STIFF": "0"`).
@@ -152,7 +153,8 @@ byte of its 0xBF answer has bit 7 clear). Which files of 4.1 are built that way 
 
 **No number here comes from a real keyboard.** 4.0 has had one try on a real keyboard: one key
 there showed "This key's floor gives too little for the pressure part", which is the reason for
-4.1. Nothing was measured in it, and 4.1 has not run on a real keyboard yet. What there is:
+4.1. No measurement from that try is in this document, and 4.1 has not run on a real keyboard
+yet. What there is:
 
 - **One real recording.** Replaying a recording of one key from an open-source analog keypad project
   (one tap, a silent switch), it let go 8 ms before Rapid Trigger at 0.1 mm. That is one key, one
