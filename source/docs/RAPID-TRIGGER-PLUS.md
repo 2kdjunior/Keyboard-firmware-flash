@@ -63,24 +63,28 @@ when nearly all of the push is gone and the stem is about to leave the floor. So
 little sooner than the off-the-floor part would, not as much sooner as on a floor that gives.
 
 Everything else is as before. It starts by only counting and switches itself on when it would have
-been right 12 times. A let-go that was none is taken back as soon as the reading has come back
-(after 6 to 40 ms at the latest), counted, and makes the key stricter. It is never later than
+been right 12 times (on a stiff floor "right" is 1 ms ahead of the stem leaving the floor, where a
+floor that gives asks for 2). A let-go that was none is taken back as soon as the reading has come
+back (after 6 to 40 ms at the latest), counted, and makes the key stricter. It is never later than
 Rapid Trigger alone. A key whose floor gives enough works as in 4.0. One thing differs: while
 such a key's resting place is not known well yet (the first let-gos, or after a quick tap), it is
-read the new way too. In the emulators that caught a few let-gos sooner than 4.0 and none later
-than the usual rules.
+read the new way too. On the PC that caught many let-gos sooner than 4.0 and none later than the
+usual rules.
 
 What it cannot do:
 
 - **A reading that does not move with the push at all cannot be read for pressure, by any
   firmware.** On such a key the only thing left to gain is that the moment the stem starts to rise
   is seen sooner.
-- **Very quick let-gos on a rigid floor gain nothing more than in 4.0.** The finger is gone before
-  there is a last moment to read. The pressure part then never proves itself and stays off, and
-  after 64 let-gos the line under the switch says that it has found nothing to gain on that key.
+- **Very quick let-gos on a rigid floor gain the least** (about 1 ms in the finger model). The
+  finger is nearly gone before there is a last moment to read. Where the pressure part never
+  proves itself it stays off, and after 64 let-gos the line under the switch says that it has
+  found nothing to gain on that key.
+- **A reading that drifts slowly gains less.** The key measures that drift as sway and asks for a
+  bigger drop: with a slow drift of one count the finger model has 0.2 to 0.6 ms left.
 - **A reading shaken by something else can let such a key go for a moment.** A neighbouring key
   pressed hard, or the finger rolling on the cap, can move the reading as much as a finger that
-  leaves. The key then lets go and comes back by itself: after about 9 ms in the PC's check, and
+  leaves. The key then lets go and comes back by itself: within 9 ms in the PC's checks, and
   after 40 ms at the latest. It counts each of those ("taken back") and gets stricter. And
   because the key measures how far its reading sways, shifts that keep coming stop being let-gos
   after the first one or two; if they do not, it switches its pressure part off by itself.
@@ -178,20 +182,20 @@ yet. What there is:
   stiff (in 4.0 only the off-the-floor part worked there).
 - **A stiff floor in 4.1, the rule on the PC** (`core/test_rtp.c`; a made-up stem, a reading that
   wanders by 1 count). A floor that gives 2 counts, and a stem that comes up from rest the way a
-  finger lets a key up (4 mm in 30 ms, slowly at first): the pressure part is on after 16 taps and
+  finger lets a key up (4 mm in 30 ms, slowly at first): the pressure part is on after 15 taps and
   lets go 4.4 ms before the usual rules, nothing is taken back, and a hold of 20 s is never let go.
-  A floor that gives 0 counts: on after 26 taps, 3.4 ms. A stem that jumps to full speed in the
+  A floor that gives 0 counts: on after 15 taps, 3.5 ms. A stem that jumps to full speed in the
   first instant (4 mm in 10 ms, a straight line): under 0.1 ms, which is too little to count, so
   the pressure part stays off as in 4.0. A reading that shifts by 4 counts with no change of the
-  push: the key lets go and is put down again after about 9 ms, and that is counted. Of 8 more
+  push: the key lets go and is put down again after about 8 ms, and that is counted. Of 8 more
   such shifts none lets the key go, because the key has measured the sway by then; after 40 calm
-  taps it is back at 4.4 ms.
+  taps the sway is down again and the gain is 3.4 ms.
 - **A stiff floor in 4.1, the finger model on the PC** (`core/bench/rtp_bench.c`; a reading that
-  wanders by 1.5 counts). Stiff floors with let-gos that take 30 to 80 ms: 1.1 to 2.5 ms sooner
-  than plain Rapid Trigger at 0.1 mm, and 0.4 to 2.0 ms with slow noise added to the reading. Very
-  quick let-gos (10 to 30 ms) on a rigid floor: 0.3 to 0.6 ms, no more than 4.0. Wrong calls: none
-  in 1,600 let-gos without the slow noise, up to 0.4 % with it. Holds of 200 s each, calm to
-  restless: no held key let go on the stiff floors.
+  wanders by 1.5 counts). Stiff floors with let-gos that take 30 to 80 ms: 1.1 to 2.3 ms sooner
+  than plain Rapid Trigger at 0.1 mm; with slow noise added to the reading 0.9 to 2.0 ms (0.3
+  counts), 0.7 to 1.3 (0.5) and 0.2 to 0.6 (1 count). Very quick let-gos (10 to 30 ms) on a rigid
+  floor: 0.8 to 1.3 ms. Wrong calls: none in 1,600 let-gos without the slow noise, up to 0.4 %
+  with it. Holds of 200 s each, calm to restless: no held key let go on the stiff floors.
 - **A stiff floor in 4.1, the whole key pipeline on the PC** (the scan, the filter and the key
   rules as the firmware has them; `fw/keyboards/soul-at32/tests/sa_rtplus_run.sh`). What the
   pressure part adds to the off-the-floor part's own gain, and the held keys, are in
@@ -267,7 +271,7 @@ A row (18 bytes, the start of `rtp_slot_t`):
 | 12 | wrongs | let-gos taken back, in all; stops at 255 |
 | 13 | trim | signed, -2 to +2, added to step |
 | 14 | key + 1 | 0 = the slot is free |
-| 15 | sway | 4.1: how far the mean of the last few levels wanders under the held level in a hold on a stiff floor, as a long and exact mean (128 levels), in 1/64 of a count. What a stiff floor's let-go is sized by. 64 (one count) after a forget. Always 0 in 4.0 |
+| 15 | sway | 4.1: how far the mean of the last few levels wanders under the held level in a hold on a stiff floor, as a long mean that goes up over about 128 levels and comes down over about 256, in 1/64 of a count. What a stiff floor's let-go is sized by. 64 (one count) after a forget. Always 0 in 4.0 |
 | 16 | state | of this press: 0 idle, 1 landing, 2 held on the floor, 3 a pressure let-go being checked, 4 off the floor |
 | 17 | bits | of this press: bit 0 pressed by the usual rules, bit 3 the pressure part called this press's let-go, bit 4 let go by Rapid Trigger + right now, bit 5 (4.1) that call was made the stiff floor's way, bit 6 (4.1) a call of this press was taken back and the hold is settling again. Bits 1 and 2 are the firmware's own |
 
@@ -296,17 +300,25 @@ test above without the seats). If it is, with sw = sway (taken as at least 15) x
   held level. The key lets go when that mean is at least patient, or when the level is at least
   need under the held level and the level before was at least three quarters of need under it
 - sway is the long mean of how far the patient mean lies from zero while the key is held (a mean
-  that is half way to a let-go counts as that and no more). So the let-go sizes are 6.25 and
-  13.75 times the key's own sway at step 2
+  that is half way to a let-go counts as that and no more). It goes up over about 128 levels and
+  comes down over about 256: a measure that followed every lull let a held key go in the next
+  unrest. So the let-go sizes are 6.25 and 13.75 times the key's own sway at step 2
 - with step 2 and a calm key (sway 15 or less) that is 1.5 counts in the mean, or 3.2 counts in
   one level. These least sizes are fixed on purpose: a neighbouring key's magnet moves a reading
   by about half a count
-- the check time after such a call is twice the lead plus 4 ms, at least 6 and at most 40 ms. It
-  is taken back when the mean has come back under half of what it took, or when that time passes
-  with the stem still on the floor
+- the check time after such a call is twice the lead plus 4 ms, at least 6 and at most 40 ms,
+  where the key's seats lie close (spread <= 12, as the off-the-floor part asks). Where they lie
+  further apart the seat is not known, the call can come early in the let-go, and the check is
+  4.0's: twice the lead plus 8 ms, at least 16. It is taken back when the mean has come back under
+  half of what it took, or when that time passes with the stem still on the floor
+- such a call counts as seen early (score, lead) when it led by 1 ms; a call made by the share
+  needs 2 ms, as in 4.0
 - what a key measures (seat, squash, noise, sway) still follows while learning is locked
 
-A key whose squash is not under that least is read as in 4.0.
+A hold whose squash is not under that least is read as in 4.0, with one more condition: on a key
+that has learned a squash under 4 counts (byte 3) and reads stiff by the test above, the share is
+taken as at least 5 x sw / 32. One hold of a stiff key that reads a little more does not let go on
+less than the key sways by.
 
 **Sharing and backups.** A profile file, a share code, the kept copies and Undo carry the switch
 per key (`rtPlus`). Put on a keyboard that can have it on fewer keys, the first keys by number keep

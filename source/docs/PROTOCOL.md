@@ -264,7 +264,7 @@ one bit in a row. All three are 0 on 4.0.
   [7] step 0..5 [8] seats [9] flags, bit 0 = the pressure part is on [10] clean [11] odd
   [12] let-gos taken back (stops at 255) [13] trim, signed -2..+2 [14] key + 1, 0 = the slot is free
   [15] sway (4.1): how far the mean of the last few levels wanders under the held level in a hold
-  on a stiff floor, a long and exact mean over 128 levels, 1/64 of a count; 64 after a forget;
+  on a stiff floor, a long mean (up over about 128 levels, down over about 256), 1/64 of a count; 64 after a forget;
   always 0 on 4.0 [16] state and [17] bits of
   this press (bit 0 pressed, bit 3 the pressure part called this press's let-go, bit 4 let go by
   Rapid Trigger +, bit 5 (4.1) that call was made the stiff floor's way, bit 6 (4.1) a call of

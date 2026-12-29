@@ -11,17 +11,20 @@
 //     and nothing is written, from the box or from Soul's card.
 //  G. The saved copy of one Magger60 does not go on another one, from the
 //     stock firmware or from Soul.
+//  H. An MCHOSE Ace 68 Turbo 8K: the same box under its own name and IDs, its
+//     own copy (the Magger60's stays), Soul on, the stock firmware back; a chip
+//     laid out otherwise is saved to look at only.
 // usage: PORT=8741 node app/tests/nations_ui.cjs   (app served by app/run.py)
 const { chromium } = require("playwright");
 const PORT = process.env.PORT || 8768;
 const URL = `http://127.0.0.1:${PORT}/?boxes`;
 
-const mock = (flaky) => {
+const mock = ({ flaky, turbo } = {}) => {
   const L = { connect: [], disconnect: [] };
   const devs = {};
   const hidDev = (kb, vendorId, productId, collections) => {
     const on = [];
-    return { vendorId, productId, productName: "Magger60 HE", collections, opened: false,
+    return { vendorId, productId, productName: turbo ? "Ace68 Turbo" : "Magger60 HE", collections, opened: false,
       async open() { this.opened = true; },
       addEventListener: (t, f) => t === "inputreport" && on.push(f),
       removeEventListener: (t, f) => { const i = on.indexOf(f); if (i >= 0) on.splice(i, 1); },
@@ -47,10 +50,12 @@ const mock = (flaky) => {
   };
   window.__ready = (async () => {
     const F = await import("/fake_nations.mjs");
-    const chip = F.makeChip();
-    const kb = new F.FakeMagger60(F.makeChip(), flaky ? { flakyAt: 0x30000 } : {});
-    devs.stock = hidDev(kb, 0x19f5, 0xfb49, [{ usagePage: 1, usage: 6 }, { usagePage: 1, usage: 0 }]);
-    devs.boot = hidDev(kb, 0x19f5, 0xaf1f, [{ usagePage: 0xff00, usage: 1 }]);
+    const { BOARDS } = await import("/nations.mjs");
+    const board = BOARDS.find((x) => x.id === (turbo ? "turbo8k" : "magger60")), how = turbo ? { board, tail: 0x158, seed: 8 } : {};
+    const chip = F.makeChip(how);
+    const kb = new F.FakeMagger60(F.makeChip(how), { board, ...(flaky ? { flakyAt: 0x30000 } : {}) });
+    devs.stock = hidDev(kb, board.vid, board.pid, [{ usagePage: 1, usage: 6 }, { usagePage: 1, usage: 0 }]);
+    devs.boot = hidDev(kb, board.bootVid, board.bootPid, [{ usagePage: 0xff00, usage: 1 }]);
     // another Magger60, in update mode: plugged in when window.__other is set
     window.__kb2 = new F.FakeMagger60(F.makeChip({ seed: 9 }), { mode: "boot" });
     devs.other = hidDev(window.__kb2, 0x19f5, 0xaf1f, [{ usagePage: 0xff00, usage: 1 }]);
@@ -61,11 +66,11 @@ const mock = (flaky) => {
 (async () => {
   const ok = (c, m) => { if (!c) { console.log("FAIL", m); process.exitCode = 1; } else console.log("ok  ", m); };
   const b = await chromium.launch();
-  const page = async (flaky = false) => {
+  const page = async (flaky = false, turbo = false) => {
     const p = await b.newPage({ viewport: { width: 1180, height: 1100 } });
     p.errs = [];
     p.on("pageerror", (e) => p.errs.push(String(e)));
-    await p.addInitScript(mock, flaky);
+    await p.addInitScript(mock, { flaky, turbo });
     await p.goto(URL);
     await p.evaluate(() => window.__ready);
     await p.evaluate(() => localStorage.removeItem("soulhe-nations-chip"));
@@ -158,6 +163,40 @@ const mock = (flaky) => {
     await act(w, "window.__kb", "stock Luminkey firmware back");
     ok(await w.evaluate(() => window.__kb.mode === "stock" && window.__kb.flash.subarray(0x8000).every((v, i) => v === window.__chip[0x8000 + i])), "G: on its own keyboard it does: " + (await said(w)));
     ok(w.errs.length === 0, "G: no page errors " + w.errs.join(" | "));
+    await w.close();
+  }
+  // H
+  {
+    const w = await page(false, true);
+    await w.evaluate(() => { localStorage.setItem("soulhe-nations-chip", "null"); });
+    const t = await w.textContent("#nationscard");
+    ok(/MCHOSE Ace 68 Turbo 8K/.test(t) && !/Luminkey|Magger60/.test(t) && !(await w.$("#nxinstall")), "H: the box is about the MCHOSE Ace 68 Turbo 8K");
+    // laid out otherwise: a file to look at, no install
+    await w.evaluate(() => { window.__kb.flash[0x50000] = 0; });
+    await w.click("#nxsave");
+    await msg(w, "to find out why|both reads matched");
+    const odd = await w.evaluate(() => window.__saved.map((x) => x.name).join());
+    ok(/to find out why/.test(await said(w)) && odd === "Ace68Turbo8K-to-look-at.bin" && !(await w.$("#nxinstall")) && !(await w.evaluate(() => localStorage.getItem("soulhe-nations-chip-turbo8k"))), "H: a chip laid out otherwise is saved to look at, no install offered: " + (await said(w)).slice(0, 80));
+    await w.evaluate(() => { window.__kb.flash.set(window.__chip); window.__saved.length = 0; });
+    await save(w);
+    const kept = await w.evaluate(() => ({ names: window.__saved.map((x) => x.name).join(), own: !!localStorage.getItem("soulhe-nations-chip-turbo8k"), other: localStorage.getItem("soulhe-nations-chip") }));
+    ok(/^Ace68Turbo8K-whole-chip-[0-9a-f]{8}\.bin$/.test(kept.names) && kept.own && kept.other === "null", "H: its copy has its own name and place " + kept.names);
+    // the box follows the keyboard: a Magger60 instead has no word of this one on its card
+    await w.evaluate(async () => { window.__turbo = window.__kb; window.__kb = null; window.__other = null; const N = navigator.hid.getDevices; navigator.hid.getDevices = async () => (window.__kb ? N() : [{ vendorId: 0x19f5, productId: 0xfb49, collections: [{ usagePage: 1, usage: 0 }] }]); await (await import("/nationsui.mjs")).renderNations(); });
+    const mg = await w.textContent("#nationscard");
+    ok(/Magger60 HE/.test(mg) && !/Turbo|both reads/.test(mg) && !(await w.$("#nxinstall")), "H: a Magger60 plugged in instead: its own box, no install from the Turbo's copy");
+    await w.evaluate(async () => { window.__kb = window.__turbo; await (await import("/nationsui.mjs")).renderNations(); });
+    await w.waitForSelector("#nxinstall");
+    await w.click("#nxinstall");
+    await msg(w, "Soul N32H HE is on|problem|missing|Nothing");
+    ok(/ready-made key map/.test(await said(w)) && await w.evaluate(() => window.__kb.mode === "soul" && !window.__kb.forbidden.length && !window.__kb.violations), "H: Soul on through 3837:3029, next step is the ready-made key map: " + (await said(w)).slice(0, 80));
+    const back = await w.evaluate(async (link) => {
+      const m = await import("/nationsui.mjs"), acts = m.nationsSoulActions(eval(link)(window.__kb), { board: 1 });
+      await acts.find(([x]) => x === "Put the stock MCHOSE firmware back")[1]();
+      return { mode: window.__kb.mode, same: window.__kb.flash.subarray(0x8000).every((v, i) => v === window.__chip[0x8000 + i]), bad: window.__kb.forbidden.length, names: acts.map(([x]) => x).join() };
+    }, soulLink);
+    ok(back.mode === "stock" && back.same && !back.bad && !/Luminkey/.test(back.names), "H: the stock MCHOSE firmware is back byte for byte: " + (await said(w)));
+    ok(w.errs.length === 0, "H: no page errors " + w.errs.join(" | "));
     await w.close();
   }
   await b.close();
