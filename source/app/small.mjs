@@ -15,6 +15,8 @@ const GONE = {
   neighbours: ["#gd-neighbour"],
   extras: ["#cardqs", "#cardmt", "#gd-misclick"],
 };
+// (4.0: the full Soul for the N32G43x leaves only the gamepad out)
+export const padNote = "This keyboard's Soul has no gamepad: its chip has no room for it beside everything else.";
 export const smallNote = "This keyboard runs the small Soul, because its chip or its maker's updater has no room for the full one. Some features are left out: lights, the gamepad, macros, full press, Quick Stop, Multi-tap and Lowest point mode.";
 
 // Soul AT32 on chips with no room for everything comes as two files

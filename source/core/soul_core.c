@@ -1526,7 +1526,7 @@ static void lp_back_set(lp_key_t *k, uint32_t kind, uint32_t back) {
 
 // A press that should have fired and did not: what spoke for a strict kind
 // is forgotten
-static void lp_forgive(lp_key_t *k, uint32_t kind) {
+KP_SMALL static void lp_forgive(lp_key_t *k, uint32_t kind) {
   k->once &= (uint8_t)~(1u << kind);
   k->probe[kind] = 0;
   k->more.ev[kind] = 0;
@@ -1549,7 +1549,7 @@ static bool lp_seen(lp_key_t *k, uint32_t kind, uint32_t v) {
 
 // One step of a kind, up (stricter, deeper, wider) or down. `rt`: the Rapid
 // Trigger distance in use. False at the end of the kind's range.
-static bool lp_move(lp_key_t *k, lp_learned_t *l, uint32_t kind, bool up,
+KP_SMALL static bool lp_move(lp_key_t *k, lp_learned_t *l, uint32_t kind, bool up,
                     uint32_t rt) {
   if (kind == LP_K_SPEED) {
     if (up ? l->speed >= LP_FIRM_ONLY : l->speed <= LP_SPEED_MIN)
@@ -1572,7 +1572,7 @@ static bool lp_move(lp_key_t *k, lp_learned_t *l, uint32_t kind, bool up,
 
 // A clean press for a kind: after a run of them the kind goes a step lower,
 // unless what the key did that was no press is in the way
-static void lp_good(lp_key_t *k, lp_learned_t *l, uint32_t kind, uint32_t rt) {
+KP_SMALL static void lp_good(lp_key_t *k, lp_learned_t *l, uint32_t kind, uint32_t rt) {
   const uint32_t back = lp_back(k, kind);
   // Over where the key starts (misclicks took it there): it comes back a
   // step after LP_QUIET clean presses, as it always did, whatever it has
@@ -1609,7 +1609,7 @@ static void lp_good(lp_key_t *k, lp_learned_t *l, uint32_t kind, uint32_t rt) {
 // with. At or over its start one alone can be chance: there it takes a
 // second within LP_WINDOW presses. Each step back up makes the kind more
 // careful.
-static void lp_bad(lp_key_t *k, lp_learned_t *l, uint32_t kind, uint32_t rt) {
+KP_SMALL static void lp_bad(lp_key_t *k, lp_learned_t *l, uint32_t kind, uint32_t rt) {
   const uint8_t bit = (uint8_t)(1u << kind);
   const bool again = (k->once & bit) && k->quiet[kind] < LP_WINDOW;
   const bool low = kind == LP_K_SPEED  ? l->speed < k->base

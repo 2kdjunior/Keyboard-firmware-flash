@@ -510,7 +510,7 @@
 
 <script type="module">
 import { Keyboard, webHidTransport, toMm, toUnits, USB, SOCD, SOCD_RESULT, KP_APPLY_INTENT, KP_APPLY_DEAD_ZONES, KP_APPLY_ULTRA, AK, DKS, dksBits } from "./protocol.mjs";
-import { showSmall, smallNote, soulPart, setupNote, LEFT } from "./small.mjs";
+import { showSmall, smallNote, padNote, soulPart, setupNote, LEFT } from "./small.mjs";
 import { partFor } from "./soulparts.mjs";
 import { fakeKeyboard } from "./fake.mjs";
 import { retireTournament, GONE_TEXT, STUCK_TEXT } from "./tournoff.mjs";
@@ -3274,7 +3274,7 @@ async function connected(transport, isPretend, device = null) {
   travelUm = info.travelUm || 4000; ultraPoint = info.ultraPoint;
   // Tournament mode is gone: off on a keyboard an older program left it on
   $("techsmall")?.remove();
-  if (leftOut) $("techfacts").insertAdjacentHTML("afterend", `<p class="note" id="techsmall">${kbPart() === "setup" ? setupNote : smallNote}</p>`);
+  if (leftOut) $("techfacts").insertAdjacentHTML("afterend", `<p class="note" id="techsmall">${kbPart() === "setup" ? setupNote : leftOut === LEFT.GAMEPAD ? padNote : smallNote}</p>`);
   if (kbPart() === "setup" && !gameKeys) showSmall(leftOut | LEFT.EXTRAS);   // Quick Stop and Multi-tap come with the full one
   const tm = await retireTournament(kb, info, BOARD.numLayers);
   if (tm.was || tm.stuck) $("tmgonetext").textContent = tm.stuck ? STUCK_TEXT : GONE_TEXT;

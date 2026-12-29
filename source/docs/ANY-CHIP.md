@@ -55,6 +55,11 @@ shadow, the event log, live learning, the learnt select-line wait (the default
 wait stays) and the first key finder, which the program drove pin by pin. The
 AT32 and STM32F4 ones have 2 profiles and 3 layers.
 
+**The full N32G43x image has no gamepad** since 4.0, and four of its parts
+that do not read keys are built for size (`soul`, `layout`, `hid`, the USB
+driver). What the keys learn in 4.0 took 2.9 KB, and behind an updater that
+starts Soul at 0x08005000 the image had 140 bytes left. It has 1,280 now.
+
 `fw/include/soul_small.h` lists the switches (`keyboard.json` `_soul.defines`).
 `_soul.lto` compiles the whole program as one piece. INFO (0xC0) tells the
 program what is left out (`PROTOCOL.md`), and `app/small.mjs` hides it.

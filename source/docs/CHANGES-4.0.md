@@ -87,6 +87,9 @@ point are kept there as before.
   starts its slow press point there in another profile's Lowest point mode too.
 - "What fired" shows the strokes of a key that adjusts itself as ordinary strokes, without what the learner
   changed, unless Lowest point mode is on.
+- The Soul for any N32G43x keyboard has no gamepad any more. What the keys learn took 2.9 KB, and behind an
+  updater that starts Soul at 0x08005000 that file had 140 bytes left. The other choice was the small Soul
+  there, without Lowest point mode.
 
 ## Always reading and the setup file
 
