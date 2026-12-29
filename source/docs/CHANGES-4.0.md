@@ -188,6 +188,27 @@ anything was built for release:
   bouncing finger and widened the let-go distance step by step.
 - A learned let-go distance more than 0.45 mm finer than the key's own was dropped at power-up.
 
+## Checks
+
+All on the PC, 2026-12-29, `tools/test_all.py`, on the three parts joined:
+
+- **Firmware, 303 checks** (core, host, build, emulator, and the long ones): all pass. 300 in their full run. The
+  other three: the N32G research file (`soul-n32g`, not bundled) was 192 bytes of RAM over with Rapid Trigger + and
+  is built without it now; one emulator check judged a let-go by two taps where the same tap lands up to 3 ms apart
+  by itself (`soul-any-gd32f303-small`, before the join too), and taps more now: 4.86 ms with Rapid Trigger +,
+  4.98 ms without; and Soul Instant's whole-board check, skipped for want of a newer emulator library, was run
+  with it.
+- **Program, 172 checks, and the desktop's 16:** all pass. 171 of the 172 in their full run; the last one is the
+  layout check, which did not know that the Rapid Trigger + switch is greyed out until a key is picked. That run
+  was the second. The first was stopped after 105 checks with six failed: in two the pretend keyboard still called
+  its firmware 2.17, so every page offered it an update; one was a "?" note that opened 2 px from the window's top
+  edge in a very small window (repaired); two checks did not know 4.0's files yet (the setup file, the larger
+  any-keyboard file); and one needed the repository's tags, which that checkout lacked.
+- All 104 firmware files built from the sources, compared byte for byte with the ones in the program.
+- The try-out .exe: packed, started, hidden in the tray and closed with Electron on Linux. Not on Windows.
+- The learner on the real MAD68 HE file in the emulator: 14 steps (`check_218_adjust_emu.py`). It found four of the
+  faults in the list above that the PC checks had missed.
+
 ## What only the keyboard can confirm
 
 Everything. In this order it would tell the most:

@@ -73,6 +73,7 @@ your PC (`Documents\Soul HE\stock-backup`).
 
 | Version | sha256 of the .exe |
 |---|---|
+| 4.0.0 | `d7bcf3dba0d1a76b91d5c3c4cd40ffb55f4e74b94885b36f01f8b65bf69963b7` |
 | 3.3.0 | `0525a8b57705463fdc31c120de724818db1e11226d689b776adf483067875878` |
 | 3.1.1 | `c45a7429ae83cacd39eac8cb1f375d855085cd34b27ea32b9f16fff8d259a486` |
 | 3.1.0 | `15f490837ecafee3e5d2b97fc2891d6fab8b5328541d4050f05028089b9289e1` |
