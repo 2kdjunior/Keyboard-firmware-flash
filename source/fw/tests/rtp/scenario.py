@@ -485,7 +485,9 @@ class Scenario:
         first = rig.command(0xC1, rig.profile, K)[1:7]
         self.flags(M, [first[0] & ~(F_RTP | 1)])
         self.p.plain.add(M)
-        new = (T, R) if has_stiff and not self.quick else ()
+        # (played where the build says it has the stiff floor's pressure part, whatever the image's
+        # bit 7 says: an image that behaves as 4.0 did then fails k, and not only i)
+        new = (T, R) if has and (has_stiff or rig.stiff) and not self.quick else ()
         for k in new:
             # T as it comes (Intent Trigger on, as K), R plain Rapid Trigger (as M)
             self.rapid(k, RT, RT)
@@ -845,7 +847,7 @@ class Scenario:
 
         # ---- 4.1: floors that give too little, and a finger's lift (k to o)
         if not new:
-            say("   (k) to (o): NOT RUN, " + ("not in a quick run" if has_stiff else
+            say("   (k) to (o): NOT RUN, " + ("not in a quick run" if has and (has_stiff or rig.stiff) else
                                              "this build leaves the pressure part on a stiff floor out (options bit 7 clear)"))
             return
         p = self.p
