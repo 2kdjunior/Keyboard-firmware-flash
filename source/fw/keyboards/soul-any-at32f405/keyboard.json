@@ -846,7 +846,8 @@
   "_soul": {
     "defines": {
       "SOUL_SPEED_MIN_DT_US": "200u",
-      "SOUL_ANY": 1
+      "SOUL_ANY": 1,
+      "SOUL_ROOM": "1"
     },
     "pins_verified": false,
     "at32_universal": true,
