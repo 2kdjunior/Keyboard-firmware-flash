@@ -188,7 +188,7 @@ void sa_hw_delay_us(uint32_t us) { ch32_spin_cycles(us * CH32_US); }
 
 static bool ch32_adc_ready;
 
-static void ch32_adc_init(void) {
+ROOM_COLD static void ch32_adc_init(void) {
   RCC->APB2PCENR |= RCC_APB2_ADC1;
   RCC->APB2PRSTR |= RCC_APB2_ADC1;
   RCC->APB2PRSTR &= ~RCC_APB2_ADC1;
@@ -477,7 +477,7 @@ _Static_assert(sizeof(sw_wiring_t) <= sizeof(ch32_blank), "blank copy");
 // -1 not looked at yet, 0 written, 1 erased
 static int8_t ch32_page_state[2] = {-1, -1};
 
-static bool ch32_page_erased(const uint8_t *page, uint8_t which) {
+ROOM_COLD static bool ch32_page_erased(const uint8_t *page, uint8_t which) {
   if (ch32_page_state[which] < 0) {
     const volatile uint16_t *h = (const volatile uint16_t *)page;
     bool erased = true;
@@ -488,12 +488,12 @@ static bool ch32_page_erased(const uint8_t *page, uint8_t which) {
   return ch32_page_state[which] == 1;
 }
 
-const sa_block_t *sa_hw_page(void) {
+ROOM_COLD const sa_block_t *sa_hw_page(void) {
   return (const sa_block_t *)(ch32_page_erased(_sa_page, 0) ? ch32_blank
                                                              : _sa_page);
 }
 
-const uint8_t *sa_hw_wire_page(void) {
+ROOM_COLD const uint8_t *sa_hw_wire_page(void) {
   return ch32_page_erased(_sw_page, 1) ? ch32_blank : _sw_page;
 }
 
@@ -501,13 +501,13 @@ static uint32_t ch32_page_sector(const uint8_t *page) {
   return ((uint32_t)page - FLASH_BASE) / FLASH_SECTOR_SIZE;
 }
 
-static bool ch32_erase_page(const uint8_t *page, uint8_t which) {
+ROOM_COLD static bool ch32_erase_page(const uint8_t *page, uint8_t which) {
   ch32_page_state[which] = -1;
   return flash_erase(ch32_page_sector(page));
 }
 
-static bool ch32_write_page(const uint8_t *page, uint8_t which,
-                            const void *data, uint32_t len) {
+ROOM_COLD static bool ch32_write_page(const uint8_t *page, uint8_t which,
+                                      const void *data, uint32_t len) {
   if (len > CH32_FLASH_PAGE)
     return false;
   bool ok = ch32_erase_page(page, which);
@@ -524,15 +524,19 @@ static bool ch32_write_page(const uint8_t *page, uint8_t which,
   return ok;
 }
 
-bool sa_hw_page_erase(void) { return ch32_erase_page(_sa_page, 0); }
+ROOM_COLD bool sa_hw_page_erase(void) {
+  return ch32_erase_page(_sa_page, 0);
+}
 
-bool sa_hw_page_write(const void *data, uint32_t len) {
+ROOM_COLD bool sa_hw_page_write(const void *data, uint32_t len) {
   return ch32_write_page(_sa_page, 0, data, len);
 }
 
-bool sa_hw_wire_erase(void) { return ch32_erase_page(_sw_page, 1); }
+ROOM_COLD bool sa_hw_wire_erase(void) {
+  return ch32_erase_page(_sw_page, 1);
+}
 
-bool sa_hw_wire_write(const void *data, uint32_t len) {
+ROOM_COLD bool sa_hw_wire_write(const void *data, uint32_t len) {
   return ch32_write_page(_sw_page, 1, data, len);
 }
 
@@ -552,7 +556,7 @@ void sa_hw_finder_poll(void) {
   command_task();
 }
 
-void sa_hw_after_commit(const sa_block_t *b) {
+ROOM_COLD void sa_hw_after_commit(const sa_block_t *b) {
   // As the AT32 version: every setting back to defaults, the travel the
   // finder measured as the calibration
   eeconfig_reset();
@@ -574,7 +578,7 @@ void sa_hw_after_commit(const sa_block_t *b) {
 // SOUL_VENDOR_* of this build: 0 = installed at the bottom of flash
 uint8_t sa_hw_vendor(void) { return 0; }
 
-void sa_hw_leave(uint8_t mode) {
+ROOM_COLD void sa_hw_leave(uint8_t mode) {
   // 1: forget the wiring first (going back to stock: the PC flasher then
   // writes the stock file through WCH's ISP loader, BOOT0 at plug-in)
   if (mode == 1)
@@ -582,7 +586,7 @@ void sa_hw_leave(uint8_t mode) {
   board_enter_bootloader();
 }
 
-uint16_t sa_hw_flash_kb(void) {
+ROOM_COLD uint16_t sa_hw_flash_kb(void) {
   const uint16_t kb = *(const volatile uint16_t *)CH32_ESIG_FLACAP;
   return (kb == 0 || kb == 0xFFFF) ? 0 : kb;
 }
