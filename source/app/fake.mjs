@@ -38,7 +38,7 @@ import { fake210 } from "./fake210.mjs";
 // opts.fw: "3.3" -> the newest without Rapid Trigger +, whatever
 // FAKE_DEFAULT_FW says: for tests that need a keyboard without it. It answers
 // as a file of the default's Soul version that leaves Rapid Trigger + out does
-// (INFO byte 24 as the default's: 11 = Soul 2.18; 0 in bytes 30 and 31), so
+// (INFO byte 24 as the default's: 12 = Soul 2.19; 0 in bytes 30 and 31), so
 // the page offers it no update.
 // opts.floor (or window.pretendFloor): how much the floor under a held key
 // gives, for the Pressure check (pressurecheck.mjs): { give, noise, keys: {
@@ -53,9 +53,10 @@ import { fake210 } from "./fake210.mjs";
 // and W/S switch timing (PAIRS) follows the real presses while recording.
 
 // THE ONE PLACE that says which firmware a pretend keyboard has when none is
-// asked for. "4.0" = with Rapid Trigger +, what the bundled firmware is
-// (Soul 2.18). "4.1" = Soul 2.19. "" = the newest before 4.0.
-export const FAKE_DEFAULT_FW = "4.0";
+// asked for. "4.1" = what the bundled firmware is (Soul 2.19): Rapid Trigger +
+// with the pressure part on stiff floors too. "4.0" = Soul 2.18, Rapid
+// Trigger + as it first was. "" = the newest before 4.0.
+export const FAKE_DEFAULT_FW = "4.1";
 // The pretend firmwares that have Rapid Trigger +. rev: INFO byte 24 (the
 // Soul version: 11 = 2.18, 12 = 2.19). stiff: the pressure part works on a
 // stiff floor too (4.1)

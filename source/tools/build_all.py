@@ -276,8 +276,6 @@ TEXTS = [
     ("app/tests/install_ui.cjs", rf"Install Soul 68 HE (?P<v>{VER})", S),
     ("app/tests/install_ui.cjs", rf"Done: firmware (?P<v>{VER})", S),
     ("app/tests/probe_check.mjs", rf"Soul 68 HE (?P<v>{VER}) image", S),
-    ("app/tests/features_208_ui.cjs", r"ok\(/(?P<v>2\\\.\d+)/\.test\(await page\.textContent\(\"#devfw\"\)\), \"pretend", S),
-    ("app/tests/features_208_ui.cjs", rf"pretend keyboard says firmware (?P<v>{VER})", S),
     ("README.md", rf"mad68he-limited-v(?P<v>{VER})\.bin", S),
     ("app/tests/*autobuild_ui.cjs", rf"Soul-[A-Z0-9][\w-]*-1\d{{3}}-v(?P<v>{VER})\.bin", S),
 ]

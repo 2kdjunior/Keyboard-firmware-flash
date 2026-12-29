@@ -183,7 +183,7 @@ const mock = ({ opts, imgB64, desktop }) => {
     await p.waitForSelector(card);
     await p.waitForFunction(() => /not built yet/.test(document.querySelector("#wootingbox").textContent));
     const c = await text(p, card);
-    ok(/Soul-Wooting-80HE-v2\.18\.bin\) is not built yet/.test(c), "card: the Soul build is not built yet");
+    ok(/Soul-Wooting-80HE-v2\.19\.bin\) is not built yet/.test(c), "card: the Soul build is not built yet");
     await p.click(`${card} >> text=1. Save its details and the way back`);
     await waitStatus(p, /Saved what the Wooting 80HE reports/);
     await p.waitForSelector(`${card} button:has-text('Install Soul (not built yet)')`);
