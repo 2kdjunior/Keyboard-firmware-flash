@@ -29,9 +29,10 @@ import { fake210 } from "./fake210.mjs";
 // kept; command 0xBF). Every other level answers as older firmware does: 0 in
 // both INFO bytes, bit 3 dropped, 0xBF refused. .rtp (4.0 only): what tests
 // may put into a key's slot.
-// opts.fw: "3.3" -> the newest from before 4.0, whatever FAKE_DEFAULT_FW says
-// (today that is the default itself): for tests that need a keyboard without
-// Rapid Trigger +.
+// opts.fw: "3.3" -> the newest without Rapid Trigger +, whatever
+// FAKE_DEFAULT_FW says: for tests that need a keyboard without it. It answers
+// as a Soul 2.18 file that leaves Rapid Trigger + out does (INFO byte 24 = 11,
+// 0 in bytes 30 and 31), so the page offers it no update.
 // opts.floor (or window.pretendFloor): how much the floor under a held key
 // gives, for the Pressure check (pressurecheck.mjs): { give, noise, keys: {
 // 33: { give, noise } } }, in counts per unit of the hand's force.
@@ -71,8 +72,8 @@ export function fakeKeyboard(opts = {}) {
   const newest = !opts.fw || opts.fw === "newest" || (opts.fw !== "2.28" && +opts.fw.split(".")[1] >= 16);
   const stops = newest && !(+opts.fw?.split(".")[1] < 17); // 0xD6 [1] = 2 ends the bottom capture: Soul 2.17
   // Every key adjusts itself (0xB5 [1] = 3, byte 7 bit 1 and byte 20) and what
-  // else the keys learned (0xBB): agreed for the firmware after 2.17 (INFO byte
-  // 24 says 2.18 once its files are built). opts.fw "2.17" = a build from before
+  // else the keys learned (0xBB): Soul 2.18 (INFO byte 24 = 11). opts.fw "2.17"
+  // = a build from before
   const adjusts = stops && !(+opts.fw?.split(".")[1] < 18);
   // Counter-strafe practice: PAIRS also tells the last switch per pair
   // (opts.fw "2.11" = a 2.11 build from before it)
@@ -433,7 +434,7 @@ export function fakeKeyboard(opts = {}) {
       case CMD.SOUL_INFO: {
         r.set([83, 79, 85, 76, 3, a32 ? 110 : N, P, 4, st.rec ? 1 : 0], 1);   // (Soul AT32 has room for 110 keys, whatever its wiring says)
         const s = Math.floor(recSeconds());
-        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, onboard ? (stops ? 10 : newest ? 9 : opts.fw < "2.15" ? 7 : 8) : strafe ? 5 : v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
+        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, onboard ? (adjusts ? 11 : stops ? 10 : newest ? 9 : opts.fw < "2.15" ? 7 : 8) : strafe ? 5 : v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
         if (v211) { r[27] = 1; r[28] = 1; }
         // 3.0: the switches can be picked (0xBD, fake210.mjs)
         if (onboard && fx) { r[29] = 1; const um = (st.sw.t20 || 200) * 20; r[18] = um & 255; r[19] = um >> 8; }
