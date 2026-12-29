@@ -55,16 +55,20 @@ was too little of it to tell from the reading's own wander, it never let go. Suc
 off-the-floor part only.
 
 In 4.1 such a key has the pressure part too, by another measure. It no longer asks for a share of
-a movement that is hardly there. It asks for the smallest drop that this key's own noise allows:
-the reading must fall clearly under where the hold kept it, either in one step or in the mean of the
-last few milliseconds. On a stiff floor that only happens in the last moment before the key rises,
+a movement that is hardly there. Each such key measures how far its own reading sways while it is
+held: the quick noise, what drifts slowly, a restless finger, all of it. A let-go is a drop several
+times that sway under where the hold kept the reading, in the mean of the last few milliseconds or
+in one step. On a stiff floor that only happens in the last moment before the key rises,
 when nearly all of the push is gone and the stem is about to leave the floor. So it lets go a
 little sooner than the off-the-floor part would, not as much sooner as on a floor that gives.
 
 Everything else is as before. It starts by only counting and switches itself on when it would have
 been right 12 times. A let-go that was none is taken back as soon as the reading has come back
 (after 6 to 40 ms at the latest), counted, and makes the key stricter. It is never later than
-Rapid Trigger alone. A key whose floor gives enough works exactly as in 4.0.
+Rapid Trigger alone. A key whose floor gives enough works as in 4.0. One thing differs: while
+such a key's resting place is not known well yet (the first let-gos, or after a quick tap), it is
+read the new way too. In the emulators that caught a few let-gos sooner than 4.0 and none later
+than the usual rules.
 
 What it cannot do:
 
@@ -77,9 +81,10 @@ What it cannot do:
 - **A reading shaken by something else can let such a key go for a moment.** A neighbouring key
   pressed hard, or the finger rolling on the cap, can move the reading as much as a finger that
   leaves. The key then lets go and comes back by itself: after about 9 ms in the PC's check, and
-  after 40 ms at the latest. It counts each of those
-  ("taken back"), gets stricter, and switches its pressure part off by itself if it keeps
-  happening. "Off the floor only" switches the pressure part off for the whole keyboard.
+  after 40 ms at the latest. It counts each of those ("taken back") and gets stricter. And
+  because the key measures how far its reading sways, shifts that keep coming stop being let-gos
+  after the first one or two; if they do not, it switches its pressure part off by itself.
+  "Off the floor only" switches the pressure part off for the whole keyboard.
 - **A firmware file can be built without it** where the chip has no room (`"SOUL_RTP_STIFF": "0"`).
   The keyboard tells the program, and such a key then has the off-the-floor part only and the line
   of 4.0.
@@ -254,7 +259,7 @@ A row (18 bytes, the start of `rtp_slot_t`):
 | 12 | wrongs | let-gos taken back, in all; stops at 255 |
 | 13 | trim | signed, -2 to +2, added to step |
 | 14 | key + 1 | 0 = the slot is free |
-| 15 | quiet | 4.1: how much the 1 ms level wanders at the bottom, as a long and exact mean (128 levels), sixteenths of a count. What a stiff floor's smallest change is sized by. 16 after a forget. Always 0 in 4.0 |
+| 15 | sway | 4.1: how far the mean of the last few levels wanders under the held level in a hold on a stiff floor, as a long and exact mean (128 levels), in 1/64 of a count. What a stiff floor's let-go is sized by. 64 (one count) after a forget. Always 0 in 4.0 |
 | 16 | state | of this press: 0 idle, 1 landing, 2 held on the floor, 3 a pressure let-go being checked, 4 off the floor |
 | 17 | bits | of this press: bit 0 pressed by the usual rules, bit 3 the pressure part called this press's let-go, bit 4 let go by Rapid Trigger + right now, bit 5 (4.1) that call was made the stiff floor's way. Bits 1 and 2 are the firmware's own |
 
@@ -269,25 +274,31 @@ What the program makes of a row (`decodeRtpRow`, `rtPlusWords` in `app/rtplus.mj
 - pressure part on: flags bit 0; "about X ms sooner": lead / 4
 - proving itself: score of 12
 
-A forget leaves a row with its key, its trim, step 2 and noise 16 (one count), and in 4.1 quiet 16.
+A forget leaves a row with its key, its trim, step 2 and noise 16 (one count), and in 4.1 sway 64
+(one count).
 
 **How a stiff floor is read (4.1,** `rtp_level()` in `core/soul_rtp.c`**).** At every level the
 firmware asks whether this hold's squash is under the least that a share can be taken of (the
-test above without the seats). If it is, with n1 = quiet (kept inside 12 to 32) x (8 + step), in
-sixteenths of a count:
+test above without the seats). If it is, with sw = sway (taken as at least 15) x (8 + step):
 
-- need = the larger of the share of (squash + 8 x spread) and 56 x n1 / 128
-- patient = the larger of the same share and 24 x n1 / 128
-- it lets go when the level is at least need under the held level and the level before was at
-  least three quarters of need under it, or when the mean of about the last 4 levels is at least
-  patient under it
-- with step 2 and a quiet key that is 3.3 counts in one level, or 1.4 counts in the mean. These are
-  fixed sizes on purpose: a neighbouring key's magnet moves a reading by about half a count
+- patient = the larger of the share of (squash + 8 x spread) and 5 x sw / 32, in sixteenths of a
+  count
+- need = the larger of the same share and 11 x sw / 32
+- the patient mean is a running mean, over about 4 levels, of how far the level lies under the
+  held level. The key lets go when that mean is at least patient, or when the level is at least
+  need under the held level and the level before was at least three quarters of need under it
+- sway is the long mean of how far the patient mean lies from zero while the key is held (a mean
+  that is half way to a let-go counts as that and no more). So the let-go sizes are 6.25 and
+  13.75 times the key's own sway at step 2
+- with step 2 and a calm key (sway 15 or less) that is 1.5 counts in the mean, or 3.2 counts in
+  one level. These least sizes are fixed on purpose: a neighbouring key's magnet moves a reading
+  by about half a count
 - the check time after such a call is twice the lead plus 4 ms, at least 6 and at most 40 ms. It
   is taken back when the mean has come back under half of what it took, or when that time passes
   with the stem still on the floor
+- what a key measures (seat, squash, noise, sway) still follows while learning is locked
 
-A key whose squash is not under that least is read exactly as in 4.0, bit for bit.
+A key whose squash is not under that least is read as in 4.0.
 
 **Sharing and backups.** A profile file, a share code, the kept copies and Undo carry the switch
 per key (`rtPlus`). Put on a keyboard that can have it on fewer keys, the first keys by number keep
@@ -309,7 +320,7 @@ only the off-the-floor part will help", red.
 **The pretend keyboard** (`app/fake.mjs`): `fakeKeyboard({ fw: "4.0" })` or `?pretend=4.0` in the
 address has Rapid Trigger + on 8 keys (`rtSlots: 2` or `&rtslots=2`: on 2). `fw: "4.1"`
 (`?pretend=4.1`) has all of that, says Soul 2.19 (INFO [24] = 12), sets bit 7 of the options byte
-in every 0xBF answer, has `quiet` in a row and may have bit 5 in its bits. `rtStiff: false`
+in every 0xBF answer, has `sway` in a row and may have bit 5 in its bits. `rtStiff: false`
 (`&rtstiff=0`) is a 4.1 file built without the stiff floor's way: bit 7 clear. Every other level
 answers as old firmware does: INFO [30] = 0, bit 3 dropped, 0xBF refused. `FAKE_DEFAULT_FW` at the
 top of `app/fake.mjs` says which firmware a pretend keyboard has when none is asked for: the one

@@ -32,9 +32,9 @@ import { fake210 } from "./fake210.mjs";
 // opts.fw: "4.1" -> Soul 4.1 (Soul 2.19, INFO byte 24 = 12): all of 4.0, and
 // the pressure part of Rapid Trigger + on a stiff floor too: the 0xBF answer's
 // options byte has bit 7 (read only: a set still takes bit 0 alone), a row
-// has `quiet` in byte 15 (16 after a forget) and may have bit 5 in its bits.
+// has `sway` in byte 15 (64 after a forget) and may have bit 5 in its bits.
 // opts.rtStiff: false -> a 4.1 file built without that (SOUL_RTP_STIFF 0):
-// bit 7 clear, `quiet` stays 16, no bit 5.
+// bit 7 clear, `sway` stays 64, no bit 5.
 // opts.fw: "3.3" -> the newest without Rapid Trigger +, whatever
 // FAKE_DEFAULT_FW says: for tests that need a keyboard without it. It answers
 // as a file of the default's Soul version that leaves Rapid Trigger + out does
@@ -65,11 +65,11 @@ export const FAKE_FLOOR_GIVE = 14;
 
 // One Rapid Trigger + row (18 bytes, docs/RAPID-TRIGGER-PLUS.md) from its
 // fields; what is left out is 0. key: the key it belongs to (none: a free
-// slot). quiet (4.1): byte 15, which 4.0 leaves 0
+// slot). sway (4.1): byte 15, which 4.0 leaves 0
 export function encodeRtpRow(f = {}) {
   const b = new Uint8Array(RTP_ROW), seat = f.seat || 0;
   b.set([seat & 255, seat >> 8, f.spread, f.squash, f.noise, f.lead, f.score, f.step, f.seats, f.flags, f.clean, f.odd, f.wrongs, f.trim,
-    f.key == null ? 0 : f.key + 1, f.quiet, f.state, f.bits].map((v) => (v || 0) & 255));
+    f.key == null ? 0 : f.key + 1, f.sway, f.state, f.bits].map((v) => (v || 0) & 255));
   return b;
 }
 
@@ -232,8 +232,8 @@ export function fakeKeyboard(opts = {}) {
   };
   // Rapid Trigger + as the firmware keeps it (fw/src/soul_plus.c, core/soul_rtp.c):
   // a key forgets everything but which key it is and its trim. (4.1 starts
-  // `quiet` where it starts the noise; 4.0 has nothing in that byte)
-  const rtpForget = (row) => { const key1 = row[14], trim = row[13]; row.fill(0); row[14] = key1; row[13] = trim; row[7] = 2; row[4] = 16; row[15] = rtp.rev >= 12 ? 16 : 0; };
+  // `sway` at one count, 64; 4.0 has nothing in that byte)
+  const rtpForget = (row) => { const key1 = row[14], trim = row[13]; row.fill(0); row[14] = key1; row[13] = trim; row[7] = 2; row[4] = 16; row[15] = rtp.rev >= 12 ? 64 : 0; };
   // The keys that have it: a slot whose key lost the flag (in the profile that
   // is on) is given back, then the flagged keys, lowest first, each take a free
   // one. A key that has a slot keeps it. (The firmware does this four times a
@@ -888,8 +888,8 @@ export function fakeKeyboard(opts = {}) {
   // fields of encodeRtpRow into the key's slot (false: the key has none),
   // row(key) is its 18 bytes, keys() the keys that have a slot, in slot order.
   // A row only holds what this firmware can say: without the stiff floor's
-  // way no bit 5, and `quiet` as a forget leaves it (4.0: 0). With it, a row
-  // given no `quiet` has the 16 it starts with. stiff: bit 7 of the answer
+  // way no bit 5, and `sway` as a forget leaves it (4.0: 0). With it, a row
+  // given no `sway` has the 64 it starts with. stiff: bit 7 of the answer
   if (rtp) transport.rtp = {
     get slots() { return st.rtp.rows.length; }, get options() { return st.rtp.opts; }, get stiff() { return stiff; },
     keys() { rtpRefresh(); return st.rtp.rows.map((row) => row[14] - 1); },
@@ -897,7 +897,7 @@ export function fakeKeyboard(opts = {}) {
     set(key, fields) {
       const row = this.row(key); if (!row) return false;
       row.set(encodeRtpRow({ ...fields, key }));
-      if (!stiff) { row[17] &= ~32; row[15] = rtp.rev >= 12 ? 16 : 0; } else if (fields.quiet == null) row[15] = 16;
+      if (!stiff) { row[17] &= ~32; row[15] = rtp.rev >= 12 ? 64 : 0; } else if (fields.sway == null) row[15] = 64;
       return true;
     },
   };

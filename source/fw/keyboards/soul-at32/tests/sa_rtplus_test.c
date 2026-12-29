@@ -310,7 +310,7 @@ typedef struct {
   int calls[3]; // S_ON: scans with a call being checked, of them the stiff way, let go
   // The hold: D's changes in it; score, step, wrongs, flags, state before it
   // and at its end
-  int hold_changes, hold_row[2][5], quiet, noise;
+  int hold_changes, hold_row[2][5], sway, noise;
   // The shifts: D's changes in each, when it went up and down again (ms into
   // the shift); score, step, wrongs, flags before each and after the last
   int sh_changes[SHIFTS], sh_row[SHIFTS + 1][4];
@@ -425,7 +425,7 @@ static void stiff(const settings_t *s, uint32_t seed, int n, bool with, double q
   run_to(t_now + 20e6);
   row4(r->hold_row[1]);
   row_of(keys[0], row);
-  r->hold_row[1][4] = row[16], r->quiet = row[15], r->noise = row[4];
+  r->hold_row[1][4] = row[16], r->sway = row[15], r->noise = row[4];
   r->hold_changes = ev_n[0] - before;
   up_now(q);
 
@@ -527,9 +527,9 @@ static void stiff_pair(const settings_t *s, bool live, uint32_t seed, int n, sru
              x->name, x->n, al.mean, al.min, al.max, bl.mean, bl.min, bl.max, gain[p], al.mean - bl.max, b->own[p],
              b->own_min[p]);
       if (y->has)
-        printf("             slot: score %d, flags %#x, seats %d, squash %d, noise %.2f, quiet %.2f, spread %.1f,"
+        printf("             slot: score %d, flags %#x, seats %d, squash %d, noise %.2f, sway %.2f, spread %.1f,"
                " lead %.2f ms, step %d, wrongs %d\n", y->row[6], y->row[9], y->row[8], y->row[3], y->row[4] / 16.0,
-               y->row[15] / 16.0, y->row[2] / 2.0, y->row[5] / 4.0, y->row[7], y->row[12]);
+               y->row[15] / 64.0, y->row[2] / 2.0, y->row[5] / 4.0, y->row[7], y->row[12]);
       CHECK(!al.odd && !ao.odd && !bo.odd && fabs(bo.mean - ao.mean) <= tol,
             "Q %g, %s: %d odd taps without the flag; A (no flag) up %+.2f / %+.2f ms, %d / %d odd taps", q, x->name,
             al.odd, ao.mean, bo.mean, ao.odd, bo.odd);
@@ -564,19 +564,22 @@ static void stiff_pair(const settings_t *s, bool live, uint32_t seed, int n, sru
     }
     // Held still for 20 s: it never lets go, nothing is counted
     const int *h0 = b->hold_row[0], *h1 = b->hold_row[1];
-    // (what the key's noise comes to between two levels of a ms: white noise
-    // of sd counts, read at least once a scan and at most all the time)
-    const double per = 1e3 / b->scan_us, want = 16 * 1.128 * sd / sqrt(per < 1 ? 1 : per);
+    // (what white noise of sd counts alone makes the patient mean wander by:
+    // 0.36 of the level's noise, a level being the mean of the readings of a
+    // ms, at least one a scan. What drifts slowly comes on top of that)
+    const double per = 1e3 / b->scan_us, want = 64 * 0.36 * sd / sqrt(per < 1 ? 1 : per);
     printf("  held 20 s: %d changes (without the flag %d); score %d -> %d, step %d -> %d, wrongs %d -> %d, flags %#x"
-           " -> %#x, state %d; quiet %d/16, noise %d/16 (read once a scan, %.1f times a ms, this noise gives about"
-           " %.0f/16; read more often, less)\n", b->hold_changes, a->hold_changes, h0[0], h1[0], h0[1], h1[1], h0[2],
-           h1[2], h0[3], h1[3], h1[4], b->quiet, b->noise, per, want);
+           " -> %#x, state %d; sway %d/64, noise %d/16 (read once a scan, %.1f times a ms, the quick noise alone"
+           " gives a sway of about %.0f/64; read more often, less; the slow noise adds to it)\n", b->hold_changes,
+           a->hold_changes, h0[0], h1[0], h0[1], h1[1], h0[2], h1[2], h0[3], h1[3], h1[4], b->sway, b->noise, per, want);
     CHECK(!a->hold_changes && !b->hold_changes && h0[0] == h1[0] && h0[1] == h1[1] && h0[2] == h1[2] &&
               h1[4] == RTP_HOLD, "Q %g, held 20 s: %d changes, score %d -> %d, step %d -> %d, wrongs %d -> %d, state %d",
           q, b->hold_changes, h0[0], h1[0], h0[1], h1[1], h0[2], h1[2], h1[4]);
+    // (learned: not under what the quick noise alone gives, and no more
+    // than a count and a half with this rig's slow noise)
     if (SOUL_RTP_STIFF)
-      CHECK(b->quiet >= 2 && b->quiet >= want / 4 && b->quiet <= 2 * want, "Q %g: quiet %d/16, about %.0f or less"
-            " expected", q, b->quiet, want);
+      CHECK(b->sway >= 2 && b->sway >= want / 4 && b->sway <= 96,
+            "Q %g: sway %d/64, %.0f to 96 expected", q, b->sway, want / 4 < 2 ? 2 : want / 4);
     // The reading shifts and the push does not: a let-go is taken back within
     // the check time and counted, the key is down again by itself
     printf("  shifts of %.0f counts:", SHIFT_BY);
@@ -616,7 +619,7 @@ static void stiff_pair(const settings_t *s, bool live, uint32_t seed, int n, sru
   }
 }
 
-#if !defined(SA_RTPLUS_NO_MAIN) // (sa_rtplus_faults_test.c has its own)
+#if !defined(SA_RTPLUS_NO_MAIN) // (sa_rtplus_calls_test.c has its own)
 int main(int argc, char **argv) {
   const int n = argc > 1 ? atoi(argv[1]) : 24;
   const uint32_t seed = argc > 2 ? (uint32_t)atoi(argv[2]) : 1;

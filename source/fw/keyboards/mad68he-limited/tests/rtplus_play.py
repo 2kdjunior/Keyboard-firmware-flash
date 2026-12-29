@@ -198,8 +198,8 @@ def three(xs):
 class Rows:
     """0xBF READ: every slot's row"""
 
-    # (quiet: byte 15, always 0 in 4.0)
-    FIELDS = ("seat spread squash noise lead score step seats flags clean odd wrongs trim key1 quiet state bits").split()
+    # (sway: byte 15, always 0 in 4.0)
+    FIELDS = ("seat spread squash noise lead score step seats flags clean odd wrongs trim key1 sway state bits").split()
 
     def __init__(self, drv, first=None):
         self.rows = []
@@ -670,8 +670,8 @@ def run(drv, quick=False):
             ok(on is not None and on <= L["most"], letter,
                f"{what}, the stem up from rest in {LIFT:.0f} ms: 0xBF says the pressure part is on after {on} taps "
                f"(at most {L['most']}); after {len(w)}: score {last['score']}, flags {last['flags']:#x}, seats "
-               f"{last['seats']}, squash {last['squash']}, noise {last['noise'] / 16:.2f}, quiet "
-               f"{last['quiet'] / 16:.2f}, spread {last['spread'] / 2}, lead {last['lead'] / 4} ms, step {last['step']}")
+               f"{last['seats']}, squash {last['squash']}, noise {last['noise'] / 16:.2f}, sway "
+               f"{last['sway'] / 64:.2f}, spread {last['spread'] / 2}, lead {last['lead'] / 4} ms, step {last['step']}")
         g, gf = gain_of(b, w), gain_of(b, f)
         late = [(x["letgo"], y["letgo"]) for x, y in zip(b, w) if y["letgo"] is None or y["letgo"] > x["letgo"]]
         moved = [1 for x, y in zip(b, w) if x["press"] != y["press"]]
@@ -724,12 +724,23 @@ def run(drv, quick=False):
            f"{what}, held still for {secs} s (noise 1 count): {len(ev2)} changes, 0xBF wrongs {r0['wrongs']} -> "
            f"{r1['wrongs']}, score {r0['score']} -> {r1['score']}, step {r0['step']} -> {r1['step']}, flags "
            f"{r1['flags']:#x}: {'no' if (r1['score'], r1['step']) == (r0['score'], r0['step']) else 'A'} call in "
-           f"the whole hold; quiet {r1['quiet'] / 16:.2f} counts")
+           f"the whole hold; sway {r1['sway'] / 64:.2f} counts")
         return r1
 
     def shifts(L, what, letter, n_):
         """Held; every 300 ms the reading falls by SHIFT counts for 120 ms
-        with no change of the push -> per shift (ms up, row after)"""
+        with no change of the push. (A shift that this key's sway and step let
+        pass is the best answer: then the same with a shift twice as big, until
+        one is answered, so that what follows a call is seen)"""
+        for by in (SHIFT, 2 * SHIFT, 4 * SHIFT):
+            good, went, text = shifts_by(L, what, letter, n_, by)
+            if went or by == 4 * SHIFT:
+                break
+            ok(good, letter, text + "; no call follows a shift this small here: the same, twice as big")
+        ok(good and went >= 1, letter, text)
+
+    def shifts_by(L, what, letter, n_, by):
+        """-> (as it should be, how many let go, what to say)"""
         def play(snap, flagged):
             p.back(snap)
             tr = Track().to(S, DOWN).to(S + L["q"], PUSH).stay(HOLD)
@@ -738,7 +749,7 @@ def run(drv, quick=False):
             for _ in range(n_):
                 tr = Track()
                 tr.pts = [(0.0, S + float(L["q"]))]
-                tr.to(S + L["q"] - SHIFT, 0.2).stay(120).to(S + L["q"], 0.2).stay(180)
+                tr.to(S + L["q"] - by, 0.2).stay(120).to(S + L["q"], 0.2).stay(180)
                 e = p.play({K: tr})[K]
                 r1_ = row_of(K) if flagged else None
                 ups = [t for t, x in e if not x]
@@ -773,15 +784,15 @@ def run(drv, quick=False):
             if not r1["flags"] & 1 and off_after is None:
                 off_after = i + 1
         # (from the most, 24: five let-gos taken back and it is off)
-        good &= went >= 1 and (went < 5 or off_after is not None) and ev[-1][1] is False and len(ev) == 2 + 2 * went
-        ok(good, letter,
-           f"{what}, held, the reading falls by {SHIFT} counts for 120 ms every 300 ms with no change of the push: "
-           + "; ".join(line) + f" -> {went} of {n_} let go, each taken back and counted; the pressure part is "
-           + (f"off after {off_after} shifts" if off_after else f"still on (score {res[-1][4]['score']})")
-           + "; the key ends up")
+        good &= (went < 5 or off_after is not None) and ev[-1][1] is False and len(ev) == 2 + 2 * went
+        text = (f"{what}, held, the reading falls by {by} counts for 120 ms every 300 ms with no change of the push: "
+                + "; ".join(line) + f" -> {went} of {n_} let go, each taken back and counted; the pressure part is "
+                + (f"off after {off_after} shifts" if off_after else f"still on (score {res[-1][4]['score']}, sway "
+                   f"{res[-1][4]['sway'] / 64:.2f} counts)") + "; the key ends up")
         res0, ev0 = play(L["plain"], False)
-        ok(len(ev0) == 2, letter, f"{what}, the same shifts without the flag: the key stays down through all of them "
-                                 f"({len(ev0)} changes in the whole press)")
+        ok(len(ev0) == 2, letter, f"{what}, the same shifts of {by} counts without the flag: the key stays down "
+                                 f"through all of them ({len(ev0)} changes in the whole press)")
+        return good, went, text
 
     def calls(L, what, letter):
         """The row while a call is being checked: bits bit 5 = the stiff way"""
@@ -806,13 +817,13 @@ def run(drv, quick=False):
         lifted_checks(L2, "Q 2", "k", True)
         if L2["on"]:
             r = hold_still(L2, "Q 2", "m", 20)
-            # (o) the row: the long mean of how much the 1 ms level wanders. One count of noise a reading
-            # and a level of 1.024 ms / dt readings: 16 * 1.13 / sqrt(readings) sixteenths
-            want = 16 * 1.128 / max(1.0, 1.024 / dt) ** 0.5
-            ok(r["quiet"] and want / 2 <= r["quiet"] <= 2 * want, "o",
-               f"the row's byte 15 (quiet) reads {r['quiet']} = {r['quiet'] / 16:.2f} counts after that hold; noise of "
+            # (o) the row: how far the patient mean wanders in a hold. One count of noise a reading and a
+            # level of 1.024 ms / dt readings: 64 * 0.36 / sqrt(readings), in 1/64 of a count
+            want = 64 * 0.36 / max(1.0, 1.024 / dt) ** 0.5
+            ok(r["sway"] and want / 2.5 <= r["sway"] <= max(2.5 * want, 16), "o",
+               f"the row's byte 15 (sway) reads {r['sway']} = {r['sway'] / 64:.2f} counts after that hold; noise of "
                f"1 count a reading, a reading every {drv.dt_us} us: about {want:.0f} (taken as within "
-               f"{want / 2:.0f} .. {2 * want:.0f}); the short mean (noise) reads {r['noise']}")
+               f"{want / 2.5:.0f} .. {max(2.5 * want, 16):.0f}); the short mean (noise) reads {r['noise']}")
             calls(L2, "Q 2", "o")
             shifts(L2, "Q 2", "n", 8)
         # (l) a floor that gives nothing

@@ -34,7 +34,7 @@ finger and the whole list):
  m such a key held still for 20 s: no call
  n the reading shifts by 4 counts with no change of the push: a let-go is
    taken back within the check time and counted; five of them and it is off
- o the row of 0xBF: quiet (byte 15), bits bit 5 during a stiff call; options
+ o the row of 0xBF: sway (byte 15), bits bit 5 during a stiff call; options
    bit 7 is checked first of all
 
 Not here: the three ADCs, their interrupts and "always reading" (a held key

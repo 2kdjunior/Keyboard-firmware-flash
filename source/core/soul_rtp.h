@@ -92,16 +92,21 @@
 // A floor that gives at least this is read by the share of the squash that
 // has gone (RTP_STEPS below)
 #define RTP_SQUASH_MIN 6
-// A floor that gives less ("stiff") is read by the smallest change its noise
-// allows. In sixteenths of the noise at step 0, a tenth more a step (4.4 and
-// 1.9 noises at the first step): this far under the held level in one level
-// (and three quarters of it in the level before), or in the mean of the last
-// few levels (the patient mean, about 4 ms)
-#define RTP_STIFF_FAST 56
-#define RTP_STIFF_MEAN 24
-// The noise is taken as at least this there (sixteenths of a count): a change
-// of about one count is one step of the converter, whatever the noise
-#define RTP_QUIET_MIN 12
+// A floor that gives less ("stiff") is read by the smallest change the key
+// itself shows to be no accident. What is watched there is the patient mean:
+// how far the last few levels (about 4 ms) lie under the held level. `sway`
+// is how far that mean wanders in a hold, of itself: the quick noise, what
+// drifts slowly, a restless finger, all of it, as this key has it. A let-go
+// is this many sways (x 1/8, and an eighth more a step: 6.25 and 13.75 at the
+// first step) under the held level: in the patient mean, or in one level
+// with three quarters of it in the level before
+#define RTP_STIFF_MEAN 5
+#define RTP_STIFF_FAST 11
+// The sway is taken as at least this (1/64 of a count; the let-go sizes are
+// 1.5 and 3.2 counts then): a neighbouring key's magnet moves a reading by
+// about half a count, whatever the noise. And what a key starts with
+#define RTP_SWAY_MIN 15
+#define RTP_SWAY_FIRST 64
 // After a pressure let-go: the push is back when the reading has come back by
 // this share of the squash (sixteenths), at least RTP_BACK_MIN
 #define RTP_BACK 6
@@ -179,11 +184,10 @@ typedef struct {
   uint8_t wrongs; // let-gos taken back, in all (stops at 255)
   int8_t trim;    // added to `step` (a learner outside may set it), -2..+2
   uint8_t key1;   // the key + 1; 0 = the slot is free
-  // Like `noise`, the same wander, as a long and exact mean (128 levels):
-  // what a stiff floor's smallest change is sized by. (`noise` is a short
-  // mean in whole sixteenths. It sticks up to half a count off, and the sizes
-  // it sets were found with that)
-  uint8_t quiet;
+  // How far the patient mean wanders in a hold on a stiff floor (1/64 of a
+  // count, a long and exact mean over 128 levels): what such a floor's
+  // let-go is sized by
+  uint8_t sway;
   // --- This press (cleared when it ends) ---
   uint8_t state;
   uint8_t bits;
@@ -204,7 +208,7 @@ typedef struct {
       slow; // the last quiet level on the floor (a seat, if a let-go follows)
   uint16_t ring[RTP_RING];
   uint8_t have, ms, settle;
-  uint8_t quiet_lo; // learned: `quiet`, the part under one (x256)
+  uint8_t sway_lo; // learned: `sway`, the part under one (x256)
 } rtp_slot_t;
 // The first bytes of a slot, as they are, are what a program is told about a
 // key (seat ... bits): this layout is part of the protocol

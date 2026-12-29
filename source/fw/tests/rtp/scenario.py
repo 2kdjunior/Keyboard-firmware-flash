@@ -35,7 +35,7 @@ back), l a floor that gives nothing (never later, nothing taken back; on or
 not is said), m such keys held still (no call), n the reading shifts by 4
 counts with no change of the push (a let-go is taken back within the check
 time and counted, five of them and the pressure part is off), o the row of
-0xBF (quiet, bits bit 5; options bit 7 is with i), and j again with the key
+0xBF (sway, bits bit 5; options bit 7 is with i), and j again with the key
 of the stiff floor held.
 """
 import json
@@ -52,9 +52,9 @@ LIFT = 30000                                            # a finger lets the stem
 SHIFT = 4                                               # counts a reading moves with no change of the push
 HAS_STIFF = 0x80                                        # 0xBF options bit 7 (read only): 4.1's stiff floors
 B_FIRED, B_OUT, B_STIFF = 8, 16, 32                     # a row's bits
-# (quiet: byte 15, always 0 in 4.0)
+# (sway: byte 15, always 0 in 4.0)
 ROW = ("seat", "spread", "squash", "noise", "lead", "score", "step", "seats", "flags", "clean", "odd", "wrongs",
-       "trim", "key1", "quiet", "state", "bits")
+       "trim", "key1", "sway", "state", "bits")
 
 
 def tap(t, S, Q, lift=0):
@@ -893,7 +893,7 @@ class Scenario:
         ok("k", on is not None and on <= MOST,
            f"Q 2, the stem up from rest in {LIFT // 1000} ms: the pressure part came on after "
            f"{on if on else 'more than ' + str(len(t1))} taps with the flag (at most {MOST}); squash learned {r.get('squash')}, "
-           f"seats {r.get('seats')}, spread {r.get('spread')}, noise {r.get('noise')}/16, quiet {r.get('quiet')}/16, "
+           f"seats {r.get('seats')}, spread {r.get('spread')}, noise {r.get('noise')}/16, sway {r.get('sway')}/64, "
            f"lead {r.get('lead', 0) / 4} ms, step {r.get('step')}")
         seen = []
         t2 = self.taps(T, 12, lift=LIFT, rows=seen)
@@ -945,13 +945,14 @@ class Scenario:
         n, opts, rows = self.rows()
         scanT0, readT0 = (mean([m[i] for m in meterT]) for i in (0, 1))
         scanT1, readT1 = (mean([m[i] for m in meterT1]) for i in (0, 1))
-        # (one count of noise a reading; a level is 1.024 ms of readings)
+        # (one count of noise a reading; a level is 1.024 ms of readings, and
+        # the patient mean wanders by 0.36 of a level's noise)
         per = max(1.0, 1024 / (readT1 or scanT1 or 1024))
-        want = 16 * 1.128 / per ** 0.5
-        q = rows.get(T, {}).get("quiet", 0)
-        ok("o", q and want / 2.5 <= q <= 2.5 * want and rows.get(T, {}).get("bits", 1) == 0,
-           f"0xBF READ, key T: byte 15 (quiet) = {q}/16 of a count; about {want:.0f} for 1 count of noise and "
-           f"{per:.1f} readings a level (taken as {want / 2.5:.0f} .. {2.5 * want:.0f}); noise {rows.get(T, {}).get('noise')}/16; "
+        want = 64 * 0.36 / per ** 0.5
+        q = rows.get(T, {}).get("sway", 0)
+        ok("o", q and want / 2.5 <= q <= max(2.5 * want, 16) and rows.get(T, {}).get("bits", 1) == 0,
+           f"0xBF READ, key T: byte 15 (sway) = {q}/64 of a count; about {want:.0f} for 1 count of noise and "
+           f"{per:.1f} readings a level (taken as {want / 2.5:.0f} .. {max(2.5 * want, 16):.0f}); noise {rows.get(T, {}).get('noise')}/16; "
            f"between presses its bits read {rows.get(T, {}).get('bits')}")
 
         # (j) scan speed with the key of the stiff floor held
@@ -986,8 +987,8 @@ class Scenario:
                              "floor_only": [mean(lead3), min(lead3), max(lead3)] if lead3 else None, "adds": adds}
         ok("l", lead2 and min(lead2) > -tol and adds >= -tol and all(x.whole for x in t3),
            f"Q 0: the pressure part is {'on after ' + str(on0) + ' taps' if on0 else 'NOT on after ' + str(len(t1)) + ' taps'} "
-           f"(score {r.get('score')}, squash {r.get('squash')}, spread {r.get('spread')}, noise {r.get('noise')}/16, quiet "
-           f"{r.get('quiet')}/16); the {len(t2)} taps after that let go {three(lead2)} earlier than without the flag"
+           f"(score {r.get('score')}, squash {r.get('squash')}, spread {r.get('spread')}, noise {r.get('noise')}/16, sway "
+           f"{r.get('sway')}/64); the {len(t2)} taps after that let go {three(lead2)} earlier than without the flag"
            + (f", {three(own2)} before the usual rules' own let-go in the same tap" if own2 else "")
            + f"; with \"off the floor only\" {three(lead3)}: the pressure part adds {adds:.2f} ms (never less than nothing)")
 
@@ -1019,7 +1020,7 @@ class Scenario:
                f"{name} held still for {hold_s} s: {len(e) - 1} changes after the press, wrongs {a.get('wrongs')} -> "
                f"{b.get('wrongs')}, score {a.get('score')} -> {b.get('score')}, step {a.get('step')} -> {b.get('step')}, "
                f"flags {b.get('flags')}: {'no' if [a.get(f) for f in keys] == [b.get(f) for f in keys] else 'A'} call in the "
-               f"whole hold (state {b.get('state')}, quiet {b.get('quiet')}/16)")
+               f"whole hold (state {b.get('state')}, sway {b.get('sway')}/64)")
         self.apart_from_rules(T), self.apart_from_rules(R)
 
         # (n) the reading shifts with no change of the push

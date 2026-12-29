@@ -284,11 +284,30 @@ int main(void) {
   CHECK("stiff floor, a shift: counted", s->score < score3 && s->step > step3);
   CHECK("stiff floor, a shift: never later all the same",
         !t.later && t.plus_ms <= t.usual_ms + 1e-9);
-  // ... and a key that keeps being shifted switches rule 2 off again
-  for (int i = 0; i < 8 && (s->flags & RTP_ON); i++)
-    tap(s, &shifted);
-  CHECK("stiff floor, shift after shift: rule 2 switches itself off",
-        !(s->flags & RTP_ON));
+  // ... and a key that keeps being shifted learns that its reading sways:
+  // the shifts are no let-go any more (or rule 2 is off)
+  int backs = 0;
+  for (int i = 0; i < 8; i++) {
+    t = tap(s, &shifted);
+    backs += t.back;
+    CHECK("stiff floor, shift after shift: never later", !t.later);
+  }
+  t = tap(s, &shifted);
+  printf("  8 more shifts: %d let go and were taken back; then sway %u/64, rule 2 %s\n",
+         backs, s->sway, s->flags & RTP_ON ? "on" : "off");
+  CHECK("stiff floor, shift after shift: it stops letting go",
+        backs <= 3 && (t.back == 0 || !(s->flags & RTP_ON)));
+  // In calm holds the sway comes down again and the key gains as before
+  for (int i = 0; i < 40; i++)
+    tap(s, &stiff);
+  lead = 0;
+  for (int i = 0; i < 10; i++) {
+    t = tap(s, &stiff);
+    lead += (t.usual_ms - t.plus_ms) / 10;
+  }
+  printf("  after 40 calm taps: sway %u/64, rule 2 %s, %.2f ms sooner\n", s->sway,
+         s->flags & RTP_ON ? "on" : "off", lead);
+  CHECK("stiff floor: back to work after the shifts", (s->flags & RTP_ON) && lead >= 2.0);
 
   // --- a floor that gives nothing, and a stem that comes up from rest ---
   finger_t rigid = soft;

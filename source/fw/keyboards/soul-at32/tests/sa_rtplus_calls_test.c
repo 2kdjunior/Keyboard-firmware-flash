@@ -1,33 +1,29 @@
 /*
- * KNOWN TO FAIL. Rapid Trigger + (4.1), faults found and not mended yet.
+ * Rapid Trigger + (4.1): two things that can happen while a pressure let-go
+ * is being checked, in the real key pipeline on the PC (the rig of
+ * sa_rtplus_test.c). Both were faults when they were found.
  *
- * Every check in this file that begins "FAULT" fails as the code stands:
- * each one is the smallest case that shows a fault, in the real key pipeline
- * on the PC (the rig of sa_rtplus_test.c). tools/test_all.py finds the file
- * by its name and lists it as host/sa_rtplus_faults: that test fails until
- * the faults are mended. When one is mended its check passes: move it into
- * sa_rtplus_test.c then.
- *
- *   sh fw/keyboards/soul-at32/tests/sa_rtplus_faults_run.sh [seed]
+ *   sh fw/keyboards/soul-at32/tests/sa_rtplus_calls_run.sh [seed]
  *
  * A key on a floor that gives 2 counts learns (10 taps without its flag, 40
  * with it: the pressure part is on), then is held down on the floor. With no
  * change of the push the reading falls by 4 counts for 120 ms: the pressure
- * part lets the key go and checks that call.
+ * part may let the key go, and checks that call.
  *
  * 1. Forget during the check. While the call is being checked, what the key
  *    has learnt is forgotten (0xBF, 1, key: "forget this key" in the program;
- *    0xBF, 1, 255 is what Fn + K does). The key must be down again when the
- *    check time is over, at most 42 ms later. It is not: it reads up for the
- *    rest of the hold, with the finger on the floor, until the finger lifts.
- *    (rtp_forget keeps RTP_B_OUT, the slot starts again from "idle", and
- *    nothing on the way back to "held" takes the bit off.)
+ *    0xBF, 1, 255 is what Fn + K does). The key must be down again at once:
+ *    it never reads up for the rest of the hold. (4.0 and the first 4.1 kept
+ *    RTP_B_OUT over a forget, the slot started again from "idle", and
+ *    nothing on the way back to "held" took the bit off: rtp_forget now
+ *    takes a call that was still being checked back.)
  *
- * 2. The learning lock (Fn + L). With learning locked, the same shift comes
- *    12 times. Without the lock five calls that are taken back switch the
- *    pressure part off for this key. With the lock nothing is counted
- *    against the key: it lets go at every shift, for about 10 ms each time,
- *    and would do so for ever.
+ * 2. The learning lock (Fn + L). With learning locked nothing is counted
+ *    against a key, so the pressure part cannot switch itself off. The same
+ *    shift comes 12 times: the key must not let go at every one. (What the
+ *    key measures still follows under the lock, and the sway it measures
+ *    grows with such shifts: after the first ones they are no let-go any
+ *    more.)
  */
 #define SA_RTPLUS_NO_MAIN 1
 #include "sa_rtplus_test.c"
@@ -128,7 +124,6 @@ int main(int argc, char **argv) {
   fault_t *const r = mmap(NULL, sizeof(fault_t), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
   if (r == MAP_FAILED)
     return perror("mmap"), 2;
-  printf("KNOWN TO FAIL: faults of Rapid Trigger + (4.1) that are not mended yet\n");
   for (size_t i = 0; i < sizeof(sets) / sizeof(sets[0]); i++)
     for (int c = 0; c < 3; c++) {
       fflush(stdout);
@@ -150,16 +145,16 @@ int main(int argc, char **argv) {
         printf("%s, forget (%s) while a call is checked: D read up for %.1f ms of the hold%s\n", sets[i].name,
                c ? "all keys, Fn + K" : "this key", r->up_ms, r->up_at_end ? ", and still at its end" : "");
         CHECK(!r->up_at_end && r->up_ms <= RTP_CHECK_MAX_MS + 2,
-              "FAULT 1, %s: after a forget during the check the key read up for %.1f ms with the finger on the"
+              "%s: after a forget during the check the key read up for %.1f ms with the finger on the"
               " floor%s", sets[i].name, r->up_ms, r->up_at_end ? ", until the finger lifted" : "");
       } else {
         printf("%s, learning locked, 12 shifts: %d let-gos, up %.1f ms in all, wrongs %d, score %d, pressure part"
                " %s\n", sets[i].name, r->let_gos, r->up_ms, r->row[2], r->row[0], r->row[3] & 1 ? "still on" : "off");
         CHECK(r->let_gos <= 5 || !(r->row[3] & 1),
-              "FAULT 2, %s: with learning locked the key let go at %d of 12 shifts and the pressure part is still on"
+              "%s: with learning locked the key let go at %d of 12 shifts and the pressure part is still on"
               " (score %d)", sets[i].name, r->let_gos, r->row[0]);
       }
     }
-  printf("%d checks, %d failures (this file is known to fail: see its head)\n", checks, failures);
+  printf("%d checks, %d failures\n", checks, failures);
   return failures != 0;
 }

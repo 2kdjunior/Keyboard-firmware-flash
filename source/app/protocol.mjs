@@ -855,12 +855,14 @@ export const RTP_SCORE_ON = 12, RTP_SCORE_MAX = 24;  // the pressure part switch
 // the squash that has gone. One that gives less is "stiff", from
 // RTP_SEATS_STIFF let-gos on
 export const RTP_SEATS_STIFF = 16, RTP_SQUASH_MIN = 6, RTP_NOISE_MIN = 8, RTP_NOISE_MAX = 32;
-// 4.1, a stiff floor: read by the smallest change the key's noise allows, in
-// the last moment before the key rises. `quiet` is taken as at least
-// RTP_QUIET_MIN (sixteenths of a count); the level must be RTP_STIFF_FAST /
-// 128 of quiet x (8 + step) under the held one in one level, or
-// RTP_STIFF_MEAN / 128 of it in the mean of the last few levels
-export const RTP_QUIET_MIN = 12, RTP_STIFF_FAST = 56, RTP_STIFF_MEAN = 24;
+// 4.1, a stiff floor: read by the smallest change the key itself shows to be
+// no accident, in the last moment before the key rises. `sway` is how far the
+// mean of the last few levels wanders under the held level in a hold (1/64 of
+// a count), taken as at least RTP_SWAY_MIN; a new key starts with
+// RTP_SWAY_FIRST. A let-go is RTP_STIFF_MEAN / 32 of sway x (8 + step) in
+// that mean, or RTP_STIFF_FAST / 32 of it in one level (in sixteenths of a
+// count)
+export const RTP_SWAY_MIN = 15, RTP_SWAY_FIRST = 64, RTP_STIFF_FAST = 11, RTP_STIFF_MEAN = 5;
 export const RTP_STEP_SHARE = [50, 56, 62, 69, 75, 81]; // % of the squash that must be gone, by step
 export const RTP_STATE = { IDLE: 0, LANDING: 1, HELD: 2, CHECKING: 3, OFF_FLOOR: 4 };
 // One 18-byte row: the start of the firmware's rtp_slot_t as it is, little
@@ -868,15 +870,16 @@ export const RTP_STATE = { IDLE: 0, LANDING: 1, HELD: 2, CHECKING: 3, OFF_FLOOR:
 //   seat    level = counts x16 (0: not learned yet); seatCounts in counts
 //   spread  half counts          squash  counts
 //   noise   sixteenths of a count  lead  quarter ms (leadMs in ms)
-//   quiet   sixteenths of a count: the same wander as noise, as a long and
-//           exact mean (byte 15; 4.1, always 0 on 4.0)
+//   sway    1/64 of a count: how far the mean of the last few levels
+//           wanders in a hold on a stiff floor, a long and exact mean
+//           (byte 15; 4.1, always 0 on 4.0)
 export function decodeRtpRow(b, slot = 0) {
   if (!b || b.length < RTP_ROW || !b[14]) return null;
   const seat = b[0] | (b[1] << 8);
   const row = {
     slot, key: b[14] - 1, seat, seatCounts: seat / 16, spread: b[2], squash: b[3], noise: b[4], lead: b[5], leadMs: b[5] / 4,
     score: b[6], step: b[7], seats: b[8], flags: b[9], on: !!(b[9] & 1), clean: b[10], odd: b[11], wrongs: b[12],
-    trim: (b[13] << 24) >> 24, quiet: b[15], state: b[16], bits: b[17],
+    trim: (b[13] << 24) >> 24, sway: b[15], state: b[16], bits: b[17],
     // now: pressed by the usual rules, let go by Rapid Trigger + at this moment
     pressed: !!(b[17] & 1), letGo: !!(b[17] & 16),
     // 4.1: this press's pressure call was made the stiff floor's way

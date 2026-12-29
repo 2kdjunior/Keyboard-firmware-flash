@@ -190,7 +190,7 @@ const A = 31, D = 33;
   await page.click('.tabs button[data-tab="keys"]'); await page.click('[data-sel="none"]');
   await (await page.evaluateHandle(() => [...document.querySelectorAll("#kb .k")].find((d) => d.querySelector(".lab").textContent === "A"))).click();
   await page.check("#rtp"); await page.click("#savekeys"); await said(/Saved 1 key /);
-  ok(await page.evaluate((k) => window.pretendKeyboard.rtp.set(k, { seat: 2000, seats: 30, spread: 4, squash: 2, noise: 16, quiet: 14, score: 14, lead: 14, flags: 1, wrongs: 1 }), A), "A has Rapid Trigger + on, and a row of what it learned");
+  ok(await page.evaluate((k) => window.pretendKeyboard.rtp.set(k, { seat: 2000, seats: 30, spread: 4, squash: 2, noise: 16, sway: 14, score: 14, lead: 14, flags: 1, wrongs: 1 }), A), "A has Rapid Trigger + on, and a row of what it learned");
   await page.waitForFunction(() => /on, about 3\.5 ms sooner\. Taken back once\. This key's floor gives little, so /.test(document.querySelector("#rtpline").textContent), null, { timeout: 6000 });
   await page.click('[data-sel="none"]');
   await toCheck();

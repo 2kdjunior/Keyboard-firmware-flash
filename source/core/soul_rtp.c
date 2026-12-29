@@ -40,13 +40,18 @@ static int32_t rtp_q(const rtp_slot_t *s) {
 void rtp_forget(rtp_slot_t *s) {
   const uint8_t key1 = s->key1;
   const int8_t trim = s->trim;
-  const uint8_t bits = s->bits & (RTP_B_RUN | RTP_B_OUT);
+  // (A let-go by the off-the-floor part stands: that stem is on its way up.
+  // One by the pressure part that was still being checked is taken back, or
+  // the key would read up for the rest of the hold)
+  const uint8_t bits =
+      s->bits & (s->state == RTP_FIRED ? RTP_B_RUN : RTP_B_RUN | RTP_B_OUT);
   memset(s, 0, sizeof(*s));
   s->key1 = key1;
   s->trim = trim;
   s->bits = bits;
   s->step = RTP_STEP_FIRST;
-  s->noise = s->quiet = RTP_NOISE_FIRST;
+  s->noise = RTP_NOISE_FIRST;
+  s->sway = RTP_SWAY_FIRST;
 }
 
 rtp_slot_t *rtp_take(uint32_t key) {
@@ -165,7 +170,7 @@ static RTP_COLD void rtp_end(rtp_slot_t *s, uint32_t in, uint16_t now) {
     }
   }
   memset((uint8_t *)s + offsetof(rtp_slot_t, state), 0,
-         offsetof(rtp_slot_t, quiet_lo) - offsetof(rtp_slot_t, state));
+         offsetof(rtp_slot_t, sway_lo) - offsetof(rtp_slot_t, state));
 }
 
 // A level is full (or the press starts or ends): the rules
@@ -232,24 +237,36 @@ static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
   if (stiff) {
     // A stiff floor, or a seat that is not known well: the squash is too
     // small to take a share of. The share of all it can be (the squash and
-    // how far the seats lie apart), and no less than the smallest change the
-    // noise allows: in one level, or in the patient mean (a step makes these
+    // how far the seats lie apart), and no less than what this key's own
+    // sway allows: in the patient mean, or in one level (a step makes these
     // stricter, as it does the share)
-    const int32_t n1 = (s->quiet < RTP_QUIET_MIN   ? RTP_QUIET_MIN
-                        : s->quiet > RTP_NOISE_MAX ? RTP_NOISE_MAX
-                                                   : s->quiet) *
-                       (8 + step);
+    const int32_t sw =
+        (s->sway < RTP_SWAY_MIN ? RTP_SWAY_MIN : s->sway) * (8 + step);
     need = patient = (squash + 8 * (int32_t)s->spread) * (8 + step) / 16;
-    if (patient < RTP_STIFF_MEAN * n1 / 128)
-      patient = RTP_STIFF_MEAN * n1 / 128;
-    if (need < RTP_STIFF_FAST * n1 / 128)
-      need = RTP_STIFF_FAST * n1 / 128;
+    // (>> 5: of 32. Nothing here is under zero)
+    if (patient < (RTP_STIFF_MEAN * sw) >> 5)
+      patient = (RTP_STIFF_MEAN * sw) >> 5;
+    if (need < (RTP_STIFF_FAST * sw) >> 5)
+      need = (RTP_STIFF_FAST * sw) >> 5;
     // The patient mean: how far the last few levels lie under the held one
     if (s->held && s->state >= RTP_HOLD && s->state <= RTP_FIRED) {
       // (x4; a level far off is a key on its way, not a mean)
       const int32_t d4 = 4 * (drop > 2000 ? 2000 : drop < -2000 ? -2000 : drop);
       mean += (d4 - mean) / 4;
       s->low = (uint16_t)mean;
+      if (s->state == RTP_HOLD) {
+        // ... and how far it wanders in a hold. (One that is half way to a
+        // let-go counts as that and no more: a let-go is no wander)
+        int32_t a = mean < 0 ? -mean : mean;
+        a = a > 2 * patient ? 2 * patient : a;
+        int32_t far = (int32_t)s->sway << 8 | s->sway_lo;
+        // (gcc shifts a number under zero as it divides, rounding down: the
+        // mean then comes all the way down, where a division would stop
+        // half a step short)
+        far += (((a > 255 ? 255 : a) << 8) - far) >> 7;
+        s->sway = (uint8_t)(far >> 8);
+        s->sway_lo = (uint8_t)far;
+      }
     }
   } else if (s->state == RTP_HOLD) {
     s->low = 0;
@@ -273,12 +290,6 @@ static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
     // How much the level wanders here, of itself
     const int32_t a = d < 0 ? -d : d;
     s->noise = (uint8_t)((15 * (int32_t)s->noise + (a > 48 ? 48 : a) + 8) / 16);
-    if (SOUL_RTP_STIFF) {
-      int32_t nz = (int32_t)s->quiet << 8 | s->quiet_lo;
-      nz += (((a > 48 ? 48 : a) << 8) - nz) / 128;
-      s->quiet = (uint8_t)(nz >> 8);
-      s->quiet_lo = (uint8_t)nz;
-    }
     s->acc += level;
     if (++s->ms >= RTP_BLOCK_MS) {
       s->at = (uint8_t)((s->at + 1u) % RTP_RING);

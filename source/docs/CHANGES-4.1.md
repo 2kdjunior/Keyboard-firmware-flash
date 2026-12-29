@@ -60,10 +60,12 @@ The pressure part of 4.0 went by a share: 62 % of what a hold pushes the reading
 pushes the reading by less than about six times what it wanders by itself, a share of it cannot be told from
 that wander, and 4.0 never let such a key go by pressure.
 
-4.1 asks such a key for something else: the smallest drop that its own noise allows. With a quiet key that is
-a reading 3.3 counts under the held one, with the reading before it at least three quarters of that under it
-too, or 1.4 counts in the mean of about the last four readings (one a millisecond). These are fixed sizes on
-purpose: a neighbouring key's magnet moves a reading by about half a count.
+4.1 asks such a key for something else. The key measures how far its own reading sways while it is held (the
+quick noise, what drifts slowly, a restless finger), and a let-go is a drop of several times that: 6.25 sways
+in the mean of about the last four readings (one a millisecond), or 13.75 sways in one reading with the
+reading before it at least three quarters of that down too. With a calm key that is 1.5 counts in the mean or
+3.2 counts in one reading. Those least sizes are fixed on purpose: a neighbouring key's magnet moves a reading
+by about half a count.
 
 On a stiff floor that drop only comes in the last moment before the key rises, when nearly all of the push is
 gone. So the key lets go a little sooner than the off-the-floor part would, not as much sooner as on a floor
@@ -94,8 +96,9 @@ All of it: `PROTOCOL.md` ("Rapid Trigger +") and `RAPID-TRIGGER-PLUS.md` ("The p
 - **Command 0xBF, the options byte in the answer ([2]): bit 7** (0x80, `SOUL_RTP_HAS_STIFF`) is set when this
   firmware has the pressure part on a stiff floor too. It is in the answer only. It is not an option and it is
   not saved. A set (0xBF with 2) still takes bit 0 alone and refuses a byte with bit 7. 4.0 has it clear.
-- **A row, byte 15: `quiet`.** How much the 1 ms level wanders at the bottom, as a long and exact mean (128
-  levels), in sixteenths of a count. It was always 0 in 4.0. 16 (one count) after a forget.
+- **A row, byte 15: `sway`.** How far the mean of the last few levels wanders under the held level in a hold on
+  a stiff floor, as a long and exact mean (128 levels), in 1/64 of a count. It was always 0 in 4.0. 64 (one
+  count) after a forget.
 - **A row, byte 17 (bits): bit 5** (32) says that this press's pressure call was made the stiff floor's way.
 - **`"SOUL_RTP_STIFF": "0"`** in a build's `keyboard.json` leaves the new way out. Such a file behaves as 4.0
   and has bit 7 clear.

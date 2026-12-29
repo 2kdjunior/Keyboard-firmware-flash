@@ -63,7 +63,7 @@ const A = 31, D = 33;   // the pretend keyboard's A and D
   const LITTLE = "This key's floor gives little, so the pressure part can only see the last moment before the key rises and gains less than on a floor that gives.";
   const OLD = "This key's floor gives too little for the pressure part. The off-the-floor part still works.";
   const re = (text) => new RegExp("^" + text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$");
-  const stiff = { seat: 2000, spread: 4, squash: 2, noise: 16, quiet: 14, step: 2 };   // (squash 2 where 6 are needed: a stiff floor from 16 let-gos on)
+  const stiff = { seat: 2000, spread: 4, squash: 2, noise: 16, sway: 14, step: 2 };   // (squash 2 where 6 are needed: a stiff floor from 16 let-gos on)
 
   // ---- Firmware without it: nothing of it shows. (The pretend keyboard as it
   // comes has it, as long as FAKE_DEFAULT_FW in fake.mjs names a firmware with it)

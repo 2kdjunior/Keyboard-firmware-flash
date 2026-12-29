@@ -180,6 +180,8 @@ static double REL0 = 0.030, REL1 = 0.080; /* a let-go takes this long, s */
 /* A shift of the reading that is no pressure (a neighbour's magnet, the plate
  * bending, the finger rolling on the cap) */
 static double BUMP, BUMPS = 0.5, bump, bump_to, bump_until;
+static double PINK, oct[8];
+static uint32_t oct_at;
 static world_t w;
 static rules_t r;
 static double t_now; /* s */
@@ -258,7 +260,24 @@ static void run_for(double s) {
         const double target = t_now < bump_until ? bump_to : 0;
         bump += (target - bump) * (READ / 0.002);
       }
-      const double adc = floor(counts_at(w.xs) + bump + NOISE * gauss() + 0.5);
+      /* Slow noise (PINK, a share of NOISE): eight octaves, the quickest new
+       * every 223 us, the slowest every 28 ms (as the PC pipeline's rig has
+       * it, sa_live_test.c) */
+      double slow = 0;
+      if (PINK > 0) {
+        const uint32_t step = (uint32_t)(t_now / 223e-6);
+        while (oct_at != step) {
+          oct_at++;
+          if (step - oct_at > 512)
+            oct_at = step - 512;
+          oct[__builtin_ctz(oct_at | 128)] = gauss();
+        }
+        for (int i = 0; i < 8; i++)
+          slow += oct[i];
+        slow *= PINK * NOISE / sqrt(8);
+      }
+      const double adc =
+          floor(counts_at(w.xs) + bump + slow + NOISE * gauss() + 0.5);
       rules_feed(&r, adc, (uint32_t)(t_now * 1e6));
       if (TRACE && mark >= 0 && t_now - mark > -0.01 && t_now - mark < 0.06 &&
           (int)((t_now - mark) / READ) % 4 == 0)
@@ -327,6 +346,9 @@ static void start(double give, double hold_n, uint32_t seed) {
   f_from = f_to = 0.15, f_t0 = 0, f_T = 0.001;
   ou = 0, dip = 0, dip_until = 0, dip_rate = 0, dip_tau = 0.03;
   bump = 0, bump_to = 0, bump_until = 0;
+  oct_at = 0;
+  for (int i = 0; i < 8; i++)
+    oct[i] = 0;
   /* The firmware's "bottom": where a 1.5 N hold reads (it learns it from
    * deep presses) */
   BOT = floor(counts_at(L + (1.5 - (F0 + KS * L)) * GIVE));
@@ -451,6 +473,7 @@ int main(void) {
   if (getenv("RT")) RT = atoi(getenv("RT"));
   if (getenv("BUMP")) BUMP = atof(getenv("BUMP"));
   if (getenv("BUMPS")) BUMPS = atof(getenv("BUMPS"));
+  if (getenv("PINK")) PINK = atof(getenv("PINK"));
   if (getenv("REL")) {
     sscanf(getenv("REL"), "%lf,%lf", &REL0, &REL1);
     REL0 *= 1e-3, REL1 *= 1e-3;

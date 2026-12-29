@@ -1,7 +1,7 @@
 // Rapid Trigger + (Soul HE 4.0 and 4.1) in the program, against the pretend
 // keyboard: the per-key flag (bit 3) round trips and leaves the three older
 // flags alone; the 18-byte row of command 0xBF decodes, with "the floor gives
-// little" (stiff) as the firmware works it out, and 4.1's `quiet` and bit 5;
+// little" (stiff) as the firmware works it out, and 4.1's `sway` and bit 5;
 // the pretend 4.0 and 4.1 keyboards answer 0xBF (read in pages of 3, forget,
 // the options with only bit 0; 4.1 says in bit 7 of the answer that its
 // pressure part works on a stiff floor too, and bit 7 is never sent back);
@@ -11,7 +11,7 @@
 // firmware, so nothing depends on FAKE_DEFAULT_FW.
 // usage: node app/tests/rtplus_check.mjs
 import fs from "node:fs";
-import { Keyboard, CMD, FLAG, decodeSoulKey, encodeSoulKey, decodeRtpRow, rtpReply, rtpStiff, rtpFloorWorks, RTP_ROW, RTP_ROWS, RTP_OPT, RTP_HAS_STIFF, RTP_QUIET_MIN, RTP_STIFF_FAST, RTP_STIFF_MEAN, RTP_NOISE_MAX, RTP_SCORE_ON, KP_APPLY_INTENT, KP_APPLY_ULTRA } from "../protocol.mjs";
+import { Keyboard, CMD, FLAG, decodeSoulKey, encodeSoulKey, decodeRtpRow, rtpReply, rtpStiff, rtpFloorWorks, RTP_ROW, RTP_ROWS, RTP_OPT, RTP_HAS_STIFF, RTP_SWAY_MIN, RTP_SWAY_FIRST, RTP_STIFF_FAST, RTP_STIFF_MEAN, RTP_NOISE_MAX, RTP_SCORE_ON, KP_APPLY_INTENT, KP_APPLY_ULTRA } from "../protocol.mjs";
 import { fakeKeyboard, encodeRtpRow, FAKE_DEFAULT_FW, FAKE_RTP_FW } from "../fake.mjs";
 import { BOARD } from "../board.js";
 import { collect, collectKeyboard, toJson, fromJson, applyProfile, applyKeyboard, describeChanges, describeKeyboard, toCode, fromCode, pack, unpack, normalise, fitRtPlus } from "../share.mjs";
@@ -54,13 +54,13 @@ const flag = async (kb, p, keys, on = true) => { const s = await kb.soulKeys(p);
     && r.score === 17 && r.step === 3 && r.seats === 40 && r.on && r.clean === 9 && r.odd === 2 && r.wrongs === 6 && r.trim === -2 && r.state === 2 && r.pressed && r.letGo,
   "row: every field decodes (lead 31 quarter ms = 7.75 ms, trim -2)");
   ok(decodeRtpRow(encodeRtpRow({ seat: 999, seats: 30 })) === null && decodeRtpRow(new Uint8Array(RTP_ROW)) === null && decodeRtpRow(new Uint8Array(10)) === null, "row: key + 1 = 0 is a free slot (the rest is ignored), a short row is none");
-  // 4.1: byte 15 is `quiet`, bit 5 of the bits says the pressure call was made the stiff floor's way
-  ok(r.quiet === 0 && r.stiffCall === false, "row from 4.0: quiet is 0 and no stiff call");
-  const b41 = encodeRtpRow({ ...f, quiet: 23, bits: 1 | 8 | 32 }), r41 = decodeRtpRow(b41, 4);
-  ok(b41[15] === 23 && b41[17] === 41 && r41.quiet === 23 && r41.stiffCall && r41.pressed && !r41.letGo && r41.noise === 14 && r41.key === A && r41.state === 2, "row from 4.1: quiet at byte 15 (sixteenths of a count), bit 5 = the stiff floor's way; the other fields where they were");
-  ok(same({ ...r41, quiet: 0, bits: 17, stiffCall: false, letGo: true }, r), "and a 4.1 row differs from the 4.0 one in those fields only");
-  ok(RTP_QUIET_MIN === 12 && RTP_STIFF_FAST === 56 && RTP_STIFF_MEAN === 24 && RTP_HAS_STIFF === 0x80, "4.1's numbers: quiet at least 12, 56 and 24 of 128, bit 7");
-  ok(define("RTP_QUIET_MIN") === RTP_QUIET_MIN && define("RTP_STIFF_FAST") === RTP_STIFF_FAST && define("RTP_STIFF_MEAN") === RTP_STIFF_MEAN && define("RTP_NOISE_MAX") === RTP_NOISE_MAX && define("RTP_SCORE_ON") === RTP_SCORE_ON
+  // 4.1: byte 15 is `sway`, bit 5 of the bits says the pressure call was made the stiff floor's way
+  ok(r.sway === 0 && r.stiffCall === false, "row from 4.0: sway is 0 and no stiff call");
+  const b41 = encodeRtpRow({ ...f, sway: 23, bits: 1 | 8 | 32 }), r41 = decodeRtpRow(b41, 4);
+  ok(b41[15] === 23 && b41[17] === 41 && r41.sway === 23 && r41.stiffCall && r41.pressed && !r41.letGo && r41.noise === 14 && r41.key === A && r41.state === 2, "row from 4.1: sway at byte 15 (1/64 of a count), bit 5 = the stiff floor's way; the other fields where they were");
+  ok(same({ ...r41, sway: 0, bits: 17, stiffCall: false, letGo: true }, r), "and a 4.1 row differs from the 4.0 one in those fields only");
+  ok(RTP_SWAY_MIN === 15 && RTP_SWAY_FIRST === 64 && RTP_STIFF_FAST === 11 && RTP_STIFF_MEAN === 5 && RTP_HAS_STIFF === 0x80, "4.1's numbers: sway at least 15 and 64 at first, 11 and 5 of 32, bit 7");
+  ok(define("RTP_SWAY_MIN") === RTP_SWAY_MIN && define("RTP_SWAY_FIRST") === RTP_SWAY_FIRST && define("RTP_STIFF_FAST") === RTP_STIFF_FAST && define("RTP_STIFF_MEAN") === RTP_STIFF_MEAN && define("RTP_NOISE_MAX") === RTP_NOISE_MAX && define("RTP_SCORE_ON") === RTP_SCORE_ON
     && /SOUL_RTP_HAS_STIFF = 1u << 7/.test(fs.readFileSync(new URL("../../fw/include/soul_plus.h", import.meta.url), "utf8")), "and they are the firmware's (core/soul_rtp.h, fw/include/soul_plus.h)");
   // "too stiff": seats >= 16 and squash*16 < 6*q + spread*16, q = noise within 8..32
   const stiff = (seats, squash, noise, spread) => rtpStiff({ seats, squash, noise, spread });
@@ -108,7 +108,7 @@ for (const fw of ["4.0", "4.1"]) {
   await flag(kb, 0, ten);
   const all = await kb.rtPlusAll();
   ok(all.rows.length === 8 && same(all.rows.map((r) => r.key).sort((x, y) => x - y), [...ten].sort((x, y) => x - y).filter((k) => k !== A).slice(0, 7).concat(A).sort((x, y) => x - y)), `8 slots for 10 flagged keys: A keeps the one it had, then the lowest (${all.rows.map((r) => r.key)})`);
-  ok(all.rows.every((r) => r.seat === 0 && r.seats === 0 && r.step === 2 && r.noise === 16 && !r.on && r.quiet === (v41 ? 16 : 0) && !r.stiffCall), `a new slot starts as the firmware's rtp_forget leaves it (step 2, noise 16, quiet ${v41 ? 16 : 0})`);
+  ok(all.rows.every((r) => r.seat === 0 && r.seats === 0 && r.step === 2 && r.noise === 16 && !r.on && r.sway === (v41 ? 64 : 0) && !r.stiffCall), `a new slot starts as the firmware's rtp_forget leaves it (step 2, noise 16, sway ${v41 ? 64 : 0})`);
   const pages = [await kb.rtPlus(0), await kb.rtPlus(3), await kb.rtPlus(6), await kb.rtPlus(8), await kb.rtPlus(200)];
   ok(same(pages.map((p) => p.rows.length), [3, 3, 2, 0, 0]) && same(pages.flatMap((p) => p.rows.map((r) => r.slot)), [0, 1, 2, 3, 4, 5, 6, 7]), "read: 3 rows a page, the last page has 2, past the end none");
   const sent = [];
@@ -125,13 +125,13 @@ for (const fw of ["4.0", "4.1"]) {
   ok(rowA.on && rowA.seats === 20 && rowA.leadMs === 10 && rowA.wrongs === 2, "and the program reads it back");
   const f1 = await kb.rtPlusForget(A);
   rowA = (await kb.rtPlusKey(A)).row;
-  ok(rowA.seats === 0 && rowA.seat === 0 && !rowA.on && rowA.step === 2 && rowA.quiet === (v41 ? 16 : 0) && (await kb.rtPlusKey(D)).row.seats === 5 && f1.rows[0].slot === 0, "forget one key: that key starts again, the others keep theirs; the answer starts at slot 0");
-  // a row holds what this firmware can say: quiet and bit 5 on 4.1 only
-  t.rtp.set(D, { seat: 15000, seats: 5, quiet: 21, bits: 1 | 8 | 32 });
+  ok(rowA.seats === 0 && rowA.seat === 0 && !rowA.on && rowA.step === 2 && rowA.sway === (v41 ? 64 : 0) && (await kb.rtPlusKey(D)).row.seats === 5 && f1.rows[0].slot === 0, "forget one key: that key starts again, the others keep theirs; the answer starts at slot 0");
+  // a row holds what this firmware can say: sway and bit 5 on 4.1 only
+  t.rtp.set(D, { seat: 15000, seats: 5, sway: 21, bits: 1 | 8 | 32 });
   const rowD = (await kb.rtPlusKey(D)).row;
-  ok(v41 ? rowD.quiet === 21 && rowD.stiffCall && rowD.bits === 41 : rowD.quiet === 0 && !rowD.stiffCall && rowD.bits === 9, `${fw}: a row's quiet is ${rowD.quiet} and its bits ${rowD.bits} (${v41 ? "kept" : "4.0 has neither: byte 15 is 0 and bit 5 never set"})`);
+  ok(v41 ? rowD.sway === 21 && rowD.stiffCall && rowD.bits === 41 : rowD.sway === 0 && !rowD.stiffCall && rowD.bits === 9, `${fw}: a row's sway is ${rowD.sway} and its bits ${rowD.bits} (${v41 ? "kept" : "4.0 has neither: byte 15 is 0 and bit 5 never set"})`);
   t.rtp.set(D, { seat: 15000, seats: 5 });
-  ok((await kb.rtPlusKey(D)).row.quiet === (v41 ? 16 : 0), `${fw}: a row a test gives no quiet has ${v41 ? "the 16 it starts with" : 0}`);
+  ok((await kb.rtPlusKey(D)).row.sway === (v41 ? 64 : 0), `${fw}: a row a test gives no sway has ${v41 ? "the 64 it starts with" : 0}`);
   await kb.rtPlusForget();
   ok((await kb.rtPlusAll()).rows.every((r) => r.seats === 0) && (await kb.rtPlusAll()).rows.length === 8, "forget all: every key starts again, and keeps its slot");
   // the options
@@ -167,9 +167,9 @@ for (const fw of ["4.0", "4.1"]) {
   // a 4.1 file built without the stiff floor's way (SOUL_RTP_STIFF 0): Soul 2.19, and all else as 4.0
   const [kb, t] = new41({ rtStiff: false });
   await flag(kb, 0, [A]);
-  t.rtp.set(A, { seat: 16000, seats: 20, quiet: 30, bits: 1 | 8 | 32 });
+  t.rtp.set(A, { seat: 16000, seats: 20, sway: 30, bits: 1 | 8 | 32 });
   const a = await kb.rtPlusKey(A);
-  ok((await kb.soulInfo()).soul === "2.19" && !a.hasStiff && !((await kb.cmd(CMD.RTP, 0, 0))[2] & 0x80) && !t.rtp.stiff && a.row.quiet === 16 && !a.row.stiffCall, "4.1 built without it: Soul 2.19, bit 7 clear, quiet stays the 16 a forget leaves, no bit 5");
+  ok((await kb.soulInfo()).soul === "2.19" && !a.hasStiff && !((await kb.cmd(CMD.RTP, 0, 0))[2] & 0x80) && !t.rtp.stiff && a.row.sway === 64 && !a.row.stiffCall, "4.1 built without it: Soul 2.19, bit 7 clear, sway stays the 64 a forget leaves, no bit 5");
   ok(await refused(() => kb.cmd(CMD.RTP, 2, 0x80)) && (await kb.setRtPlusOptions(1)).options === 1, "and its options are bit 0 alone, as everywhere");
   // which firmware the pretend keyboard has when none is asked for is one constant; the names stay what they are when it changes
   ok(FAKE_DEFAULT_FW in FAKE_RTP_FW && same(FAKE_RTP_FW, { "4.0": { rev: 11, stiff: false }, "4.1": { rev: 12, stiff: true } }), `the pretend firmwares with Rapid Trigger +: 4.0 (INFO byte 24 = 11) and 4.1 (12); the default is ${FAKE_DEFAULT_FW}`);
@@ -309,7 +309,7 @@ for (const fw of ["", "3.3", "2.07", "2.11", "2.28", "small"]) {
   // ---- 4.1, a keyboard whose pressure part works on a stiff floor too (hasStiff)
   const S = { hasStiff: true };
   const LITTLE = "This key's floor gives little, so the pressure part can only see the last moment before the key rises and gains less than on a floor that gives.";
-  const stiffKey = { seat: 16000, spread: 3, squash: 2, noise: 16, quiet: 14 };   // (stiff from 16 let-gos on: squash 2 against the 6 it would need)
+  const stiffKey = { seat: 16000, spread: 3, squash: 2, noise: 16, sway: 14 };   // (stiff from 16 let-gos on: squash 2 against the 6 it would need)
   // a key whose floor gives enough reads the same on both firmwares, state for state
   says(null, "Getting ready…", S);
   says({}, "Learning this key: let go of it a few times.", S);
@@ -364,7 +364,7 @@ for (const fw of ["", "3.3", "2.07", "2.11", "2.28", "small"]) {
   let n = 0, same40 = 0, sameSoft = 0, odd = [], noted = 0, long = 0;
   for (const seats of [0, 1, 3, 4, 15, 16, 63, 64, 255]) for (const squash of [0, 2, 9, 20]) for (const spread of [3, 20]) for (const score of [0, 5, 12, 24]) for (const flags of [0, 1])
     for (const wrongs of [0, 1, 3, 255]) for (const lead of [0, 14]) for (const noise of [4, 16, 40]) for (const floorOnly of [false, true]) {
-      const r = row({ seat: seats ? 16000 : 0, seats, squash, spread, score, flags, wrongs, lead, noise, quiet: 14 });
+      const r = row({ seat: seats ? 16000 : 0, seats, squash, spread, score, flags, wrongs, lead, noise, sway: 14 });
       const was = words40(r, { floorOnly }), old = rtPlusWords(r, { floorOnly }), now = rtPlusWords(r, { floorOnly, hasStiff: true });
       n++; if (old === was) same40++;
       if (!r.stiff) { if (now === was) sameSoft++; else odd.push(now); }
