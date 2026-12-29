@@ -124,6 +124,16 @@ The rest is as in 4.0, with three things that a stiff floor needs:
   key gets stricter. And because the key measures how far its reading sways, shifts that keep coming stop
   being let-gos after the first one or two (8 more shifts on the PC: none let go; in the key pipeline 0 or 1
   of 8, and 3 in one run of 48). If they do not stop, the pressure part switches itself off for that key.
+- **A reading that jumps about as far as the key's floor is wide reads as the stem leaving, as in 4.0.** That
+  is the off-the-floor part, not the pressure part, and it has no taking back: the key is up for as long as
+  the jump lasts. A level still counts as on the floor up to 12 times the key's noise and its spread off the
+  seat, 11 to 13 counts on the made-up keys here. Side by side on the same readings (a rigid floor, noise of
+  1 count, a jump of 120 ms with no change of the push, 1,600 jumps a size), the key was up for the whole
+  jump in 0 jumps of 4 and of 6 counts in both versions, 13 of 8 counts in both, 184 of 10 counts against
+  4.0's 187, 741 of 12 against 729, 1,479 of 16 against 1,460, and all of 24 counts against 1,584. 4.1
+  changes nothing in that; what it adds are the short let-gos of the bullet above on the smaller jumps (209
+  of 1,600 at 4 counts, 240 at 6, each down again within 11 ms; 17 ms on a floor that gives 2 counts). This
+  was true of 4.0 and was not written down for it.
 - **On a floor that gives a lot, a let-go can turn into a short press again.** Where a key's resting places
   lie far apart (a soft floor and let-gos of very different speed), a call can come early in a slow let-go
   and be taken back before the stem has left: the key is up for about 17 ms, down for a few, and up for good
@@ -132,8 +142,12 @@ The rest is as in 4.0, with three things that a stiff floor needs:
   lifts, both versions take calls back, 4.1 more often: 693 against 456 in 24,000 taps on that floor.
 - **No other key is asked.** A key decides from its own sensor alone. A neighbour's press is not used to hold
   a let-go back: one key, its own reading, nothing else.
-- **A test rig must lift the way a finger does.** A stem that jumps to full speed in the first instant gains
-  under 2 ms, which is too little to count, so the pressure part stays off as in 4.0.
+- **A test rig must lift the way a finger does.** A stem that jumps to full speed in the first instant leaves
+  the pressure part next to nothing. Where a held key is read all the time that is under 1 ms, too little
+  to count, and the pressure part stays off as in 4.0 (the MAD68 HE file and the X68 HE file with always
+  reading, in the emulator: never on in 20 such taps). Where a key is read once a scan the same taps can
+  count, and it came on at the 18th (the X68 HE file, read once every 1.2 ms). In none of those taps was a
+  let-go later than without the switch, and nothing was taken back.
 
 ## For the protocol
 

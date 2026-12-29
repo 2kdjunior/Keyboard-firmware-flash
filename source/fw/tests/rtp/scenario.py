@@ -1024,6 +1024,7 @@ class Scenario:
         self.apart_from_rules(T), self.apart_from_rules(R)
 
         # (n) the reading shifts with no change of the push
+        called = []
         for k, name in ((T, "T (Q 2)"), (R, "R (Q 0)")):
             if not rig.slots_ram().get(k, {}).get("flags", 0) & 1:
                 say(f"   (n) {name}: the pressure part is not on, no shift is played")
@@ -1035,12 +1036,25 @@ class Scenario:
                 if went or by == 4 * SHIFT or not rig.slots_ram().get(k, {}).get("flags", 0) & 1:
                     break
                 ok("n", good, text + "; no call follows a shift this small here: the same, twice as big")
-            ok("n", good and went >= 1, text)
+            # (a key that answers no shift under the width of its floor has the best answer; one of
+            # T and R must show what follows a call)
+            ok("n", good and (went >= 1 or by == 4 * SHIFT), text)
+            called.append(went)
+        ok("n", not called or max(called) >= 1,
+           f"a call of the pressure part followed a shift on {sum(1 for c in called if c)} of the {len(called)} keys "
+           f"(on one at least: what follows a call is seen)")
 
     def shifts(self, k, name, by, shown):
         """Key k held; 8 times the reading falls by `by` counts for 120 ms, the push stays. Every
-        let-go must be taken back within the check time and counted, and after five of them the
-        pressure part is off. Returns (as it should be, how many let-gos, what to say)"""
+        let-go of the pressure part must be taken back within the check time and counted, and
+        after five of them the pressure part is off.
+
+        A reading that falls by about as much as the key's floor is wide (how far off its seat a
+        level still counts as on the floor: 12 x its noise and its spread) is another thing: the
+        off-the-floor part reads that as the stem leaving, as it did in 4.0, and the key is up
+        while the shift lasts. That is allowed where the slot says so (state 4, nothing counted)
+        and the shift is at least half that width; it is said, and is no call of the pressure part.
+        Returns (as it should be, how many let-gos of the pressure part, what to say)"""
         p, rig = self.p, self.rig
         S, Q = self.shape[k]
         n_sh, t0 = 8, rig.now() + 1000
@@ -1054,9 +1068,14 @@ class Scenario:
             x = tap(min(u, DOWN + SQUASH + 1000), S, Q)
             i = (u - first_at) // every
             return x - by if 0 <= i < n_sh and (u - first_at) % every < lasts else x
-        snaps = []
+        snaps, seen = [], []
         for i in range(n_sh + 1):
             p.at(t0 + first_at + i * every - 1000, lambda k=k: snaps.append(rig.slots_ram().get(k, {})))
+        # (the slot every 5 ms of a shift: which part has the key up)
+        for i in range(n_sh):
+            for u in range(5000, lasts, 5000):
+                p.at(t0 + first_at + i * every + u,
+                     lambda k=k, i=i, u=u: seen.append((i, u / 1000, rig.slots_ram().get(k, {}))))
         e0 = len(p.edges[k]), len(p.rules[k])
         p.shapes[k] = shifted
         p.play(1000 + end + DRAIN + LIFT + UP)
@@ -1064,15 +1083,26 @@ class Scenario:
         rig.set(k, 0.0)
         ev = [((t - t0) / 1000, d) for t, d in p.edges[k][e0[0]:]]
         rules = [((t - t0) / 1000, d) for t, d in p.rules[k][e0[1]:]]
-        line, good, off_after, went = [], True, None, 0
+        line, good, off_after, went, left = [], True, None, 0, 0
         for i in range(n_sh):
             a, b = snaps[i], snaps[i + 1]
             lo, hi_ = (first_at + i * every) / 1000, (first_at + (i + 1) * every) / 1000
             mine = [(t, d) for t, d in ev if lo <= t < hi_]
-            if mine:
+            up = mine[1][0] - mine[0][0] if len(mine) == 2 else None
+            # (how far off its seat a level of this key still is on the floor, counts)
+            wide = (12 * min(max(a.get("noise", 16), 8), 32) + 16 * a.get("spread", 0)) / 16
+            rows = [r for j, u, r in seen if j == i and up and mine[0][0] - lo < u < mine[0][0] - lo + up]
+            if (mine and up and up > 42 and [d for _, d in mine] == [False, True] and up <= lasts / 1000 + 3
+                    and rows and all(r.get("state") == 4 for r in rows[1:] or rows) and 2 * by >= wide
+                    and b.get("wrongs") == a.get("wrongs")):
+                # Up for as long as the shift lasts: the off-the-floor part's let-go
+                left += 1
+                line.append(f"{i + 1}: up {mine[0][0] - lo:.1f} ms into it for the rest of the shift ({up:.1f} ms): the "
+                            f"off-the-floor part's, the slot says the stem has left (this key's floor is {wide:.1f} "
+                            f"counts wide); nothing counted, score {b.get('score')}")
+            elif mine:
                 # Let go: taken back within the check time (40 ms and a level or two), counted, down again
                 went += 1
-                up = mine[1][0] - mine[0][0] if len(mine) == 2 else None
                 good &= (bool(a.get("flags", 0) & 1) and [d for _, d in mine] == [False, True] and 0 < up <= 42
                          and (b.get("wrongs"), b.get("score"), b.get("step")) ==
                          (a.get("wrongs", 0) + 1, max(0, a.get("score", 0) - 4), min(5, a.get("step", 0) + 1)))
@@ -1086,11 +1116,12 @@ class Scenario:
                 off_after = i + 1
         over, under = self.apart_from_rules(k)
         last = [d for t, d in ev if t >= end / 1000]
-        good &= (went < 5 or off_after is not None) and last == [False] and len(ev) == 2 + 2 * went
+        good &= (went < 5 or off_after is not None) and last == [False] and len(ev) == 2 + 2 * (went + left)
         good &= not shown or ([d for _, d in rules] == [True, False] and not over)
         return good, went, (
            f"{name} held, the reading falls by {by} counts for {lasts // 1000} ms every {every // 1000} ms with no "
-           f"change of the push: " + "; ".join(line) + f" -> {went} of {n_sh} let go, each taken back and counted; the "
+           f"change of the push: " + "; ".join(line) + f" -> {went} of {n_sh} let go by the pressure part, each taken back and counted"
+           + (f", {left} by the off-the-floor part" if left else "") + "; the "
            f"pressure part is " + (f"off after {off_after} shifts" if off_after else f"still on (score {snaps[-1].get('score')})")
            + (f"; the usual rules hold the key down all the time ({len(rules)} changes of theirs), reported down while "
               f"they had it up {over} times" if shown else "") + "; the key ends up")

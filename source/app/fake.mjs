@@ -78,9 +78,9 @@ export function fakeKeyboard(opts = {}) {
   // 4.0, 4.1: Rapid Trigger +, on top of everything the newest has. rtp: what
   // this one's firmware is (null: none of it). stiff: its pressure part works
   // on a stiff floor too. A keyboard of the newest level without Rapid
-  // Trigger + ("3.3") says the default's version
+  // Trigger + ("3.3", "newest") says the default's version
   const rtp = FAKE_RTP_FW[opts.fw || FAKE_DEFAULT_FW] || null, stiff = !!rtp?.stiff && opts.rtStiff !== false;
-  const rev = (rtp || (opts.fw === "3.3" && FAKE_RTP_FW[FAKE_DEFAULT_FW]) || FAKE_RTP_FW["4.0"]).rev;
+  const rev = (rtp || FAKE_RTP_FW[FAKE_DEFAULT_FW]).rev;
   if (opts.fw in FAKE_RTP_FW || opts.fw === "3.3") opts = { ...opts, fw: "" };
   const v208 = opts.fw !== "2.07";
   const v209 = v208 && opts.fw !== "2.08";

@@ -89,6 +89,11 @@ What it cannot do:
   because the key measures how far its reading sways, shifts that keep coming stop being let-gos
   after the first one or two; if they do not, it switches its pressure part off by itself.
   "Off the floor only" switches the pressure part off for the whole keyboard.
+- **A reading that jumps a long way by itself reads as the stem leaving the floor.** That is the
+  off-the-floor part, in 4.0 as in 4.1, and it has no taking back: the key is up until the reading
+  comes back. "A long way" is about as far as the key's floor is wide (12 times its noise and its
+  spread; from 8 to 12 counts on in the model). The numbers are in `CHANGES-4.1.md`, "What it
+  cannot do".
 - **A firmware file can be built without it** where the chip has no room (`"SOUL_RTP_STIFF": "0"`).
   The keyboard tells the program, and such a key then has the off-the-floor part only and the line
   of 4.0.

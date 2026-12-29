@@ -37,7 +37,7 @@ const mock = ({ version, left, name }) => {
 
 (async () => {
   const b = await chromium.launch(), only = process.env.ONLY?.split(",");
-  for (const [version, left] of [["2.03", 1], ["2.04", 2], ["2.05", 5], ["2.06", 1], ["2.07", 5], ["2.08", 1], ["2.09", 5], ["2.10", 1], ["2.11", 5], ["2.12", 1], ["2.13", 5], ["2.14", 1], ["2.15", 5], ["2.19", 5]]) {
+  for (const [version, left] of [["2.03", 1], ["2.04", 2], ["2.05", 5], ["2.06", 1], ["2.07", 5], ["2.08", 1], ["2.09", 5], ["2.10", 1], ["2.11", 5], ["2.12", 1], ["2.13", 5], ["2.14", 1], ["2.15", 5], ["2.20", 5]]) {
     if (only && !only.includes(version)) continue;
     const cx = await b.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true }), p = await cx.newPage(), errs = [];
     p.on("pageerror", (e) => errs.push(String(e)));
@@ -51,7 +51,7 @@ const mock = ({ version, left, name }) => {
       ok((await text("#devfw")) === `Soul firmware ${shown}` && (await text("#devname")) === "Soul 68 HE", `${version}: it is taken for what it is`, `${await text("#devname")}, ${await text("#devfw")}`);
       const older = v < minor(NOW), bar = await p.isVisible("#updbar");
       ok(bar === older && (!older || (await text("#updtext")).includes(`${NOW} (it has ${shown})`)), `${version}: ${older ? "the update is offered" : "no update is offered"}`, await text("#updtext"));
-      if (version === "2.19") {   // going back can lose settings (soul_init starts over at a settings version it doesn't know): never a promise
+      if (version === "2.20") {   // going back can lose settings (soul_init starts over at a settings version it doesn't know): never a promise
         const asked = await p.evaluate(async () => {
           const was = window.confirm; let said = "";
           window.confirm = (t) => { said = t; return false; };
@@ -60,7 +60,7 @@ const mock = ({ version, left, name }) => {
           window.confirm = was;
           return `${document.querySelector("#devs .dev .st").textContent} ${said}`;
         });
-        ok(/newer than this program's/.test(asked) && /over the newer 2\.19\?/.test(asked) && /check your settings after/.test(asked), `${version}: it is called newer, and going back is no promise about the settings`, asked);
+        ok(/newer than this program's/.test(asked) && /over the newer 2\.20\?/.test(asked) && /check your settings after/.test(asked), `${version}: it is called newer, and going back is no promise about the settings`, asked);
       }
 
       // every page
