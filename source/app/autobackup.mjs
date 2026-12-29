@@ -49,13 +49,9 @@ export function untouched(o, caps) {
 const WRITES = new Set([CMD.SET_OPTIONS, CMD.RESET_PROFILE, CMD.DUPLICATE_PROFILE, CMD.SET_KEYMAP, CMD.SET_ACTUATION_MAP, CMD.SET_ADVANCED_KEYS, CMD.SET_TICK_RATE, CMD.SET_GAMEPAD_BUTTONS,
   CMD.SET_GAMEPAD_OPTIONS, CMD.SET_MACROS, CMD.SET_RGB, CMD.SET_RGB_KEY_COLORS, CMD.SET_RGB_CAPS, CMD.SET_RGB_LAYER, CMD.SET_RGB_IDLE, CMD.SOUL_SET_KEYS, CMD.SOUL_RESET, CMD.KP_APPLY, CMD.APPLY_SOCD, CMD.SOCD_SET, CMD.LP_SET, CMD.FACTORY_RESET]);
 const BOTH = new Set([CMD.QSTOP, CMD.MULTI, CMD.NEIGHBOUR, CMD.ECHO]), FIRST_ARG = new Set([CMD.LEARN, CMD.PAIRS, CMD_TRAVEL]);
-<<<<<<< HEAD
 // (0xB5 with 3, firmware 2.18: every key adjusts itself in a profile, or not)
-export const isWrite = (id, args) => WRITES.has(id) || (BOTH.has(id) && args[1] === 1) || (FIRST_ARG.has(id) && args[0] === 1) || (id === CMD.PROOF && args[0] === 3) || (id === CMD.LEARN && args[0] === 3);
-=======
-export const isWrite = (id, args) => WRITES.has(id) || (BOTH.has(id) && args[1] === 1) || (FIRST_ARG.has(id) && args[0] === 1) || (id === CMD.PROOF && args[0] === 3)
+export const isWrite = (id, args) => WRITES.has(id) || (BOTH.has(id) && args[1] === 1) || (FIRST_ARG.has(id) && args[0] === 1) || (id === CMD.PROOF && args[0] === 3) || (id === CMD.LEARN && args[0] === 3)
   || (id === CMD.RTP && args[0] === 2);   // 4.0: Rapid Trigger +'s option (not its forget: what a key learns is not in a backup)
->>>>>>> rtplus
 
 const LOCAL = "soulhe-kept-";
 function localFiles(storage) {   // no program around the page

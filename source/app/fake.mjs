@@ -1,11 +1,7 @@
 // A pretend Soul 68 HE, so the app can be tried (and tested) without the
 // keyboard. It answers the same 64-byte commands as the firmware. Its numbers
 // are made up: they only show what the pages look like.
-<<<<<<< HEAD
-import { CMD, FLAG, SOCD, AK, encodeLearned } from "./protocol.mjs";
-=======
-import { CMD, FLAG, SOCD, AK, RTP_ROW, RTP_ROWS, RTP_OPT } from "./protocol.mjs";
->>>>>>> rtplus
+import { CMD, FLAG, SOCD, AK, encodeLearned, RTP_ROW, RTP_ROWS, RTP_OPT } from "./protocol.mjs";
 import { BOARD } from "./board.js";
 import { parseBlock } from "./boardpatch.mjs";
 import { RATES, optionsWithRate, rateFromOptions } from "./polling.mjs";
