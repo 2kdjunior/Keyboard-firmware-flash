@@ -130,6 +130,7 @@ EMU = {
                                                   ("soul-ch32v", ["{b:soul-ch32v}", "reset=1"], "_reset")],
     "soul-n32h/tests/check_n32h_emu.py": [("soul-n32h", ["{b:soul-n32h}"])],
     "soul-n32h/tests/check_n32h_chain_emu.py": [("soul-n32h", ["{b:soul-n32h}"])],
+    "soul-n32h/tests/check_n32h_turbo_emu.py": [("soul-n32h", ["{b:soul-n32h}"])],
     "soul-ch58x/tests/check_ch58x_emu.py": [("soul-ch58x", ["{b:soul-ch58x}"])],
     "soul-ch58x/tests/check_ch58x_walk_emu.py": [("soul-ch58x", ["{b:soul-ch58x}", "boards=mux,wire"]),
                                                  ("soul-ch58x-hs", ["{b:soul-ch58x-hs}", "boards=wire"])],

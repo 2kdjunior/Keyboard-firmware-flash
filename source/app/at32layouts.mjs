@@ -92,6 +92,16 @@ const SHAPES = {
       parse(r.bottomNarrow + r.narrow, 4),
     ],
   },
+  // MCHOSE's 68 keys: Ins, Del, PgUp and PgDn down the right side
+  "65ins": {
+    name: "65%, Ins at the top",
+    rows: (r) => [
+      parse(r.num60 + " Ins:KC_INSERT", 0), parse(r.tab + " Del:KC_DELETE", 1),
+      parse(r.caps + " PgUp:KC_PAGE_UP", 2),
+      parse((r.shiftUp || r.shift) + r.rightUp + " PgDn:KC_PAGE_DOWN", 3),
+      parse(r.bottomNarrow + r.narrow, 4),
+    ],
+  },
   "75": {
     name: "75%",
     rows: (r) => [
@@ -162,7 +172,7 @@ export function withLiveFn(base, fn) {
 }
 
 // (by hand: a JS object lists its number-like keys first)
-export const SHAPE_IDS = ["60", "60fn", "65", "75", "tkl", "full"];
+export const SHAPE_IDS = ["60", "60fn", "65", "65ins", "75", "tkl", "full"];
 export const ENTER_KINDS = [["", "Wide, one row (US)"], ["iso", "Tall, two rows (Europe)"], ["jis", "Tall, Japanese keys (JIS)"]];
 export const shapeId = (shape, enter) => (enter ? `${shape}-${enter}` : shape);
 export const ALL_SHAPES = ENTER_KINDS.flatMap(([kind]) => SHAPE_IDS.map((id) => shapeId(id, kind)));

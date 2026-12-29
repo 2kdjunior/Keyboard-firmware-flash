@@ -59,8 +59,8 @@
   "base": "0x08008000",
   "flashKB": 512,
   "ramKB": 160,
-  "size": 113876,
-  "sha256": "632b4bc64cdafe4a8d8fc7b67d39a4d0e522547390338915df5b69b0337c950b"
+  "size": 114608,
+  "sha256": "8d0a880afdff376c58659c19905d69c8d1b145774aa3887bd38ffc1789450faf"
  },
  "soul-m480": {
   "chip": "m480",

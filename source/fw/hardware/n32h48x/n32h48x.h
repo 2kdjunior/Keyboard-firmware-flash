@@ -172,3 +172,5 @@ static inline void n32h_wdt_feed(void) { N32H_IWDG_KEY = N32H_IWDG_FEED; }
 #define N32H_BOOTFLAG_BIT 0x01u
 // Luminkey Magger60 HE: 19F5:FB49
 #define N32H_APPID_MAGGER60 0xFB4919F5u
+// MCHOSE Ace 68 Turbo 8K: 3837:3028
+#define N32H_APPID_TURBO8K 0x30283837u

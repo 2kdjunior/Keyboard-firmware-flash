@@ -24,6 +24,7 @@
 uint32_t n32h_app_id(void) { return *(const volatile uint32_t *)N32H_APPID_ADDR; }
 
 bool n32h_is_magger60(void) { return n32h_app_id() == N32H_APPID_MAGGER60; }
+bool n32h_is_turbo8k(void) { return n32h_app_id() == N32H_APPID_TURBO8K; }
 
 // GPIO and AFIO clocks, JTAG off (SWD kept: frees PA15, PB3, PB4), PB13 =
 // the USB VBUS input, then the USB clock and the Nations PHY bits. The
@@ -83,13 +84,27 @@ void sa_hw_usb_rate(uint8_t *out) {
   out[3] = (uint8_t)(board_loops_rate >> 8);
 }
 
-// Magger60 HE: PB5 is held low, as the maker's bootloader and firmware do
-// while the keys are read (soul_n32h_hw.c keeps the finder off it)
-static void n32h_magger60_pins(void) {
-  N32H_GPIO_PBC(1) = 1u << 5;
-  N32H_GPIO_POTYPE(1) &= ~(1u << 5);
-  N32H_GPIO_PUPD(1) &= ~(3u << 10);
-  N32H_GPIO_PMODE(1) = (N32H_GPIO_PMODE(1) & ~(3u << 10)) | (1u << 10);
+static void n32h_hold_low(uint32_t port, uint32_t pin, bool open_drain) {
+  N32H_GPIO_PBC(port) = 1u << pin;
+  N32H_GPIO_POTYPE(port) =
+      (N32H_GPIO_POTYPE(port) & ~(1u << pin)) | ((uint32_t)open_drain << pin);
+  N32H_GPIO_PUPD(port) &= ~(3u << (pin * 2));
+  N32H_GPIO_PMODE(port) =
+      (N32H_GPIO_PMODE(port) & ~(3u << (pin * 2))) | (1u << (pin * 2));
+}
+
+// The pins the maker's firmware holds low while the keys are read
+// (soul_n32h_hw.c keeps the finder off them)
+static void n32h_board_pins(void) {
+  if (n32h_is_magger60() || n32h_is_turbo8k())
+    n32h_hold_low(1, 5, false); // PB5
+  if (n32h_is_turbo8k()) {
+    // MCHOSE V1.14 also starts with PA15 and, open drain, PF10 low, and lets
+    // PF10 go only to sleep. What they switch is not known, so they stay as
+    // they were. PF5 (the lights, as on the Magger60) is left alone.
+    n32h_hold_low(0, 15, false);
+    n32h_hold_low(5, 10, true);
+  }
 }
 
 void board_init(void) {
@@ -99,8 +114,7 @@ void board_init(void) {
   n32h_wdt_feed();
   N32H_RCC_AHB1PCLKEN |= N32H_AHB1_GPIO_AF;
   n32h_usb_clocks();
-  if (n32h_is_magger60())
-    n32h_magger60_pins();
+  n32h_board_pins();
 
   NVIC_SetPriorityGrouping(3); // 4 bits of preemption priority, as AT32
 

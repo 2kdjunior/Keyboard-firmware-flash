@@ -28,6 +28,15 @@
  * (n32h_composite). The finder then sees each of the 61 keys at its own
  * (channel, mux state).
  *
+ * MCHOSE's Ace 68 Turbo 8K has the same chip, the same two select pins and
+ * the same updater, but 18 inputs behind the multiplexer and the same four
+ * direct ones: 68 keys, more than 16 channels times 4 states. There finder
+ * pin PB5 (held low on the board itself) is not a pin but a third select
+ * bit that only lives here (N32H_BANK): with it set, the channels read the
+ * four direct inputs and the one key left over (n32h_turbo_input). Its pins,
+ * inputs and key places were read out of MCHOSE's own firmware V1.14
+ * (docs/NATIONS.md); the program has its key map ready (app/at32maps.mjs).
+ *
  * app/nations.mjs holds the same pin table to show the real pin names; its
  * test reads this file to check they agree.
  *
@@ -57,6 +66,7 @@
 // An N32H48x pin: port 'A'..'H', pin 0..15
 #define N32H_PIN(port, pin) ((uint8_t)(((port) - 'A') * 16 + (pin)))
 #define N32H_NONE 0xFF
+#define N32H_BANK 0x80 // no pin: the Ace 68 Turbo 8K's third select bit
 
 // finder pin (AT32 numbering) -> N32H48x pin. N32H_PIN_MAP begin
 static const uint8_t n32h_pin_pairs[][2] = {
@@ -100,6 +110,12 @@ static const uint8_t n32h_locked[] = {
 };
 // N32H_LOCKED end
 
+// The Ace 68 Turbo 8K has three more. N32H_TURBO_LOCKED begin
+static const uint8_t n32h_turbo_locked[] = {
+    N32H_PIN('C', 2), N32H_PIN('C', 3), N32H_PIN('D', 11),
+};
+// N32H_TURBO_LOCKED end
+
 // finder ADC channel -> (ADC 1..4, input). The Magger60's 16 multiplexed
 // inputs (open-magger60 sense_tables.c). N32H_ADC_MAP begin
 static const uint8_t n32h_adc_inputs[16][2] = {
@@ -113,8 +129,28 @@ static const uint8_t n32h_composite[4][3] = {
 };
 // N32H_ADC_MAP end
 
+// The Ace 68 Turbo 8K. Its 18 multiplexed inputs carry 17, 15, 16 and 16 keys
+// in the four states: ADC1 input 5 and ADC2 input 9, with three keys between
+// them, are read on channels that have no key in that state. N32H_TURBO begin
+static const uint8_t n32h_turbo_inputs[16][2] = {
+    {1, 2}, {1, 4}, {1, 3}, {1, 6}, {1, 7}, {1, 1}, {1, 12}, {2, 11},
+    {2, 5}, {2, 2}, {2, 0}, {2, 13}, {2, 17}, {2, 8}, {3, 2}, {3, 6},
+};
+// {multiplexer state, channel, ADC, input}
+static const uint8_t n32h_turbo_moved[][4] = {
+    {1, 0, 1, 5},  // 2
+    {2, 12, 2, 9}, // Ins
+};
+// With N32H_BANK set: S, A, D, W, and 3 (multiplexer state 0)
+static const uint8_t n32h_turbo_bank[][2] = {
+    {1, 15}, {2, 1}, {3, 7}, {4, 13}, {1, 5},
+};
+// N32H_TURBO end
+
 static uint8_t n32h_map[96];
-static bool n32h_map_ready, n32h_magger60;
+static bool n32h_map_ready, n32h_magger60, n32h_turbo;
+// N32H_BANK's register: 1 = set, 0 or 2 (a pull down) = not
+static volatile uint32_t n32h_bank;
 
 #if SA_HW_TIMED
 // Pin mode and level changes so far (soul_at32_hw.h)
@@ -130,6 +166,9 @@ static bool n32h_is_locked(uint8_t p) {
   for (uint32_t i = 0; i < M_ARRAY_SIZE(n32h_locked); i++)
     if (n32h_locked[i] == p)
       return true;
+  for (uint32_t i = 0; n32h_turbo && i < M_ARRAY_SIZE(n32h_turbo_locked); i++)
+    if (n32h_turbo_locked[i] == p)
+      return true;
   return false;
 }
 
@@ -142,6 +181,11 @@ static uint8_t n32h_pin(uint8_t pin) {
     n32h_magger60 = n32h_is_magger60();
     if (n32h_magger60)
       n32h_map[SA_PIN(1, 5)] = N32H_NONE; // PB5: held low (board.c)
+    n32h_turbo = n32h_is_turbo8k();
+    if (n32h_turbo) {
+      n32h_map[SA_PIN(1, 5)] = N32H_BANK; // PB5 itself: held low (board.c)
+      n32h_map[SA_PIN(0, 15)] = N32H_NONE; // PA15: held low too
+    }
     n32h_map_ready = true;
   }
   return pin < sizeof(n32h_map) ? n32h_map[pin] : N32H_NONE;
@@ -167,6 +211,11 @@ void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
   const uint8_t p = n32h_pin(pin);
   if (p == N32H_NONE)
     return;
+  if (p == N32H_BANK) {
+    PIN_TOUCHED();
+    n32h_bank = mode == SA_MODE_HIGH || mode == SA_MODE_PULL_UP;
+    return;
+  }
   if (n32h_is_locked(p)) {
     // Analog or nothing
     if (mode == SA_MODE_ANALOG || mode == SA_MODE_FLOAT)
@@ -200,12 +249,18 @@ void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
 
 void sa_hw_pin_write(uint8_t pin, bool level) {
   const uint8_t p = n32h_pin(pin);
-  if (p != N32H_NONE && !n32h_is_locked(p))
+  if (p == N32H_BANK) {
+    PIN_TOUCHED();
+    n32h_bank = level;
+  } else if (p != N32H_NONE && !n32h_is_locked(p)) {
     n32h_level(p, level);
+  }
 }
 
 bool sa_hw_pin_read(uint8_t pin) {
   const uint8_t p = n32h_pin(pin);
+  if (p == N32H_BANK)
+    return n32h_bank == 1;
   return p != N32H_NONE && (N32H_GPIO_PID(p / 16) >> (p % 16)) & 1u;
 }
 
@@ -301,6 +356,8 @@ static void n32h_adc_init(void) {
   N32H_RCC_AHB1PCLKEN |= N32H_AHB1_GPIO_AF | N32H_AHB1_ADC_ALL;
   for (uint32_t i = 0; i < M_ARRAY_SIZE(n32h_locked); i++)
     n32h_mode(n32h_locked[i], 3, 0);
+  for (uint32_t i = 0; n32h_turbo && i < M_ARRAY_SIZE(n32h_turbo_locked); i++)
+    n32h_mode(n32h_turbo_locked[i], 3, 0);
   N32H_AFIO_UNK_4C |= 0x2000u;
   N32H_RCC_AHBPRST |= N32H_AHBRST_ADC_ALL;
   N32H_RCC_AHBPRST &= ~N32H_AHBRST_ADC_ALL;
@@ -353,8 +410,34 @@ static bool n32h_mux_state2(void) {
   return (N32H_GPIO_POD(1) & 0x18u) == 0x10u;
 }
 
+// The multiplexer's state as the selects PB3 (bit 0) and PB4 (bit 1) are set:
+// what they drive, or which way they are pulled while they are not driven
+static uint32_t n32h_mux_state(void) {
+  uint32_t state = 0;
+  for (uint32_t i = 0; i < 2; i++) {
+    const uint32_t n = 3 + i;
+    const bool high = (N32H_GPIO_PMODE(1) >> (n * 2) & 3u) == 1u
+                          ? N32H_GPIO_POD(1) >> n & 1u
+                          : (N32H_GPIO_PUPD(1) >> (n * 2) & 3u) == 1u;
+    state |= (uint32_t)high << i;
+  }
+  return state;
+}
+
+static const uint8_t *n32h_turbo_input(uint8_t channel) {
+  if (n32h_bank == 1 && channel < M_ARRAY_SIZE(n32h_turbo_bank))
+    return n32h_turbo_bank[channel];
+  const uint32_t state = n32h_mux_state();
+  for (uint32_t i = 0; i < M_ARRAY_SIZE(n32h_turbo_moved); i++)
+    if (n32h_turbo_moved[i][0] == state && n32h_turbo_moved[i][1] == channel)
+      return &n32h_turbo_moved[i][2];
+  return n32h_turbo_inputs[channel];
+}
+
 // The ADC (1..4) and input of a finder channel, for the selects as they are
 static const uint8_t *n32h_adc_input(uint8_t channel) {
+  if (n32h_turbo)
+    return n32h_turbo_input(channel);
   if (n32h_magger60 && n32h_mux_state2())
     for (uint32_t i = 0; i < M_ARRAY_SIZE(n32h_composite); i++)
       if (n32h_composite[i][0] == channel)
@@ -366,8 +449,8 @@ static bool n32h_adc_ready;
 
 uint16_t sa_hw_adc(uint8_t channel) {
   if (!n32h_adc_ready) {
-    n32h_adc_init();
     (void)n32h_pin(0); // the board check
+    n32h_adc_init();
     n32h_adc_ready = true;
   }
   if (channel >= 16)
@@ -403,6 +486,8 @@ static uint32_t sa_port_pin(uint8_t pin) {
                                              : p / 16u * 32u + p % 16u;
 }
 static volatile uint32_t *sa_port_reg(uint32_t port, bool weak) {
+  if (port == N32H_BANK / 16u)
+    return &n32h_bank;
   return weak ? &N32H_GPIO_PUPD(port) : &N32H_GPIO_PBSC(port);
 }
 
@@ -495,7 +580,7 @@ static bool sa_port_setup(sa_chain_t *h) {
   const uint32_t nops = sa_chain_ops(h);
   for (uint32_t i = 0; i < nops; i++) {
     sa_op_t *const o = &h->op[i];
-    if (((uint32_t)o->reg & 0x3FFu) == 0x24u) {
+    if (o->reg != &n32h_bank && ((uint32_t)o->reg & 0x3FFu) == 0x24u) {
       o->set |= o->clr << 16;
       o->clr = 0;
     }
@@ -578,6 +663,9 @@ void sa_hw_after_commit(const sa_block_t *b) {
 
 // Installed through the maker's own updater
 uint8_t sa_hw_vendor(void) { return SOUL_VENDOR_N32H; }
+
+// Which keyboard, for the program's ready-made key maps (app/at32maps.mjs)
+uint8_t sa_hw_board(void) { return n32h_is_turbo8k() ? 1 : 0; }
 
 void sa_hw_leave(uint8_t mode) {
   // 1 = going back to stock: Soul's own pages go first. 2 (the chip's own

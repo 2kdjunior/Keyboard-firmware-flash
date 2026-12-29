@@ -248,7 +248,7 @@ def check_any() -> list[dict]:
         need(fixed[kb]["sha256"] == hashlib.sha256(data).hexdigest(), f"any/{kb}: list and file differ")
         own = BUILD / kb / f"{kb}.bin"
         need(data == (own if own.exists() else BUILD / kb / "firmware.bin").read_bytes(), f"any/{kb}: not the build of {kb}")
-        rows.append({"path": f"any/{kb}.bin", "version": fwversions.AT32, "what": f"{fixed[kb]['chip']}, starts at {fixed[kb]['app']}",
+        rows.append({"path": f"any/{kb}.bin", "version": fwversions.version_of(kb), "what": f"{fixed[kb]['chip']}, starts at {fixed[kb]['app']}",
                      "size": len(data), **room(kb), "sha256": fixed[kb]["sha256"]})
     return rows
 
@@ -359,7 +359,8 @@ def document(rows: list[dict]) -> str:
     out = ["# The Soul firmware files in Soul HE 3.0", "",
            "Made by `tools/build_all.py`; don't edit. The versions come from `tools/fwversions.py`.", "",
            "- Soul " + fwversions.SOUL + ": boards whose wiring is built in or read from their stock firmware.",
-           "- Soul AT32 " + fwversions.AT32 + ": the key finder learns the wiring. The same version number on every chip.",
+           "- Soul AT32 " + fwversions.AT32 + ": the key finder learns the wiring. The same version number on every chip"
+           + "".join(f", except a build that moved on alone ({k}: {fwversions.version_of(k)})" for k in fwversions.OWN if fwversions.version_of(k) != fwversions.AT32) + ".",
            "- Checksums, start addresses and the room left are checked for each file. That says the file is whole, "
            "not that a keyboard has run it: see `NOT-TESTED.md`.",
            "- \"Free\" is what is left for the program in flash, and in RAM for the stack.", "",

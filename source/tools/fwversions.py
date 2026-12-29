@@ -15,12 +15,18 @@ SOUL = "2.18"
 # Soul AT32 and its sisters on other chips: the key finder learns the wiring
 AT32 = "1.21.0"
 
+# A build that moved on by itself between two releases of all of them. The next
+# AT32 number that is higher takes over by itself.
+OWN = {"soul-n32h": "1.21.1"}   # the MCHOSE Ace 68 Turbo 8K
+
 SOUL_BUILDS = ("mad68he-limited", "soul-v1", "soul-v1-k*", "keychron-*", "wooting-*", "soul-at32-nuphy")
 
 
 def version_of(keyboard: str) -> str:
     """The version a build of this folder of fw/keyboards carries"""
-    return SOUL if any(fnmatch(keyboard, p) for p in SOUL_BUILDS) else AT32
+    if any(fnmatch(keyboard, p) for p in SOUL_BUILDS):
+        return SOUL
+    return max(AT32, OWN.get(keyboard, AT32), key=lambda v: tuple(map(int, v.split("."))))
 
 
 def info_revision(soul: str = SOUL) -> int:

@@ -1670,7 +1670,7 @@ async function drawScan(my) {
       const vendor = at32ui.info?.vendor || 0;
       const sc = SOUL_CHIPS[soulChipOf(soulOf(k)?.productName)];   // Soul CH32V / HPM / M480 share the AT32 screens
       title = vendor === 0x69 ? "Soul AT32 (Witmod updater, set up by the key finder)" : vendor ? `Soul AT32 (${vendor === 1 ? "MadLions" : "RongYuan"} updater, set up by the key finder)` : `${sc.name} (${sc.chip.split(" ")[0]} chip, set up by the key finder)`;
-      if (vendor === 0x20) title = "Soul N32H (Luminkey updater, set up by the key finder)";
+      if (vendor === 0x20) title = at32ui.info?.board === 1 ? "Soul N32H on the MCHOSE Ace 68 Turbo" : "Soul N32H (Luminkey updater, set up by the key finder)";
       noPrimary = true;
       state = BOARD.at32 ? `Soul AT32 is on it, set up for "${esc(BOARD.name)}" by the key finder. Its settings are in the pages on the left.`
         : "Soul AT32 is on it, but the key finder has not run yet: no key works until it has (below).";
@@ -1679,7 +1679,7 @@ async function drawScan(my) {
       if (vendor === 0x20) {
         const N32H = await import("./nationsui.mjs");
         if (my !== scanTurn) return scanLast;
-        actions.push(...N32H.nationsSoulActions(link, { scan }));
+        actions.push(...N32H.nationsSoulActions(link, { scan, board: at32ui.info?.board || 0 }));
       }
       else if (vendor === 0x69) state += " The way back to the stock firmware is in the Witmod box on this page.";
       else if (vendor) actions.push(...cfui.soulActions(link, vendor));
@@ -1731,7 +1731,7 @@ async function drawScan(my) {
     }
     if (desktop && !cf && k.kind === "stock" && k.status !== "ready" && k.vid === MADLIONS_VID && k.boot != null)
       actions.push(["Save its stock firmware", () => backupStock(k)]);
-    if (k.kind === "other" && k.nations && k.status === "beta") state = "No case opening (beta): Soul N32H HE goes on through Luminkey's own update mode, in the Luminkey box on this page, after the whole chip is saved; not yet run on a real keyboard.";
+    if (k.kind === "other" && k.nations && k.status === "beta") state = `No case opening (beta): Soul N32H HE goes on through the maker's own update mode, in the ${esc(k.name.split(" ")[0])} box on this page, after the whole chip is saved; not yet run on a real keyboard.`;
     if (k.kind === "other" && k.sparklink && k.status === "beta") state = "No case opening (beta): Soul HPM goes on through SparkLink's own loader, in the SparkLink box on this page, after its stock file is kept; not yet run on a real keyboard.";
     if (k.kind === "other" && k.sonix && k.status === "beta") state = "No case opening (beta): Soul features go on through the keyboard's own update channel, in the Sonix box on this page, after its stock file is kept; not yet run on a real keyboard.";
     if (k.stockcfgText && !k.updater && k.kind !== "updater") state += " " + k.stockcfgText;

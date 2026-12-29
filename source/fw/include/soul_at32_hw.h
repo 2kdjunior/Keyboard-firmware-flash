@@ -265,6 +265,8 @@ void sa_hw_usb_rate(uint8_t *out);
 uint16_t sa_hw_flash_kb(void);
 // SOUL_VENDOR_* of this build (0: installed through the chip's recovery mode)
 uint8_t sa_hw_vendor(void);
+// Soul N32H: 0 = no key map of its own, 1 = MCHOSE Ace 68 Turbo 8K
+uint8_t sa_hw_board(void);
 // 0 maker's updater, 1 updater after erasing Soul's pages, 2 ROM recovery
 // mode. On the keyboard this does not return.
 void sa_hw_leave(uint8_t mode);

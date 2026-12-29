@@ -150,7 +150,9 @@ export const ROUTES_IDENTIFIED = [
   { ...mchoseArm("Ace 68 Air III", 0x41e4, 0x2132), supersedes: "devices.mjs names 41E4:2132 \"Ace 75 8K\"; HallJoy's image survey says Ace 68 Air III (Ace 75 8K is 3837:303C)" },
   { ...mchoseArm("Ace 68 Air 2", 0x3837, 0x300a), supersedes: "devices.mjs: ARM, chip not known; now Nations N32H48x class [likely]" },
   { ...mchoseArm("Ace 68 V2 III", 0x3837, 0x3024), supersedes: "devices.mjs: ARM, chip not known; now Nations N32H48x class [likely]" },
-  { ...mchoseArm("Ace 68 Turbo 8K", 0x3837, 0x3028), supersedes: "devices.mjs: ARM, chip not known; now Nations N32H48x class [likely]" },
+  { ...mchoseArm("Ace 68 Turbo 8K", 0x3837, 0x3028), bootVidPid: "3837:3029", chip: "Nations N32H48x (ARM Cortex-M4F, high-speed USB)", chipSure: "confirmed",
+    evidence: "MCHOSE's own V1.14 update file: every peripheral address in it is the N32H48x's, the flash layout is the Magger60 HE's, and its E0 command run in an emulator reads back the whole chip. M HUB's code: update mode 3837:3029, 81/80/82/83/84, no signature.",
+    wayBack: NATIONS_WAY, owed: "the install is built (app/nations.mjs, ready-made key map in app/at32maps.mjs) and checked in an emulator and against a pretend keyboard; owed: one run on a real Ace 68 Turbo 8K (its bootloader was not seen, only MCHOSE's updater for it), and its lights" },
   { ...mchoseArm("Ace 75 8K", 0x3837, 0x303c), supersedes: "devices.mjs: ARM, chip not known; now Nations N32H48x class [likely]" },
 
   // --- Luminkey (the confirmed Nations board) -----------------------------------------------

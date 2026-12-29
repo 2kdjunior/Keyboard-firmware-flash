@@ -7,6 +7,10 @@
 // key for key, as the open firmware that runs on the MAD60 HE V2 (Leiifa60-HE).
 // A finder report from a real MAD Light 60 HE shows the same nine steady
 // inputs and three select pins.
+//
+// mchose-turbo8k: read from MCHOSE's own firmware V1.14 for the Ace 68 Turbo 8K
+// (docs/NATIONS.md): its ADC sequences and its table of default keys. Not
+// tried on a real one.
 import { ADC_PIN, FLAG, SA, pinName, site, siteStep, siteAddr, siteInput } from "./at32block.mjs";
 import { shapeKeys } from "./at32layouts.mjs";
 import { SRC, STAGE, splitSite } from "./at32wire.mjs";
@@ -71,9 +75,32 @@ export const READY_MAPS = [
       ],
     },
   },
+  {
+    id: "mchose-turbo8k", vendor: 0x20, board: 1, name: "MCHOSE Ace 68 Turbo 8K", models: "MCHOSE Ace 68 Turbo, the 8K version (68 keys)",
+    pids: [0x3028],
+    // The third select is not a pin of the keyboard: Soul N32H keeps the inputs
+    // that do not fit in 16 channels behind it (fw/src/hardware/n32h48x/
+    // soul_n32h_hw.c N32H_BANK). S, A, D and W have inputs of their own.
+    shape: "65ins", addr: [PB(3), PB(4), PB(5)],
+    inputs: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+    table: [
+      [[1, 3], [1, 1], [3, 0], [0, 13], [2, 13], [2, 9], [4, 5], [3, 9], [2, 7], [0, 11], [1, 8], [3, 4], [4, 0], [4, 9], [1, 6], [1, 5]],
+      [[0, 2], _, [0, 0], [0, 12], [1, 13], [3, 10], [2, 12], [3, 8], [3, 7], [1, 9], [0, 8], [3, 3], [4, 2], [4, 7], [2, 5], [0, 5]],
+      [[1, 4], [3, 1], [2, 0], [1, 12], [3, 13], [2, 10], [3, 11], [2, 8], [3, 6], [1, 10], [1, 7], [3, 2], [0, 14], [3, 12], [2, 6], [2, 4]],
+      [[0, 4], [0, 1], [1, 0], [1, 11], [1, 14], [2, 11], [4, 6], [4, 4], [4, 3], [0, 10], [0, 9], [3, 5], [4, 1], [4, 8], [0, 7], [0, 6]],
+      [[2, 2], [2, 1], [2, 3], [1, 2], [0, 3], _, _, _, _, _, _, _, _, _, _, _],
+      [], [], [],
+    ],
+    // The same sensors on the same chip in a Magger60 HE rest at 3100 to 3450
+    // and read 1800 to 2400 pressed (open-magger60); an input with no sensor
+    // gives 1360. Not measured on a Turbo
+    min: 1500, max: 4000,
+    check: ["Q", "Esc", "Caps", "Space", "W"],
+  },
 ];
 
-export const readyMapFor = (info) => READY_MAPS.find((m) => m.vendor === info.vendor && info.vendor) || null;
+// board: which keyboard, where one Soul file runs on several (INFO byte 30)
+export const readyMapFor = (info) => READY_MAPS.find((m) => info.vendor && m.vendor === info.vendor && (m.board || 0) === (info.board || 0)) || null;
 
 // The scan plan of a map, weak pulls (the finder drives the pins only once
 // they pass the safety check)

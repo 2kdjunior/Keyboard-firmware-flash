@@ -1,7 +1,8 @@
 // Nations N32H48x keyboards behind the maker's own bootloader: Luminkey
-// Magger60 HE (USB 19F5:FB49, update mode 19F5:AF1F) and, research only,
-// MCHOSE's N32H boards (Mix 87 III, Ace 68 III / Air III / Air 2 / V2 III /
-// Turbo 8K, Ace 75 8K). See docs/NATIONS.md.
+// Magger60 HE (USB 19F5:FB49, update mode 19F5:AF1F), MCHOSE Ace 68 Turbo 8K
+// (3837:3028, update mode 3837:3029) and, research only, MCHOSE's other N32H
+// boards (Mix 87 III, Ace 68 III / Air III / Air 2 / V2 III, Ace 75 8K). See
+// docs/NATIONS.md.
 //
 // Where the facts come from (all public):
 //  - oliverwang1107/open-magger60 (Apache-2.0): tools/magger60_backup.py (the
@@ -12,19 +13,22 @@
 //    image layout and its checks). Used by that author on a real Magger60;
 //    this file is a fresh JavaScript version of the same rules.
 //  - PashOK7/HallJoy notes (round 3 armids.md): MCHOSE's ARM boards use the
-//    same layout and command set. Their update-mode USB ID and whether their
-//    stock app answers E0 are NOT confirmed, so MCHOSE stays research here.
+//    same layout and command set.
+//  - MCHOSE's own update file for the Ace 68 Turbo 8K (V1.14) and its web
+//    updater M HUB: the same layout, the same packets, the same update
+//    protocol. Its other N32H boards were not looked at one by one, so they
+//    stay research here.
 //
 // Rules (docs/NATIONS.md, "Safety"):
-//  1. Keep the stock first. On the Magger60 the running stock app reads the
+//  1. Keep the stock first. On the boards offered here the running stock app reads the
 //     whole chip out (E0). It is read twice; both reads must be identical,
 //     look like a real program and fit the known layout, or nothing else
-//     happens. Where there is no read back (MCHOSE), the maker's own stock
+//     happens. Where there is no read back, the maker's own stock
 //     file is required before anything is erased.
 //  2. To the stock app only E0 / 03 read requests (no payload) and the one
 //     enter-update-mode packet are ever sent: guardStock() throws on
 //     anything else.
-//  3. To the bootloader only erase (carrying 19F5:AF1F), write / verify
+//  3. To the bootloader only erase (carrying its own USB ID), write / verify
 //     chunks whose bytes equal the image, end and run: guardBoot() throws on
 //     anything else. Any error stops at once and "run" (0x84) is not sent:
 //     the keyboard stays in update mode, ready for another try.
@@ -57,18 +61,30 @@ export const SRAM = { lo: 0x20000000, hi: 0x20028000 };
 export const SOUL_VENDOR_N32H = 0x20;
 export const appIdFor = (vid, pid) => ((pid << 16) | vid) >>> 0;
 
-// The boards. readback: the stock app answers E0 (proven on the Magger60).
-// bootPid: the update mode's USB product ID (unknown for MCHOSE).
+// The boards. readback: the stock app answers E0 (Magger60: proven on a real
+// one; Ace 68 Turbo 8K: MCHOSE's own V1.14 program run in an emulator gives
+// back every address asked for, docs/NATIONS.md). bootPid: the update mode's
+// USB product ID (Turbo 8K: from M HUB's own list). keys: what gets into the
+// update mode by hand. maker, short, file, store: words and names for the box
+// (app/nationsui.mjs).
+export const MCHOSE_VID = 0x3837, TURBO8K_PID = 0x3028, TURBO8K_BOOT_PID = 0x3029;
 export const MCHOSE_N32H = [
   [0x3837, 0x300d, "Mix 87 III"], [0x3837, 0x3003, "Ace 68 III"], [0x41e4, 0x2132, "Ace 68 Air III"], [0x3837, 0x300a, "Ace 68 Air 2"],
-  [0x3837, 0x3024, "Ace 68 V2 III"], [0x3837, 0x3028, "Ace 68 Turbo 8K"], [0x3837, 0x303c, "Ace 75 8K"],
+  [0x3837, 0x3024, "Ace 68 V2 III"], [0x3837, 0x303c, "Ace 75 8K"],
 ];
 export const BOARDS = [
-  { id: "magger60", name: "Luminkey Magger60 HE", vid: LUMINKEY_VID, pid: MAGGER60_PID, bootVid: LUMINKEY_VID, bootPid: MAGGER60_BOOT_PID, readback: true, status: "beta" },
+  { id: "magger60", name: "Luminkey Magger60 HE", vid: LUMINKEY_VID, pid: MAGGER60_PID, bootVid: LUMINKEY_VID, bootPid: MAGGER60_BOOT_PID, readback: true, status: "beta",
+    maker: "Luminkey", short: "Magger60", keys: "Esc + left Ctrl", file: "Magger60HE", store: "soulhe-nations-chip" },
+  { id: "turbo8k", name: "MCHOSE Ace 68 Turbo 8K", vid: MCHOSE_VID, pid: TURBO8K_PID, bootVid: MCHOSE_VID, bootPid: TURBO8K_BOOT_PID, readback: true, status: "beta",
+    maker: "MCHOSE", short: "Ace 68 Turbo", keys: "Esc", file: "Ace68Turbo8K", store: "soulhe-nations-chip-turbo8k", readyMap: true },
   ...MCHOSE_N32H.map(([vid, pid, model]) => ({ id: `mchose-${pid.toString(16)}`, name: `MCHOSE ${model}`, vid, pid, bootVid: null, bootPid: null, readback: false, status: "research" })),
 ];
 export const boardFor = (vid, pid) => BOARDS.find((b) => b.vid === vid && b.pid === pid) || null;
-export const isBootloader = (d) => d?.vendorId === LUMINKEY_VID && d.productId === MAGGER60_BOOT_PID;
+// The boards this program installs on, by a WebHID device: in normal use / in update mode
+export const OFFERED = BOARDS.filter((b) => b.status === "beta" && b.bootPid != null);
+export const boardOfStock = (d) => OFFERED.find((b) => d?.vendorId === b.vid && d.productId === b.pid) || null;
+export const boardOfBoot = (d) => OFFERED.find((b) => d?.vendorId === b.bootVid && d.productId === b.bootPid) || null;
+export const isBootloader = (d) => !!boardOfBoot(d);
 export const isMagger60 = (d) => d?.vendorId === LUMINKEY_VID && d.productId === MAGGER60_PID;
 
 const hex = (v, n = 8) => (v >>> 0).toString(16).toUpperCase().padStart(n, "0");
@@ -168,7 +184,7 @@ export async function backupChip(io, { board = BOARDS[0], progress = () => {} } 
   const dump = new Uint8Array(L.size);
   dump.set(a, 0); dump.set(rest, L.readEnd);
   const c = checkDump(dump, board);
-  if (!c.ok) throw new NationsError(c.errors[0] + " Nothing was kept and nothing was changed.");
+  if (!c.ok) throw new NationsError(c.errors[0] + " Nothing was changed on the keyboard.", { dump });
   return { dump, info, ...c };
 }
 
@@ -292,15 +308,18 @@ export function planInstall({ board, dump = null, stock = null, soul = null }) {
 }
 
 //--------------------------------------------------------------------+
-// The bootloader (update mode, 19F5:AF1F)
+// The bootloader (update mode: 19F5:AF1F, 3837:3029). The erase packet carries
+// the ID of the update mode it is for, as the makers' own updaters send it
 //--------------------------------------------------------------------+
 
 export const BOOT = { WRITE: 0x80, ERASE: 0x81, VERIFY: 0x82, END: 0x83, RUN: 0x84 };
 
-export function bootErase(vid = LUMINKEY_VID, pid = MAGGER60_BOOT_PID) {
+export function bootErase(board = BOARDS[0]) {
+  if (board.bootPid == null) throw new NationsError(`${board.name}: its update mode is not confirmed.`);
+  const vid = board.bootVid, pid = board.bootPid;
   const p = new Uint8Array(REPORT);
   p.set([BOOT.ERASE, 7, vid & 255, vid >> 8, pid & 255, pid >> 8, 0]);
-  return guardBoot(p, null);
+  return guardBoot(p, null, board);
 }
 export function bootChunk(cmd, offset, image) {
   const data = image.subarray(offset, Math.min(offset + CHUNK, image.length));
@@ -317,13 +336,13 @@ export function bootFinish(cmd) {
 }
 
 // The last check on every packet to the bootloader (magger60_flash.py guard_packet)
-export function guardBoot(p, image) {
+export function guardBoot(p, image, board = BOARDS[0]) {
   if (!(p instanceof Uint8Array) || p.length !== REPORT) throw new NationsError("Packet is not 64 bytes.");
   const [cmd, n] = p;
   const rest = (from) => { for (let i = from; i < REPORT; i++) if (p[i]) return true; return false; };
   if (cmd === BOOT.ERASE) {
-    if (n !== 7 || (p[2] | (p[3] << 8)) !== LUMINKEY_VID || (p[4] | (p[5] << 8)) !== MAGGER60_BOOT_PID || p[6] !== 0 || rest(7))
-      throw new NationsError("The erase packet must carry 19F5:AF1F and nothing else.");
+    if (n !== 7 || (p[2] | (p[3] << 8)) !== board.bootVid || (p[4] | (p[5] << 8)) !== board.bootPid || p[6] !== 0 || rest(7))
+      throw new NationsError(`The erase packet must carry ${hex(board.bootVid, 4)}:${hex(board.bootPid, 4)} and nothing else.`);
   } else if (cmd === BOOT.WRITE || cmd === BOOT.VERIFY) {
     if (!image) throw new NationsError("Data packets are checked against the image.");
     if (n < 1 || n > CHUNK) throw new NationsError("Chunk length out of range.");
@@ -343,14 +362,14 @@ export const bootOk = (r) => !!r && r.length >= 2 && r[0] === 0 && r[1] === 0;
 export async function writeImage(io, image, { board = BOARDS[0], progress = () => {}, run = true } = {}) {
   const bad = checkImage(image, board);
   if (bad.length) throw new NationsError(bad[0] + " Nothing was sent.", { nothingSent: true });
-  if (board.bootPid !== MAGGER60_BOOT_PID) throw new NationsError(`${board.name}: its update mode is not confirmed. Nothing was sent.`, { nothingSent: true });
+  if (!OFFERED.includes(board)) throw new NationsError(`${board.name}: its update mode is not confirmed. Nothing was sent.`, { nothingSent: true });
   const send = async (p, what, ms = TIMEOUT.cmd) => {
     const r = await io.request(p, ms).catch(() => null);
     if (!bootOk(r)) throw new NationsError(`The update mode reported a problem during ${what}. The keyboard stays in update mode: write again, or put the stock firmware back.`, { inUpdateMode: true });
   };
   const offs = [];
   for (let o = 0; o < image.length; o += CHUNK) offs.push(o);
-  await send(bootErase(), "the erase", TIMEOUT.erase);
+  await send(bootErase(board), "the erase", TIMEOUT.erase);
   for (const [cmd, label, base] of [[BOOT.WRITE, "writing", 0], [BOOT.VERIFY, "checking", 0.5]]) {
     for (let k = 0; k < offs.length; k++) {
       await send(bootChunk(cmd, offs[k], image), `${label} at 0x${hex(L.base + L.app + offs[k])}`);
@@ -387,11 +406,12 @@ export function hidIo(device, kind) {
   return { request };
 }
 // The stock app's read interface: usage page 0x01, usage 0x00 (open-magger60)
-export const pickStockHid = (list) => list.find((d) => isMagger60(d) && d.collections?.some((c) => c.usagePage === 0x01 && c.usage === 0x00)) || null;
-// The keyboard in update mode, or null. The update mode does not say which
-// keyboard it is in, so two of them throw.
-export function pickBootHid(list) {
-  const boot = list.filter(isBootloader), vendor = boot.filter((d) => d.collections?.some((c) => c.usagePage === 0xff00));
+export const pickStockHid = (list) => list.find((d) => boardOfStock(d) && d.collections?.some((c) => c.usagePage === 0x01 && c.usage === 0x00)) || null;
+// The keyboard in update mode, or null (board: only that kind). The update mode
+// does not say which keyboard it is in, so two of them throw.
+export function pickBootHid(list, board = null) {
+  const boot = list.filter((d) => (board ? boardOfBoot(d) === board : isBootloader(d))), vendor = boot.filter((d) => d.collections?.some((c) => c.usagePage === 0xff00));
+  if (new Set(boot.map(boardOfBoot)).size > 1) throw new NationsError("Two keyboards are in update mode. Unplug the other one. Nothing was written.");
   return oneKeyboard(vendor.length ? vendor : boot, "in update mode");
 }
 // Is the copy from this keyboard? Its settings pages (calibration too) are the
