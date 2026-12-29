@@ -709,9 +709,20 @@ SOUL_COLD uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
         now - soul_fire_last.us <= SOUL_MISCLICK_US &&
         now - soul_fire_last.us < early_age) {
       soul_fire_last.key = 255; // marked once
-      *kind = 4;
-      soul_ev_mark(fk, *kind, 0);
-      return fk;
+#if !defined(SOUL_NO_LOWEST)
+      // 4.0: unless that key learns its one point (every key adjusts itself,
+      // no early press): the mark teaches it like any other
+      if (soul_learn_all(eeconfig->current_profile) && !soul_plain_key(fk) &&
+          !soul_intent_on(SOUL_KEY(fk))) {
+        key = fk;
+        lowest = true;
+      } else
+#endif
+      {
+        *kind = 4;
+        soul_ev_mark(fk, *kind, 0);
+        return fk;
+      }
     }
 #endif
     (void)early_age; // (builds without the event log)

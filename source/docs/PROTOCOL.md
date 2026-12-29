@@ -110,7 +110,7 @@ same Fn keys.
 Settings version 2 (2.06) adds, after the version 1 table: Lowest point on per profile,
 Quick Stop bits and tap ms per profile, 4 Multi-tap entries per profile, then 3 learned
 bytes per key. A version 1 table (2.05 and older) is kept and these are added with
-everything off. Learned values are written only after the keys have been still for 3 s,
+everything off. Learned values are written only after the keys that learn have been still for 3 s (other keys, such as Fn, do not hold the save back),
 and at most every 2 minutes.
 
 Settings version 3 (2.07) adds one byte after the version 2 table: it was Tournament
