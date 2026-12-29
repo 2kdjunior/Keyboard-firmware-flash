@@ -57,8 +57,8 @@ measured ("on, about 3.5 ms sooner").
 ## How it decides
 
 The pressure part of 4.0 went by a share: 62 % of what a hold pushes the reading had to be gone. Where a hold
-pushes the reading by less than the reading wanders by itself, a share of it means nothing, and 4.0 never let
-such a key go by pressure.
+pushes the reading by less than about six times what it wanders by itself, a share of it cannot be told from
+that wander, and 4.0 never let such a key go by pressure.
 
 4.1 asks such a key for something else: the smallest drop that its own noise allows. With a quiet key that is
 a reading 3.3 counts under the held one, with the reading before it at least three quarters of that under it
@@ -137,7 +137,8 @@ Nothing on a real keyboard. On the PC:
 - **Whether it gains anything on a real keyboard.** Every gain above is a model's. A real finger may leave a
   shorter last moment than the model's, or none.
 - **How often a real reading is shaken enough to let a key go.** The fixed sizes were chosen against a
-  neighbouring key's magnet at about half a count. No keyboard was measured for it.
+  neighbouring key's magnet, taken as about half a count. How much it is on a real keyboard was not measured
+  for this.
 - **Whether the key that showed 4.0's line gains from it.** This work had nothing of that key but the line.
 - **How it feels.** A let-go that is taken back after a few milliseconds may be felt in a game or not.
 
