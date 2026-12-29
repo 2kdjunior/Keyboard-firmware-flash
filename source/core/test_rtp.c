@@ -39,6 +39,11 @@ static double noise(void) {
   return (double)(seed >> 8) / (double)(1u << 23) - 1.0;
 }
 
+// Quick taps: held for so long that the push goes as the held level is first
+// there (10 ms to settle and two blocks of 16 levels after landing)
+#define QUICK_FROM 29.5
+#define QUICK_TO 46.0
+
 typedef struct {
   double squash;     // counts a hold pushes the reading past the seat
   double drain_ms;   // the push goes away over this long, the stem still down
@@ -53,6 +58,7 @@ typedef struct {
                      // neighbouring key, the finger rolling on the cap)
   double lift_ms;    // the stem takes this long to come up 4 mm (0: 10 ms),
                      // from rest: slowly at first
+  bool stay;         // the shift stays to the end of the tap
 } finger_t;
 
 typedef struct {
@@ -68,7 +74,8 @@ static double reading(const finger_t *f, double ms, double *drain) {
   const double hold = f->hold_ms > 0 ? f->hold_ms : 130.0;
   const double dip = f->dip ? f->drain_ms + 5.0 + 120.0 : 0.0;
   const double shift =
-      f->shift != 0 && ms >= 70.0 && ms < 170.0 ? f->shift : 0.0;
+      f->shift != 0 && ms >= 70.0 && (ms < 170.0 || f->stay) ? f->shift : 0.0;
+  const double stay = f->stay ? shift : 0.0;
   *drain = 10.0 + hold + dip;
   if (ms < 8.0)
     return REST + (SEAT - REST) * ms / 8.0;
@@ -86,10 +93,10 @@ static double reading(const finger_t *f, double ms, double *drain) {
     return SEAT + f->squash - shift;
   const double t = ms - *drain;
   if (t < f->drain_ms)
-    return SEAT + f->squash * (1.0 - t / f->drain_ms);
+    return SEAT + f->squash * (1.0 - t / f->drain_ms) - stay;
   // (4 mm in 10 ms; or from rest, as a stem does that a finger lets up)
   const double u = (t - f->drain_ms) / (f->lift_ms > 0 ? f->lift_ms : 10.0);
-  const double r = SEAT - (SEAT - REST) * (f->lift_ms > 0 ? u * u : u);
+  const double r = SEAT - (SEAT - REST) * (f->lift_ms > 0 ? u * u : u) - stay;
   return r < REST ? REST : r;
 }
 
@@ -358,6 +365,61 @@ int main(void) {
     tap(s, &never);
   CHECK("locked from the start: rule 2 stays off", s->score == 0 && !(s->flags & RTP_ON));
   CHECK("locked from the start: the seat is still measured", s->seats >= RTP_SEATS_MIN);
+
+  // --- a quick tap: the push goes just as the hold's held level is there ---
+  // (a held level that was read one level late lost these let-gos)
+  s = rtp_take(6);
+  n = learn(s, &soft, 40);
+  int quick = 0, quick_n = 0;
+  for (double h = QUICK_FROM; h <= QUICK_TO; h += 0.5) {
+    finger_t f = soft;
+    f.hold_ms = h;
+    t = tap(s, &f);
+    CHECK("a quick tap: never later", !t.later && t.plus_ms <= t.usual_ms + 1e-9);
+    quick_n++;
+    if (t.usual_ms - t.plus_ms >= 0.5)
+      quick++;
+  }
+  printf("quick taps (held %g to %g ms): %d of %d let go sooner than the usual rules\n",
+         QUICK_FROM, QUICK_TO, quick, quick_n);
+  CHECK("quick taps: the pressure part is there from the first held level",
+        n > 0 && quick == quick_n);
+
+  // --- a let-go taken back, and the real one right after it ---
+  // (the stem never left the floor: the off-the-floor part must still be
+  // there while the hold settles again)
+  s = rtp_take(7);
+  n = learn(s, &stiff, 40);
+  double plain = 0;
+  for (int i = 0; i < 8; i++) {
+    t = tap(s, &stiff);
+    plain += (t.usual_ms - t.plus_ms) / 8;
+  }
+  int soon = 0, soon_n = 0;
+  for (double h = 55.0; h <= 67.0; h += 1.0) {
+    finger_t f = stiff;
+    f.shift = 6;
+    f.stay = true;
+    f.hold_ms = h;
+    const uint8_t w = s->wrongs;
+    t = tap(s, &f);
+    CHECK("taken back, then let go: never later",
+          !t.later && t.plus_ms <= t.usual_ms + 1e-9);
+    if (s->wrongs > w) {
+      soon_n++;
+      if (t.usual_ms - t.plus_ms >= 1.0)
+        soon++;
+      printf("  taken back, the stem lifts %.0f ms after the shift: %.2f ms sooner than "
+             "the usual rules\n", h - 45.0, t.usual_ms - t.plus_ms);
+    }
+    // (calm taps between them: the key's sway comes down again)
+    for (int i = 0; i < 12; i++)
+      tap(s, &stiff);
+  }
+  printf("  %d of %d such let-gos still came before the usual rules' (a tap with "
+         "nothing taken back: %.2f ms)\n", soon, soon_n, plain);
+  CHECK("taken back, then let go: the off-the-floor part is still there",
+        n > 0 && soon_n >= 1 && soon == soon_n);
 
   printf("%d of %d checks passed\n", checked - failed, checked);
   return failed ? 1 : 0;

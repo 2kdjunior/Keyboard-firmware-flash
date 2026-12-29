@@ -151,8 +151,9 @@ the measured noise, as the ISO and JIS files already did, and all three have it:
 for the stack, which needs 3 KB.)
 To leave it out of a build, or put it back: `"SOUL_RTP": 0` in the build's `keyboard.json`
 (`"SOUL_RTP_SLOTS": n` for fewer keys at once). To leave out only 4.1's way for a stiff floor:
-`"SOUL_RTP_STIFF": "0"`. Such a file behaves exactly as 4.0 and tells the program so (the options
-byte of its 0xBF answer has bit 7 clear). Which files of 4.1 are built that way is in `CHANGES-4.1.md`.
+`"SOUL_RTP_STIFF": "0"`. Such a file behaves as 4.0, but for 4.1's two mends (`CHANGES-4.1.md`,
+"Mended"), and tells the program so (the options byte of its 0xBF answer has bit 7 clear). No file
+of 4.1 is built that way.
 
 ## What is and is not proven
 
@@ -177,17 +178,24 @@ yet. What there is:
   stiff (in 4.0 only the off-the-floor part worked there).
 - **A stiff floor in 4.1, the rule on the PC** (`core/test_rtp.c`; a made-up stem, a reading that
   wanders by 1 count). A floor that gives 2 counts, and a stem that comes up from rest the way a
-  finger lets a key up (4 mm in 30 ms, slowly at first): the pressure part is on after 13 taps and
+  finger lets a key up (4 mm in 30 ms, slowly at first): the pressure part is on after 16 taps and
   lets go 4.4 ms before the usual rules, nothing is taken back, and a hold of 20 s is never let go.
-  A floor that gives 0 counts: on after 17 taps, 3.5 ms. A stem that jumps to full speed in the
-  first instant (4 mm in 10 ms, a straight line): under 2 ms, which is too little to count, so the
-  pressure part stays off as in 4.0. A reading that shifts by 4 counts with no change of the push:
-  the key lets go and is put down again after about 9 ms, that is counted, and after a few of
-  those the pressure part switches itself off for that key.
+  A floor that gives 0 counts: on after 26 taps, 3.4 ms. A stem that jumps to full speed in the
+  first instant (4 mm in 10 ms, a straight line): under 0.1 ms, which is too little to count, so
+  the pressure part stays off as in 4.0. A reading that shifts by 4 counts with no change of the
+  push: the key lets go and is put down again after about 9 ms, and that is counted. Of 8 more
+  such shifts none lets the key go, because the key has measured the sway by then; after 40 calm
+  taps it is back at 4.4 ms.
 - **A stiff floor in 4.1, the finger model on the PC** (`core/bench/rtp_bench.c`; a reading that
-  wanders by 1.5 counts). Stiff floors with let-gos that take 30 to 80 ms: 1.1 to 3.2 ms sooner
-  than plain Rapid Trigger at 0.1 mm. Very quick let-gos (10 to 30 ms) on a rigid floor: 0.3 to
-  0.6 ms, no more than 4.0. Wrong calls: under 1 % of let-gos.
+  wanders by 1.5 counts). Stiff floors with let-gos that take 30 to 80 ms: 1.1 to 2.5 ms sooner
+  than plain Rapid Trigger at 0.1 mm, and 0.4 to 2.0 ms with slow noise added to the reading. Very
+  quick let-gos (10 to 30 ms) on a rigid floor: 0.3 to 0.6 ms, no more than 4.0. Wrong calls: none
+  in 1,600 let-gos without the slow noise, up to 0.4 % with it. Holds of 200 s each, calm to
+  restless: no held key let go on the stiff floors.
+- **A stiff floor in 4.1, the whole key pipeline on the PC** (the scan, the filter and the key
+  rules as the firmware has them; `fw/keyboards/soul-at32/tests/sa_rtplus_run.sh`). What the
+  pressure part adds to the off-the-floor part's own gain, and the held keys, are in
+  `CHANGES-4.1.md`, "Checked".
 - **A stiff floor in 4.1, in the emulators:** what was run on the compiled firmware files is in
   `CHANGES-4.1.md`, "Checked".
 - **The cost, in the model.** 2 let-gos taken back (about 25 ms each) in 200 s of restless holding,
@@ -261,7 +269,7 @@ A row (18 bytes, the start of `rtp_slot_t`):
 | 14 | key + 1 | 0 = the slot is free |
 | 15 | sway | 4.1: how far the mean of the last few levels wanders under the held level in a hold on a stiff floor, as a long and exact mean (128 levels), in 1/64 of a count. What a stiff floor's let-go is sized by. 64 (one count) after a forget. Always 0 in 4.0 |
 | 16 | state | of this press: 0 idle, 1 landing, 2 held on the floor, 3 a pressure let-go being checked, 4 off the floor |
-| 17 | bits | of this press: bit 0 pressed by the usual rules, bit 3 the pressure part called this press's let-go, bit 4 let go by Rapid Trigger + right now, bit 5 (4.1) that call was made the stiff floor's way. Bits 1 and 2 are the firmware's own |
+| 17 | bits | of this press: bit 0 pressed by the usual rules, bit 3 the pressure part called this press's let-go, bit 4 let go by Rapid Trigger + right now, bit 5 (4.1) that call was made the stiff floor's way, bit 6 (4.1) a call of this press was taken back and the hold is settling again. Bits 1 and 2 are the firmware's own |
 
 What the program makes of a row (`decodeRtpRow`, `rtPlusWords` in `app/rtplus.mjs`):
 

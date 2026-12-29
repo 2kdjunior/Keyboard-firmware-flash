@@ -166,6 +166,7 @@ enum {
   RTP_B_FIRED = 1u << 3,   // rule 2 called this press's let-go
   RTP_B_OUT = 1u << 4,     // let go by this feature (the key reads up)
   RTP_B_STIFF = 1u << 5,   // rule 2 called it the stiff floor's way
+  RTP_B_BACK = 1u << 6,    // a call of this press was taken back: it settles again
 };
 
 typedef struct {

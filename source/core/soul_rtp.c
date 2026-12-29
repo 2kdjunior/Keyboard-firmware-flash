@@ -77,7 +77,7 @@ static void rtp_land(rtp_slot_t *s) {
   s->ms = 0;
   s->acc = 0;
   s->held = 0;
-  s->bits &= (uint8_t)~RTP_B_FIRED;
+  s->bits &= (uint8_t) ~(RTP_B_FIRED | RTP_B_BACK);
 }
 
 // The stem has left the floor
@@ -105,6 +105,9 @@ static RTP_COLD void rtp_wrong(rtp_slot_t *s, uint32_t in) {
       s->step++;
   }
   rtp_land(s);
+  // (the stem never left the floor: the off-the-floor part goes on while the
+  // hold settles again)
+  s->bits |= RTP_B_BACK;
 }
 
 // The usual rules have let go: what this let-go teaches
@@ -216,9 +219,28 @@ static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
   // still counts. The level after a fast one does not: where a key is read
   // once a scan the filter's spike gate hands the first reading of the rise
   // on a scan late, as a level that looks flat
-  if (!fast && !was_fast && on_floor && s->state >= RTP_HOLD) {
+  if (!fast && !was_fast && on_floor &&
+      (s->state >= RTP_HOLD || (s->bits & RTP_B_BACK))) {
     s->slow = level;
     s->bits |= RTP_B_SEEN;
+  }
+
+  if (s->state == RTP_HOLD) {
+    // How much the level wanders here, of itself
+    const int32_t a = d < 0 ? -d : d;
+    s->noise = (uint8_t)((15 * (int32_t)s->noise + (a > 48 ? 48 : a) + 8) / 16);
+    s->acc += level;
+    if (++s->ms >= RTP_BLOCK_MS) {
+      s->at = (uint8_t)((s->at + 1u) % RTP_RING);
+      s->ring[s->at] = (uint16_t)(s->acc / RTP_BLOCK_MS);
+      s->acc = 0;
+      s->ms = 0;
+      if (s->have < RTP_RING)
+        s->have++;
+    }
+    // The held level: the oldest block, once there are two
+    if (s->have >= RTP_HELD_FIRST)
+      s->held = s->ring[(s->at + RTP_RING - (s->have - 1u)) % RTP_RING];
   }
 
   // Rule 2, once this hold has a held level. How far under it the level is,
@@ -233,7 +255,7 @@ static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
   int32_t step = (int32_t)s->step + s->trim;
   step = step < 0 ? 0 : step >= RTP_STEPS ? RTP_STEPS - 1 : step;
   int32_t need = squash * (8 + step) / 16, patient = 0;
-  int32_t mean = (int16_t)s->low;
+  int32_t mean = (int16_t)s->low, d4 = 0;
   if (stiff) {
     // A stiff floor, or a seat that is not known well: the squash is too
     // small to take a share of. The share of all it can be (the squash and
@@ -251,7 +273,7 @@ static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
     // The patient mean: how far the last few levels lie under the held one
     if (s->held && s->state >= RTP_HOLD && s->state <= RTP_FIRED) {
       // (x4; a level far off is a key on its way, not a mean)
-      const int32_t d4 = 4 * (drop > 2000 ? 2000 : drop < -2000 ? -2000 : drop);
+      d4 = 4 * (drop > 2000 ? 2000 : drop < -2000 ? -2000 : drop);
       mean += (d4 - mean) / 4;
       s->low = (uint16_t)mean;
       if (s->state == RTP_HOLD) {
@@ -275,7 +297,10 @@ static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
   switch (s->state) {
   case RTP_LAND:
     if (!on_floor) {
-      s->state = RTP_IDLE;
+      if (s->bits & RTP_B_BACK)
+        rtp_left(s, now, live1 && fast);
+      else
+        s->state = RTP_IDLE;
     } else if (d < slow && d > -slow) {
       if (++s->settle >= RTP_SETTLE_MS) {
         s->state = RTP_HOLD;
@@ -287,21 +312,6 @@ static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
     break;
 
   case RTP_HOLD: {
-    // How much the level wanders here, of itself
-    const int32_t a = d < 0 ? -d : d;
-    s->noise = (uint8_t)((15 * (int32_t)s->noise + (a > 48 ? 48 : a) + 8) / 16);
-    s->acc += level;
-    if (++s->ms >= RTP_BLOCK_MS) {
-      s->at = (uint8_t)((s->at + 1u) % RTP_RING);
-      s->ring[s->at] = (uint16_t)(s->acc / RTP_BLOCK_MS);
-      s->acc = 0;
-      s->ms = 0;
-      if (s->have < RTP_RING)
-        s->have++;
-    }
-    // The held level: the oldest block, once there are two
-    if (s->have >= RTP_HELD_FIRST)
-      s->held = s->ring[(s->at + RTP_RING - (s->have - 1u)) % RTP_RING];
     if (!on_floor) {
       // Off the floor with no pressure let-go before it
       rtp_left(s, now, live1 && fast);
@@ -322,9 +332,7 @@ static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
       s->fire = now;
       // (stiff: the mean starts from this level if that is further down, so
       // that a call by one level is not taken back for a mean that lags)
-      s->low = !stiff            ? level
-               : mean > 4 * drop ? (uint16_t)mean
-                                 : (uint16_t)(4 * drop);
+      s->low = !stiff ? level : mean > d4 ? (uint16_t)mean : (uint16_t)d4;
       if ((in & RTP_LIVE_PRESSURE) && (s->flags & RTP_ON))
         s->bits |= RTP_B_OUT;
     }

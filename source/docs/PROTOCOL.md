@@ -257,7 +257,7 @@ one bit in a row. All three are 0 on 4.0.
   is refused like any other bit than bit 0. So a program takes it off before it keeps or sends the
   byte (`rtpReply` in `app/protocol.mjs` gives it as `hasStiff` and leaves it out of `options`).
   Clear on 4.0, and on a 4.1 build made with `"SOUL_RTP_STIFF": "0"` in its `keyboard.json`, which
-  behaves as 4.0.
+  behaves as 4.0 but for 4.1's two mends (`CHANGES-4.1.md`, "Mended").
 - **A row** (BF reply from [4], 18 bytes per slot, the start of `rtp_slot_t`): [0..1] seat (u16 LE,
   a level: 16 x counts, 0 = not known) [2] spread, half counts [3] squash, counts [4] noise,
   sixteenths of a count [5] lead, quarter ms [6] score, 0..24, the pressure part switches on at 12
@@ -267,7 +267,8 @@ one bit in a row. All three are 0 on 4.0.
   on a stiff floor, a long and exact mean over 128 levels, 1/64 of a count; 64 after a forget;
   always 0 on 4.0 [16] state and [17] bits of
   this press (bit 0 pressed, bit 3 the pressure part called this press's let-go, bit 4 let go by
-  Rapid Trigger +, bit 5 (4.1) that call was made the stiff floor's way).
+  Rapid Trigger +, bit 5 (4.1) that call was made the stiff floor's way, bit 6 (4.1) a call of
+  this press was taken back and the hold is settling again).
 - **A floor that gives little** (`rtp_stiff()`): seats >= 16 and squash x 16 < 6 x q + spread x 16,
   q = noise kept inside 8 to 32. On 4.0 the pressure part never lets such a key go. On 4.1 it does,
   by fixed sizes instead of a share of the squash: `RAPID-TRIGGER-PLUS.md`, "How a stiff floor is
