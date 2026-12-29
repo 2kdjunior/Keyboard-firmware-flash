@@ -239,6 +239,7 @@ The keyboard learns how you press. It never keeps what you type.
 ![Your print](images/37-your-print.webp)
 
 - **Lowest point mode:** fires at 0.10 mm and learns while you play. On the same page, **Neighbour guard** and **Echo Guard** stop a dragged finger from pressing the key next to it. After a misclick, press the **Misclick key** and the key that just fired gets stricter.
+- **Let every key adjust itself** (Soul 4.0, on the Lowest point mode page, one switch per profile, off until you turn it on): every key keeps tuning the numbers of the features you switched on for it while you play. A key with Intent Trigger or Ultra Click plays as a Lowest point key. A key with Rapid Trigger learns how far it must rise before it lets go. Any other key learns where it fires: it starts at 0.6 mm and never fires deeper than the point you set. Nothing gets switched on or off for you. **Show what each key learned** lists every key and why it is not lower yet.
 
 ![Lowest point mode](images/38-lowest-point.webp)
 

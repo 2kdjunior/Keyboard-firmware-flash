@@ -24,7 +24,10 @@ const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 const hx = (b) => Buffer.from(b).toString("hex");
 
 // A program for BASE: vector table, then made-up code
-const BASE = 0x08005000, SIZE = +(process.env.STOCK || 132 * 1024);
+// (140 KB: room for the full Soul for this chip, which is 138,740 bytes since 4.0 and was 131,952 in 3.3)
+const BASE = 0x08005000, SIZE = +(process.env.STOCK || 140 * 1024);
+// The full Soul for this chip: a stock firmware shorter than it gets the small one
+const FULL = JSON.parse(readFileSync(at("firmware/any/at32f405.json"), "utf8")).size;
 const stock = new Uint8Array(SIZE); { let s = 7; for (let i = 0; i < SIZE; i++) { s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff; stock[i] = i & 1 ? [0x46, 0x68, 0x60, 0x20, 0xb5, 0xbd, 0x47, 0xf8][(s >> 16) & 7] : (s >> 12) & 255; } }
 { const v = new DataView(stock.buffer); v.setUint32(0, 0x20018000, true); for (let i = 1; i < 60; i++) v.setUint32(4 * i, BASE + 0x101 + 2 * i, true); }
 
@@ -102,7 +105,7 @@ for (const sameId of [false, true]) {
   const s = await eng.soulFor({ chip: "at32f405", stock: { bytes: r.stock.bytes, base: BASE }, template });
   // never longer than what was recorded: what lies behind it could not be put back
   if (SIZE < 60000) { K.log.length = 0; const at = K.flash, big = new Uint8Array(65536).fill(1); big.set(stock); e = await put(big, "stock"); ok(!s.ok && /does not fit/.test(s.why) && e.message && !K.log.length && K.flash === at, `${who}: Soul is longer than the stock firmware, so nothing is sent: ${s.why}`); continue; }
-  ok(s.ok && s.bytes.length <= SIZE && s.bytes.length > 60000 && s.small === (SIZE < 100000), `${who}: Soul for this address, ${s.bytes?.length} bytes, stock ${SIZE} ${s.why || ""}`);
+  ok(s.ok && s.bytes.length <= SIZE && s.bytes.length > 60000 && s.small === (SIZE < FULL), `${who}: Soul for this address, ${s.bytes?.length} bytes, stock ${SIZE} ${s.why || ""}`);
   if (!s.ok) continue;
   const held = await sha256(s.bytes);
   e = await put(s.bytes, "stock");

@@ -145,6 +145,11 @@ With all three parts in, 6 of the 87 files no longer fitted. None lost a feature
 | MCHOSE (research file, not offered) | 1,280 bytes | six more such parts |
 | Keychron Q6 HE ANSI | 448 bytes of RAM | the default profile is made in the memory of the measured noise, as on the ISO and JIS files |
 
+The Soul for any keyboard of a chip grew by 6 to 7 KB (AT32F405 131,952 to 138,740 bytes, STM32F405 107,020 to
+113,420, STM32F401 106,660 to 113,068, GD32F303 97,364 to 103,808). A keyboard that Soul HE learned gets the full Soul only when
+its maker's firmware is at least that long, because nothing longer could be put back. One whose own firmware is
+shorter gets the small Soul, which has no Lowest point mode.
+
 Least room left now: MCHOSE 100 bytes, MAD Light 60 HE 656, RongYuan case-free 856, W669 1,484. The next
 firmware feature needs room made first on those.
 

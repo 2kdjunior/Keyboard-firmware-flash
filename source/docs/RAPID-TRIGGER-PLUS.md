@@ -82,7 +82,7 @@ Every keyboard Soul firmware 2.18 runs on, except where the chip has no room lef
 
 | Not in | Why |
 |---|---|
-| The full any-keyboard file for the N32G43x chip (`soul-any-n32g43x`) | Flash: it needs 1.9 KB and that file is full. The small file for the same chip has it |
+| The full any-keyboard file for the N32G43x chip (`soul-any-n32g43x`), and the research file for the same chip (`soul-n32g`, not offered) | Flash: it needs 1.9 KB and those files are full. The small file for the same chip has it |
 | The small any-keyboard file for AT32F405 (`soul-any-at32f405-small`) | Flash: the file must stay under 64 KB |
 
 There the program does not show the switch (INFO byte 30 is 0), and everything else is as before.
