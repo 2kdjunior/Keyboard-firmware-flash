@@ -6,7 +6,7 @@
  "keyboard": "soul-any-stm32f401-small",
  "version": "1.22.0",
  "size": 64076,
- "sha256": "60383b74ed7d40df50162143eca93c9a527f04fe6a69ac5eb55f9585b819b6f5",
+ "sha256": "52cc52a25b2661c9170a13e95cde1c9d215bcbedece32b4e640bef2592bb4cf0",
  "app": "0x08008000",
  "pages": "0x08040000",
  "image_at": 408,
@@ -48,22 +48,22 @@
   {
    "app": "0x08004000",
    "pages": "0x08040000",
-   "sha256": "bfa058151d74ce590de6980507e9b7f5eae9e5438b44fbf076d19cb2ba20e94a"
+   "sha256": "f8fb32bd2ca677f375a39591385019cc414a5634086f8f07f08a6733f079ad1a"
   },
   {
    "app": "0x08010000",
    "pages": "0x08040000",
-   "sha256": "47a6e6d0b3b9511d0c7096a78a7f0fd60896a175194292f9f1035dfa5a6129e2"
+   "sha256": "7f01adc822625a2da94bf1a720f69b3bfe53618004f687eeca5376aabf607ed4"
   },
   {
    "app": "0x08020000",
    "pages": "0x08040000",
-   "sha256": "2499ef3e2dd88d5ae6ec508395cd65749ae9700ff5ae8980f7b69a76e46ec04d"
+   "sha256": "ad031d8677e1f81e5e406ea816d764bb56701e0c7f056bb451877683bd6e2a80"
   },
   {
    "app": "0x08000000",
    "pages": "0x08020000",
-   "sha256": "22cc587e29a8e27d15f12f6d62699c5eadde6e5c4f2836eaac46a87101def8ef"
+   "sha256": "3731b2bc37b72e479dd9a099e63e3b6ef9744227646bf3ad8764461feeb483cf"
   }
  ]
 }
