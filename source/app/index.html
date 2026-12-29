@@ -2801,6 +2801,7 @@ const ctx208 = {
   get v208() { return v208; }, get adjusts() { return adj.can; }, get echoGuard() { return echoGuardOn; }, get proof() { return proofOn; }, get socdAll() { return socdAll; }, get multi() { return multi; }, get aks() { return aks; },
   get kbId() { return kbId; }, get kbName() { return kbName; }, get pretend() { return pretend; },
   get rtPlus() { return rtPlusSlots > 0; }, get rtPlusSlots() { return rtPlusSlots; },   // 4.0: Rapid Trigger +
+  get rtPlusStiff() { return !!rtPlusUi?.hasStiff; },   // 4.1: its pressure part works on a stiff floor too (the 0xBF answer says so)
   keyName, label, lowestOn, lpPoint, lpSlow, loadProfile, goPage, undoAll, edits: (k) => ($("savebar").classList.contains("dirty") && targets().includes(k) ? edits(k) : null),
   page: () => page, keyEls: () => keyEls, mark: markKeys,
   exampleKey: () => Math.max(0, keyWith("KC_W")),
@@ -3378,13 +3379,15 @@ $("profile").addEventListener("change", async () => { const p = +$("profile").va
 // ?pretend=2.07 starts a pretend keyboard on the older firmware (tests)
 // ?pretend=2.07 etc.: an older pretend firmware; ?ghost=5: the pretend
 // keyboard carries 5% of a key's reading into the next key (ghostcheck.mjs);
-// ?pretend=4.0: one that has Rapid Trigger +, &rtslots=2: on 2 keys at once
+// ?pretend=4.0: one that has Rapid Trigger +, &rtslots=2: on 2 keys at once;
+// ?pretend=4.1: its pressure part works on a stiff floor too, &rtstiff=0: a
+// 4.1 file built without that
 $("pretend").addEventListener("click", async () => { const q = new URLSearchParams(location.search);
   // ?board=Keychron Q6 HE ANSI (Soul): the pretend keyboard has that keyboard's keys
   const as = q.has("board") ? (await import("./ui/boards.mjs")).UI_BOARDS[q.get("board")] : null;
   pretendAs = as ? q.get("board") + (q.has("nopicture") ? " 2" : "") : "";   // &nopicture: a name this program does not know
   // ?options=0x1044: the pretend keyboard's saved options (tests read them back with window.pretendOptions())
-  pretendKb = fakeKeyboard({ ...(as && { board: { name: pretendAs, numKeys: as.numKeys, keymap: as.defaultKeymap, pairs: as.pairs } }), fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100, tournament: +q.get("tournament") || 0, tourProfiles: +q.get("tourprofiles") || 0, options: q.has("options") ? parseInt(q.get("options")) & 0xffff : undefined, rtSlots: +q.get("rtslots") || undefined });
+  pretendKb = fakeKeyboard({ ...(as && { board: { name: pretendAs, numKeys: as.numKeys, keymap: as.defaultKeymap, pairs: as.pairs } }), fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100, tournament: +q.get("tournament") || 0, tourProfiles: +q.get("tourprofiles") || 0, options: q.has("options") ? parseInt(q.get("options")) & 0xffff : undefined, rtSlots: +q.get("rtslots") || undefined, rtStiff: q.get("rtstiff") === "0" ? false : undefined });
   window.pretendKeyboard = pretendKb; // page tests press its keyboard-only keys (fnKey)
   window.pretendOptions = () => pretendKb.options();
   start(pretendKb, true).catch((e) => status(e.message, "bad")); });
