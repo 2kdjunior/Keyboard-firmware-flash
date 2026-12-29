@@ -15,7 +15,7 @@ USB with unknown wiring and answered the key finder.
 |---|---|---|---|---|---|---|
 | Artery AT32F402 / F405 | `any/at32f405` 135 KB, small 63 KB | any, in steps of 512 bytes | 192 KB flash (small: 128 KB), 96 KB RAM, 110 keys | maker's updater, chip's ROM recovery, probe | emulator at 0x08005200 and 0x08010000 | each maker's bootloader |
 | STM32F405 / F407, Geehy APM32F405 / F407 | `any/stm32f405` 111 KB, small 63 KB | any sector start | 512 KB flash, 128 KB RAM, 110 keys | the same | emulator at 0x08004000 and 0x08020000 | Geehy's fast USB part is not used: 1000 Hz only |
-| STM32F401 / F411 | `any/stm32f401` 111 KB, small 62 KB | any sector start | 512 KB flash (not the 256 KB ones), 110 keys | the same | emulator at 0x08004000 and 0x08020000 | - |
+| STM32F401 / F411 | `any/stm32f401` 111 KB, small 63 KB | any sector start | 512 KB flash (not the 256 KB ones), 110 keys | the same | emulator at 0x08004000 and 0x08020000 | - |
 | GigaDevice GD32F303 | `any/gd32f303` 102 KB, small 64 KB | any 2 KB page | 256 KB flash, 48 KB RAM, 110 keys, 1 profile, 2 layers | maker's updater, probe (first 512 KB) | emulator at 0x08004000 and 0x0800A000 | the search for the USB pull-up pin, and USB on the inner oscillator |
 | Nations N32G432 / G435 | `any/n32g43x` 93 KB, small 63 KB | any 2 KB page | 128 KB flash, 32 KB RAM, **61 keys**, 1 profile, 2 layers | maker's updater, probe | emulator at 0x08002000 and 0x08004000 | USB on the inner oscillator |
 | Nations N32H487 / H488 | `any/soul-n32h` | only 0x08008000 | 512 KB flash | Nations box; the probe can save it and put the save back | that build's own emulator test | how the probe recognises it: no ID word is published |
@@ -39,11 +39,11 @@ sources (`fw/keyboards/soul-any-<chip>-small`). Sizes in bytes:
 
 | Chip | Full | Small |
 |---|---|---|
-| AT32F402 / F405 | 138660 | 64816 |
-| STM32F405 / F407 | 113820 | 64540 |
-| STM32F401 / F411 | 113460 | 63988 |
-| GD32F303 | 104204 | 65064 |
-| N32G43x | 95272 | 64240 |
+| AT32F402 / F405 | 138740 | 64816 |
+| STM32F405 / F407 | 113900 | 64628 |
+| STM32F401 / F411 | 113540 | 64076 |
+| GD32F303 | 104284 | 65152 |
+| N32G43x | 95272 | 64328 |
 
 **It keeps** Intent Trigger, Rapid Trigger, Key Print, SOCD, remapping,
 Tap-Hold, Toggle, the key finder on the keyboard, the self-running scan and
