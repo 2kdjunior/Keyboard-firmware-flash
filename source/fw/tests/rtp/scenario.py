@@ -20,6 +20,23 @@ What is checked is lettered as in the task: a flag off, b first taps, c
 learned, d stiff floor, e a push that comes back, f the option and FORGET,
 g no Rapid Trigger / flag removed, h one key more than there are slots, i
 INFO, j scan speed.
+
+4.1: the pressure part on a floor that gives too little for a share of the
+squash ("stiff": Q 2, Q 0). What it can see there is the stem as it starts to
+come up, so these taps lift as a finger does: from rest, slowly at first
+
+    S -> rest in 30 ms, the way going with the square of the time
+
+(the rise above is at full speed from its first instant; there the stiff way
+gains too little to count, and d keeps that case as it was in 4.0). Lettered
+k a floor that gives 2 counts (the pressure part comes on, lets go sooner than
+the usual rules and than "off the floor only", never later, nothing taken
+back), l a floor that gives nothing (never later, nothing taken back; on or
+not is said), m such keys held still (no call), n the reading shifts by 4
+counts with no change of the push (a let-go is taken back within the check
+time and counted, five of them and the pressure part is off), o the row of
+0xBF (quiet, bits bit 5; options bit 7 is with i), and j again with the key
+of the stiff floor held.
 """
 import json
 import struct
@@ -31,12 +48,19 @@ RISE_AT = DRAIN_AT + DRAIN
 F_RTP = 0x08
 RT = 6                                                  # 0.1 mm
 Q_SOFT, Q_STIFF = 16, 2
+LIFT = 30000                                            # a finger lets the stem up: the whole travel, from rest
+SHIFT = 4                                               # counts a reading moves with no change of the push
+HAS_STIFF = 0x80                                        # 0xBF options bit 7 (read only): 4.1's stiff floors
+B_FIRED, B_OUT, B_STIFF = 8, 16, 32                     # a row's bits
+# (quiet: byte 15, always 0 in 4.0)
 ROW = ("seat", "spread", "squash", "noise", "lead", "score", "step", "seats", "flags", "clean", "odd", "wrongs",
-       "trim", "key1", "zero", "state", "bits")
+       "trim", "key1", "quiet", "state", "bits")
 
 
-def tap(t, S, Q):
-    """Counts above rest, t us after the tap began"""
+def tap(t, S, Q, lift=0):
+    """Counts above rest, t us after the tap began. lift: the stem comes up
+    from rest and takes this long for the whole travel (0: at full speed
+    from the first instant, RISE)"""
     if t < 0:
         return 0.0
     if t < DOWN:
@@ -51,6 +75,8 @@ def tap(t, S, Q):
     if t < DRAIN:
         return S + Q * (1 - t / DRAIN)
     t -= DRAIN
+    if lift:
+        return S * (1 - (t / lift) ** 2) if t < lift else 0.0
     if t < RISE:
         return S * (1 - t / RISE)
     return 0.0
@@ -62,6 +88,7 @@ class Rig:
     name = ""
     kind = "timed"          # or "stepped": the scan is called by the test, with a fixed time
     slots = 8
+    stiff = True            # the build has 4.1's pressure part on a stiff floor (options bit 7)
     step = 100              # us between two looks at the keys
     confirm = 40            # us after which a change is looked at again (twice)
     keys = (5, 12, 13, 20, 24, 25, 26, 27, 28, 40)   # K, M, G (= M + 1), six more, X (the highest)
@@ -326,31 +353,40 @@ class Scenario:
 
     # ---- playing
 
-    def rounds(self, n, who, trace=None):
+    def rounds(self, n, who, trace=None, lift=0, rows=None):
         """n taps of each key in `who` ({key: (offset us, S, Q)}), one round every
         PERIOD -> {key: [Tap]}. trace ({key: []}): the key's slot as it is just
-        before each of its taps, and once more at the end"""
+        before each of its taps, and once more at the end. lift: the stem
+        comes up from rest (tap()). rows ({key: []}): the key's slot every
+        half millisecond from the drain to the end of the rise"""
         p, rig = self.p, self.rig
         base = rig.now() + 1000
         p.watch(*who)
+        PERIOD = globals()["PERIOD"] + (lift - RISE if lift else 0)
 
         def shape(off, S, Q):
             def f(t):
                 t -= base + off
                 r = int(t // PERIOD)
-                return tap(t - r * PERIOD, S, Q) if 0 <= r < n else 0.0
+                return tap(t - r * PERIOD, S, Q, lift) if 0 <= r < n else 0.0
             return f
         for k, (off, S, Q) in who.items():
             p.shapes[k] = shape(off, S, Q)
         for k in trace or {}:
             for r in range(n):
                 p.at(base + r * PERIOD + who[k][0] - 400, lambda k=k: trace[k].append(rig.slots_ram().get(k, {})))
+        for k in rows or {}:
+            for r in range(n):
+                for t in range(DRAIN_AT - 1000, RISE_AT + (lift or RISE), 500):
+                    p.at(base + r * PERIOD + who[k][0] + t,
+                         lambda k=k, r=r, t=t: rows[k].append((r, t, rig.slots_ram().get(k, {}))))
         meters = []
-        if self.meter_key in who and who[self.meter_key][0] == 0:
+        mk = next(iter(who))
+        if len(who) == 1 and mk in self.meter_keys and who[mk][0] == 0:
             # Only this key is held then (when two keys tap: see `two`)
             for r in range(n):
                 p.at(base + r * PERIOD + 102000, rig.meter_begin)
-                p.at(base + r * PERIOD + 128000, lambda: meters.append(rig.meter_end(self.meter_key)))
+                p.at(base + r * PERIOD + 128000, lambda: meters.append(rig.meter_end(mk)))
         tail = max(off for off, _, _ in who.values()) + PERIOD - UP + 5000 - PERIOD
         p.play(base + n * PERIOD + max(tail, 0) + 2000 - rig.now())
         for k in who:
@@ -359,7 +395,8 @@ class Scenario:
         for k in trace or {}:
             trace[k].append(rig.slots_ram().get(k, {}))
         self.meters = meters
-        taps = {k: [Tap(base + off + r * PERIOD, p.edges[k], p.rules[k]) for r in range(n)] for k, (off, _, _) in who.items()}
+        taps = {k: [Tap(base + off + r * PERIOD, p.edges[k], p.rules[k], PERIOD) for r in range(n)]
+                for k, (off, _, _) in who.items()}
         if self.verbose:
             for k, v in taps.items():
                 print(f"      key {k}: " + " ".join(f"{t.press:.2f}/{t.letgo:+.2f}" + ("" if t.whole else f"!{t.edges}")
@@ -389,15 +426,17 @@ class Scenario:
 
     # ---- the checks
 
-    def taps(self, k, n, trace=None):
+    def taps(self, k, n, trace=None, lift=0, rows=None):
         """n taps of key k alone -> [Tap]"""
         S, Q = self.shape[k]
-        return self.rounds(n, {k: (0, S, Q)}, {k: trace} if trace is not None else None)[k]
+        return self.rounds(n, {k: (0, S, Q)}, {k: trace} if trace is not None else None, lift,
+                           {k: rows} if rows is not None else None)[k]
 
     def run(self):
         rig, ok, say = self.rig, self.ok, self.say
         K, M, G, *fill, X = rig.keys
-        self.meter_key = K
+        T, R = fill[:2]         # 4.1: the keys of the floors that give 2 counts and nothing
+        self.meter_keys = {K, T}
         quick = self.quick
         say(f"== {rig.name}: {rig.note}")
 
@@ -405,24 +444,35 @@ class Scenario:
         info = rig.command(0xC0)
         assert info, "INFO"
         has = "rtp_slots" in rig.S
+        has_stiff = False
         if has:
             built = rig.slots_built()
             ok("i", info[30] == 1 and info[31] == rig.slots,
                f"INFO[30] = {info[30]} (1), INFO[31] = {info[31]} slots ({rig.slots} expected; the image has room for {built})")
             n, opts, rows = self.rows()
-            ok("i", n == info[31] and not rows, f"0xBF READ: {n} slots, options {opts}, {len(rows)} taken before any key has the flag")
-            if opts:
+            ok("i", n == info[31] and not rows, f"0xBF READ: {n} slots, options {opts:#x}, {len(rows)} taken before any key has the flag")
+            # (4.1; a build may leave the stiff floor's pressure part out: SOUL_RTP_STIFF 0 in its keyboard.json)
+            ok("i", bool(opts & HAS_STIFF) == rig.stiff and not opts & 0x7E,
+               f"0xBF options bit 7 (the pressure part on a stiff floor too) is {'set' if opts & HAS_STIFF else 'clear'}, "
+               f"as this build says ({'in' if rig.stiff else 'left out'})")
+            if opts & 1:
                 rig.command(0xBF, 2, 0)
+            has_stiff = bool(opts & HAS_STIFF)
         else:
             say(f"   an image from before Rapid Trigger + (INFO[30] = {info[30]}, 0xBF {'answers' if rig.command(0xBF, 0, 0) else 'is refused'})")
         self.out["info"] = [info[30], info[31]]
+        hi = HAS_STIFF if has and has_stiff else 0      # (bit 7 stays as it is in every answer)
         if rig.kind == "commands only":
             out = rig.command(0xBF, 2, 1)
             back = rig.command(0xBF, 0, 0)
-            ok("f", out and out[2] == 1 and back and back[2] == 1, "0xBF SET options = 1 is taken and read back")
+            ok("f", out and out[2] == 1 | hi and back and back[2] == 1 | hi, f"0xBF SET options = 1 is taken and read back ({out[2] if out else -1:#x})")
             out = rig.command(0xBF, 2, 0)
-            ok("f", out and out[2] == 0, "0xBF SET options = 0 is taken")
+            ok("f", out and out[2] == hi, f"0xBF SET options = 0 is taken ({out[2] if out else -1:#x})")
             ok("f", rig.command(0xBF, 2, 2) is None and rig.command(0xBF, 3, 0) is None, "an unknown option bit and an unknown operation are refused")
+            back = rig.command(0xBF, 0, 0)
+            ok("f", rig.command(0xBF, 2, HAS_STIFF) is None and rig.command(0xBF, 2, HAS_STIFF | 1) is None
+               and back and rig.command(0xBF, 0, 0)[2] == back[2] == hi,
+               "bit 7 is not to be set: SET 0x80 and SET 0x81 are refused and change nothing")
             say("   (a) to (e), (g), (h), (j): NOT RUN, no emulator runs this image's scan")
             return
 
@@ -435,17 +485,28 @@ class Scenario:
         first = rig.command(0xC1, rig.profile, K)[1:7]
         self.flags(M, [first[0] & ~(F_RTP | 1)])
         self.p.plain.add(M)
+        # (played where the build says it has the stiff floor's pressure part, whatever the image's
+        # bit 7 says: an image that behaves as 4.0 did then fails k, and not only i)
+        new = (T, R) if has and (has_stiff or rig.stiff) and not self.quick else ()
+        for k in new:
+            # T as it comes (Intent Trigger on, as K), R plain Rapid Trigger (as M)
+            self.rapid(k, RT, RT)
+        if new:
+            self.flags(R, [rig.command(0xC1, rig.profile, R)[1] & ~(F_RTP | 1)])
+            self.p.plain.add(R)
+            if not rig.command(0xC1, rig.profile, T)[1] & 1:
+                self.p.plain.add(T)
         self.wait(30)
-        self.p.watch(K, M, G, X)
+        self.p.watch(K, M, G, X, *new)
         shown = rig.rule(K) is not None
         self.shape = {}
-        for k in (K, M, G, X):
+        for k in (K, M, G, X) + new:
             _, rest, bottom, dist, _, _, down = rig.key(k)
-            self.shape[k] = bottom - rest, Q_STIFF if k == M else Q_SOFT
+            self.shape[k] = bottom - rest, {M: Q_STIFF, T: 2, R: 0}.get(k, Q_SOFT)
             assert not down and dist < 20, f"key {k} is up before the test ({dist})"
         say(f"   keys K={K} M={M} G={G} X={X}; actuation was {was}, Soul settings {list(first)}; seat S = {self.shape[K][0]} "
             f"counts above rest (K), squash Q = {Q_SOFT} (M: {Q_STIFF}); looked at every {rig.step} us; one key taps at a time")
-        for k in (K, M, G, X):                  # (a first press after the start is seen late)
+        for k in (K, M, G, X) + new:            # (a first press after the start is seen late)
             self.taps(k, 1)
 
         # (a) no key has the flag
@@ -455,6 +516,11 @@ class Scenario:
             ref[k] = self.taps(k, 1 if quick else 4 if k == M else 3)
         scan0, read0 = (mean([m[i] for m in meter0]) for i in (0, 1))
         tol = self.tol = rig.step / 1000 + max(0.3, 2 * (read0 or 0) / 1000)
+        meterT = []
+        for k in new:                           # (4.1: these lift as a finger does, k and l below)
+            ref[k] = self.taps(k, 4, lift=LIFT)
+            if k == T:
+                meterT = self.meters
         say(f"   flag off: K pressed {stats([t.press for t in ref[K]])} ms after the tap began, let go "
             f"{stats([t.letgo for t in ref[K]])} ms after the rise began; M (no Intent Trigger) "
             f"{stats([t.press for t in ref[M]])} / {stats([t.letgo for t in ref[M]])}; G (no Rapid Trigger) "
@@ -469,11 +535,17 @@ class Scenario:
            f"flag off, Rapid Trigger: let go {min(t.letgo for t in every if t.letgo is not None):+.2f} .. "
            f"{max(t.letgo for t in every if t.letgo is not None):+.2f} ms after the rise began (while the key rises, "
            f"0 .. {RISE // 1000} ms, never in the drain)")
+        if new:
+            lifted = ref[T] + ref[R]
+            ok("a", all(t.whole and -tol <= t.letgo <= LIFT / 1000 for t in lifted),
+               f"flag off, the stem up from rest in {LIFT // 1000} ms (T={T}: Q 2, R={R}: Q 0, no Intent Trigger): "
+               f"{len(lifted)} taps of one press and one let-go, T let go {stats([t.letgo for t in ref[T]])} ms after "
+               f"the rise began, R {stats([t.letgo for t in ref[R]])}")
         if has:
             ok("a", not rig.slots_ram(), "flag off: no slot is taken")
         if shown:
             if self.verbose:
-                for k in (K, M, G, X):
+                for k in (K, M, G, X) + new:
                     if self.p.splits[k]:
                         print(f"      key {k} apart (ms, reported, rules, for ms): "
                               + " ".join(f"{t / 1000:.1f}/{int(d)}/{int(c)}/{(e - t) / 1000 if e else -1:.2f}"
@@ -482,10 +554,10 @@ class Scenario:
             # is a layer, profile or menu key in this board's keymap (the
             # firmware keeps those plain). A tap of it may change the profile
             # under the test (PF_NEXT is key 13 on the Wooting 80HE): no key for this
-            odd = [k for k in (K, M, G, X) if self.p.edges[k] and not any(d for _, d in self.p.rules[k])]
+            odd = [k for k in (K, M, G, X) + new if self.p.edges[k] and not any(d for _, d in self.p.rules[k])]
             if odd:
                 raise SystemExit(f"key(s) {odd} are layer, profile or menu keys on this board: the rig must name other keys")
-            got = [self.apart_from_rules(k) for k in (K, M, G, X)]
+            got = [self.apart_from_rules(k) for k in (K, M, G, X) + new]
             ok("a", not any(a or b for a, b in got),
                f"flag off: what a key reports is the usual rules' own answer (read from the image's memory) at every look: "
                f"they came apart {sum(a + b for a, b in got)} times")
@@ -506,6 +578,8 @@ class Scenario:
         usual = ref[K] + ref[X]
         say(f"   presses without the flag lie {sd:.2f} ms apart (standard deviation, each key about its own mean)")
         pool = {K: (usual + ref[G], usual), X: (usual + ref[G], usual), M: (ref[M], ref[M]), G: (usual + ref[G], ref[G])}
+        for k in new:
+            pool[k] = ref[k], ref[k]
 
         def late(taps, k):
             """ms the latest let-go is after the latest one without the flag
@@ -521,18 +595,27 @@ class Scenario:
                 return 99.0
             return max(0.0, mean(v) - mean(r) - 2.5 * max(0.1, spread([v, r])) * (1 / len(v) + 1 / len(r)) ** 0.5)
 
-        def never(taps, k, what):
+        def never(taps, k, what, own_too=False):
             """Never later than the usual rules: (good, words). Their own
             answer in the same tap is exact (one look is allowed); against the
-            taps without the flag only the average can be judged"""
+            taps without the flag only the average can be judged. own_too
+            (4.1, the keys on a stiff floor): the usual rules' own let-go
+            under the flag must not come later than without the flag either,
+            on average, past what chance explains"""
             over, under = self.apart_from_rules(k)
             a = self.after_rules(taps)
             good = later(taps, k) <= tol and (not shown or (a is not None and a <= rig.step / 1000 + 1e-9 and not over))
+            own, r = [x.rule_letgo for x in taps if x.rule_letgo is not None], [t.letgo for t in pool[k][1]]
+            slower = (max(0.0, mean(own) - mean(r) - 2.5 * max(0.1, spread([own, r])) * (1 / len(own) + 1 / len(r)) ** 0.5)
+                      if own and r else 0.0)
+            if own_too and shown:
+                good &= bool(own) and slower <= tol
             return good, (f"{what}: let go {stats([x.letgo for x in taps])} ms after the rise began, without the flag "
                           f"{stats([x.letgo for x in pool[k][1]])} (the latest {late(taps, k):+.2f} ms after the latest without it)"
                           + (f"; against the usual rules' own answer in the same tap: at the latest {a:+.2f} ms after it, "
                              f"reported down while they had the key up {over} times, up before them {under} times"
-                             if shown and a is not None else ""))
+                             if shown and a is not None else "")
+                          + (f"; the usual rules' own let-go under the flag {stats(own)}" if own_too and shown else ""))
 
         def same(taps, k):
             """ms the presses and the let-gos are off what the key showed without the flag"""
@@ -692,14 +775,16 @@ class Scenario:
 
         # (f) the option, and FORGET
         out = rig.command(0xBF, 2, 1)
-        ok("f", out and out[2] == 1, "0xBF SET options = 1 (no pressure let-go) is taken")
+        ok("f", out and out[2] == 1 | hi, "0xBF SET options = 1 (no pressure let-go) is taken")
         self.wait(300)
         self.apart_from_rules(K)
         t3 = self.taps(K, 2)
         good, words = never(t3, K, "option set, not in the drain")
         ok("f", good and all(x.whole for x in t3) and min(x.letgo for x in t3) >= -tol, words)
         out = rig.command(0xBF, 2, 0)
-        ok("f", out and out[2] == 0, "0xBF SET options = 0 is taken")
+        ok("f", out and out[2] == hi, "0xBF SET options = 0 is taken")
+        ok("f", rig.command(0xBF, 2, HAS_STIFF) is None and rig.command(0xBF, 2, HAS_STIFF | 1) is None
+           and rig.command(0xBF, 0, 0)[2] == hi, "bit 7 is not to be set: SET 0x80 and SET 0x81 are refused and change nothing")
         self.wait(300)
         t4 = self.taps(K, 2)
         if learned:
@@ -759,6 +844,255 @@ class Scenario:
             t = t + [x for x in fresh if not x.whole]         # (a tap that is not whole fails below)
         ok("g", all(x.whole for x in t) and dp <= tol and dl <= tol and good,
            f"a key without Rapid Trigger with the flag (it has a slot): {both(t)}; without the flag {both(ref[G])}{words}{again}")
+
+        # ---- 4.1: floors that give too little, and a finger's lift (k to o)
+        if not new:
+            say("   (k) to (o): NOT RUN, " + ("not in a quick run" if has and (has_stiff or rig.stiff) else
+                                             "this build leaves the pressure part on a stiff floor out (options bit 7 clear)"))
+            return
+        p = self.p
+
+        def learn(k, first, most):
+            """Taps with the finger's lift until the pressure part is on -> taps, the slot before each, on after"""
+            trace = []
+            self.apart_from_rules(k)
+            t = self.taps(k, first, trace, lift=LIFT)
+            while not trace[-1].get("flags", 0) & 1 and len(t) < most:
+                del trace[-1]
+                t += self.taps(k, 1, trace, lift=LIFT)
+            on = [r for r in range(len(t)) if trace[r + 1].get("flags", 0) & 1]
+            return t, trace, on[0] + 1 if on else None
+
+        def floor_only(k, n):
+            """n taps with "off the floor only" (what 4.0 did on such a floor)"""
+            assert rig.command(0xBF, 2, 1)
+            self.wait(300)
+            t = self.taps(k, n, lift=LIFT)
+            assert rig.command(0xBF, 2, 0)
+            self.wait(300)
+            return t
+
+        def gains(k, t):
+            """-> (ms before the mean let-go without the flag, ms before the usual rules' own let-go in the same tap)"""
+            base = mean([x.letgo for x in ref[k]])
+            return ([base - x.first_up for x in t if x.first_up is not None],
+                    [x.rule_letgo - x.first_up for x in t if x.first_up is not None and x.rule_letgo is not None])
+
+        def three(v):
+            return f"{mean(v):.2f} ms (least {min(v):.2f}, most {max(v):.2f})" if v else "none"
+
+        def is_stiff(r):
+            q = max(8, min(32, r.get("noise", 16)))
+            return r.get("seats", 0) >= 16 and r.get("squash", 0) * 16 < 6 * q + r.get("spread", 0) * 16
+
+        # (k) a floor that gives 2 counts: the pressure part comes on and lets go sooner
+        MOST = 30
+        t1, trace, on = learn(T, 14, 40)
+        r = trace[-1]
+        say(f"   T: score after each tap {[x.get('score') for x in trace[1:]]}")
+        ok("k", on is not None and on <= MOST,
+           f"Q 2, the stem up from rest in {LIFT // 1000} ms: the pressure part came on after "
+           f"{on if on else 'more than ' + str(len(t1))} taps with the flag (at most {MOST}); squash learned {r.get('squash')}, "
+           f"seats {r.get('seats')}, spread {r.get('spread')}, noise {r.get('noise')}/16, quiet {r.get('quiet')}/16, "
+           f"lead {r.get('lead', 0) / 4} ms, step {r.get('step')}")
+        seen = []
+        t2 = self.taps(T, 12, lift=LIFT, rows=seen)
+        meterT1 = self.meters
+        r = rig.slots_ram().get(T, {})
+        good, words = never(t1 + t2, T, f"Q 2, all {len(t1) + len(t2)} taps", own_too=True)
+        ok("k", good, words)
+        ok("k", all(x.whole for x in t1 + t2) and r.get("wrongs") == 0 and same(t1 + t2, T)[0] <= tol,
+           f"Q 2: every tap is one press and one let-go, nothing taken back ({sum(not x.whole for x in t1 + t2)} not, "
+           f"wrongs {r.get('wrongs')}); pressed {stats([x.press for x in t1 + t2])} ms, without the flag "
+           f"{stats([x.press for x in ref[T]])}")
+        t3 = floor_only(T, 8)
+        (lead2, own2), (lead3, own3) = gains(T, t2), gains(T, t3)
+        adds = mean(lead2) - mean(lead3) if lead2 and lead3 else -99.0
+        self.out["stiff"] = {"on_after": on, "lead": [mean(lead2), min(lead2), max(lead2)] if lead2 else None,
+                             "lead_own": [mean(own2), min(own2), max(own2)] if own2 else None,
+                             "floor_only": [mean(lead3), min(lead3), max(lead3)] if lead3 else None, "adds": adds}
+        # (what 4.0 did on this floor is the "off the floor only" column: the
+        # pressure part must add to it. An image whose key is read less than
+        # once a millisecond has less to add: half a millisecond there)
+        least = 1.0 if (read0 or scan0 or 0) < 1000 else 0.5
+        ok("k", bool(r.get("flags", 0) & 1) and lead2 and min(lead2) > -tol and adds >= least and all(x.whole for x in t3),
+           f"Q 2, on, {len(t2)} taps: let go {three(lead2)} earlier than without the flag"
+           + (f", {three(own2)} before the usual rules' own let-go in the same tap" if own2 else "")
+           + f"; with \"off the floor only\" ({len(t3)} taps) {three(lead3)}"
+           + (f" and {three(own3)}" if own3 else "") + f": the pressure part adds {adds:.2f} ms (at least {least})")
+        ok("k", is_stiff(r), f"Q 2: the slot still reads as a floor that gives little (squash {r.get('squash')} * 16 < 6 * "
+           f"{max(8, min(32, r.get('noise', 16)))} + {r.get('spread')} * 16, seats {r.get('seats')})")
+
+        # (o) the row while a call is checked: bits bit 5 says which way the
+        # call was made. (Where a key is read often its level is quiet, and a
+        # floor that gives 2 counts is then near the border: some of its calls
+        # are made by the share of the squash, as on a floor that gives enough.
+        # R, further down, gives nothing: there the calls are the stiff way)
+        def calls_of(seen, n_taps):
+            calls = {}
+            for n_, t_, row_ in seen:
+                if row_.get("bits", 0) & B_FIRED:
+                    calls.setdefault(n_, []).append(row_)
+            way = [bool(v[0]["bits"] & B_STIFF) for v in calls.values()]
+            good = (len(calls) >= 0.75 * n_taps and all(bool(x["bits"] & B_STIFF) == w for v, w in zip(calls.values(), way) for x in v)
+                    and all(v[0]["bits"] & B_OUT and v[0]["state"] in (3, 4) for v in calls.values()))
+            return good, sum(way), len(calls), (f"a call in {len(calls)} of {n_taps} taps, {sum(way)} of them the stiff way (bits bit 5, "
+                                                f"the same in all {sum(len(v) for v in calls.values())} rows of a call), bit 4 (let go by "
+                                                f"Rapid Trigger +) from the first row (states {sorted({v[0]['state'] for v in calls.values()})}, "
+                                                f"bits {sorted({hex(v[0]['bits']) for v in calls.values()})})")
+        good, stiff_t, calls_t, words = calls_of(seen, len(t2))
+        ok("o", good, f"Q 2, the slot read every half millisecond from the drain on: {words}")
+        n, opts, rows = self.rows()
+        scanT0, readT0 = (mean([m[i] for m in meterT]) for i in (0, 1))
+        scanT1, readT1 = (mean([m[i] for m in meterT1]) for i in (0, 1))
+        # (one count of noise a reading; a level is 1.024 ms of readings)
+        per = max(1.0, 1024 / (readT1 or scanT1 or 1024))
+        want = 16 * 1.128 / per ** 0.5
+        q = rows.get(T, {}).get("quiet", 0)
+        ok("o", q and want / 2.5 <= q <= 2.5 * want and rows.get(T, {}).get("bits", 1) == 0,
+           f"0xBF READ, key T: byte 15 (quiet) = {q}/16 of a count; about {want:.0f} for 1 count of noise and "
+           f"{per:.1f} readings a level (taken as {want / 2.5:.0f} .. {2.5 * want:.0f}); noise {rows.get(T, {}).get('noise')}/16; "
+           f"between presses its bits read {rows.get(T, {}).get('bits')}")
+
+        # (j) scan speed with the key of the stiff floor held
+        if scanT0 and scanT1:
+            ok("j", scanT1 <= 1.1 * scanT0 and (not readT0 or readT1 <= 1.1 * readT0),
+               f"T (Q 2, the pressure part on) held: a scan every {scanT1:.1f} us with the flag, {scanT0:.1f} us without; "
+               f"T read every {readT1 and round(readT1, 1)} us, {readT0 and round(readT0, 1)} us without")
+        self.out["scan_stiff"] = [scanT0, scanT1, readT0, readT1]
+
+        # (l) a floor that gives nothing
+        t1, trace, on0 = learn(R, 14, 30)
+        r = trace[-1]
+        say(f"   R: score after each tap {[x.get('score') for x in trace[1:]]}")
+        seen = []
+        t2 = self.taps(R, 8, lift=LIFT, rows=seen)
+        r = rig.slots_ram().get(R, {})
+        good, words = never(t1 + t2, R, f"Q 0, all {len(t1) + len(t2)} taps", own_too=True)
+        ok("l", good, words)
+        if on0:
+            good, stiff_r, calls_r, words = calls_of(seen, len(t2))
+            ok("o", good and 2 * stiff_r >= calls_r and stiff_r + stiff_t >= 1, f"Q 0, the same: {words}")
+        else:
+            ok("o", stiff_t >= 1, f"Q 0 is not on: of the calls of Q 2, {stiff_t} were made the stiff way (at least one)")
+        ok("l", all(x.whole for x in t1 + t2) and r.get("wrongs") == 0 and same(t1 + t2, R)[0] <= tol,
+           f"Q 0: every tap is one press and one let-go, nothing taken back ({sum(not x.whole for x in t1 + t2)} not, "
+           f"wrongs {r.get('wrongs')}); pressed {stats([x.press for x in t1 + t2])} ms, without the flag "
+           f"{stats([x.press for x in ref[R]])}")
+        t3 = floor_only(R, 6)
+        (lead2, own2), (lead3, own3) = gains(R, t2), gains(R, t3)
+        adds = mean(lead2) - mean(lead3) if lead2 and lead3 else -99.0
+        self.out["rigid"] = {"on_after": on0, "lead": [mean(lead2), min(lead2), max(lead2)] if lead2 else None,
+                             "floor_only": [mean(lead3), min(lead3), max(lead3)] if lead3 else None, "adds": adds}
+        ok("l", lead2 and min(lead2) > -tol and adds >= -tol and all(x.whole for x in t3),
+           f"Q 0: the pressure part is {'on after ' + str(on0) + ' taps' if on0 else 'NOT on after ' + str(len(t1)) + ' taps'} "
+           f"(score {r.get('score')}, squash {r.get('squash')}, spread {r.get('spread')}, noise {r.get('noise')}/16, quiet "
+           f"{r.get('quiet')}/16); the {len(t2)} taps after that let go {three(lead2)} earlier than without the flag"
+           + (f", {three(own2)} before the usual rules' own let-go in the same tap" if own2 else "")
+           + f"; with \"off the floor only\" {three(lead3)}: the pressure part adds {adds:.2f} ms (never less than nothing)")
+
+        # (m) both keys held still, with the rig's noise: no call. (A call that
+        # is taken back costs 4 of the score and a step; a let-go is a change)
+        hold_s = 6
+        r0 = rig.slots_ram()
+        e0 = {k: (len(p.edges[k]), len(p.rules[k])) for k in (T, R)}
+        t0 = rig.now() + 1000
+        for k in (T, R):
+            S, Q = self.shape[k]
+            p.shapes[k] = lambda t, S=S, Q=Q: tap(min(t - t0, DOWN + SQUASH + 1000), S, Q)
+        p.play(1000 + hold_s * 1_000_000)
+        r1 = rig.slots_ram()
+        t9 = rig.now()
+        for k in (T, R):
+            S, Q = self.shape[k]
+            p.shapes[k] = lambda t, S=S, Q=Q: tap(t - t9 + DRAIN_AT, S, Q, LIFT)
+        p.play(DRAIN + LIFT + UP)
+        for k, name in ((T, "T (Q 2)"), (R, "R (Q 0)")):
+            del p.shapes[k]
+            rig.set(k, 0.0)
+            a, b = r0.get(k, {}), r1.get(k, {})
+            e = [d for t, d in p.edges[k][e0[k][0]:] if t < t9]
+            c = [d for t, d in p.rules[k][e0[k][1]:] if t < t9]
+            keys = "wrongs", "score", "step", "flags"
+            ok("m", e == [True] and c in ([True], [None, True][1:]) and [a.get(f) for f in keys] == [b.get(f) for f in keys]
+               and b.get("state") == 2,
+               f"{name} held still for {hold_s} s: {len(e) - 1} changes after the press, wrongs {a.get('wrongs')} -> "
+               f"{b.get('wrongs')}, score {a.get('score')} -> {b.get('score')}, step {a.get('step')} -> {b.get('step')}, "
+               f"flags {b.get('flags')}: {'no' if [a.get(f) for f in keys] == [b.get(f) for f in keys] else 'A'} call in the "
+               f"whole hold (state {b.get('state')}, quiet {b.get('quiet')}/16)")
+        self.apart_from_rules(T), self.apart_from_rules(R)
+
+        # (n) the reading shifts with no change of the push
+        for k, name in ((T, "T (Q 2)"), (R, "R (Q 0)")):
+            if not rig.slots_ram().get(k, {}).get("flags", 0) & 1:
+                say(f"   (n) {name}: the pressure part is not on, no shift is played")
+                continue
+            # (a shift this key's noise and step let pass is the best answer: then the same with a
+            # shift twice as big, until one is answered, so that what follows a call is seen)
+            for by in (SHIFT, 2 * SHIFT, 4 * SHIFT):
+                good, went, text = self.shifts(k, name, by, shown)
+                if went or by == 4 * SHIFT or not rig.slots_ram().get(k, {}).get("flags", 0) & 1:
+                    break
+                ok("n", good, text + "; no call follows a shift this small here: the same, twice as big")
+            ok("n", good and went >= 1, text)
+
+    def shifts(self, k, name, by, shown):
+        """Key k held; 8 times the reading falls by `by` counts for 120 ms, the push stays. Every
+        let-go must be taken back within the check time and counted, and after five of them the
+        pressure part is off. Returns (as it should be, how many let-gos, what to say)"""
+        p, rig = self.p, self.rig
+        S, Q = self.shape[k]
+        n_sh, t0 = 8, rig.now() + 1000
+        first_at, every, lasts = 200000, 300000, 120000
+        end = first_at + n_sh * every
+
+        def shifted(t, S=S, Q=Q, t0=t0):
+            u = t - t0
+            if u >= end:
+                return tap(u - end + DRAIN_AT, S, Q, LIFT)
+            x = tap(min(u, DOWN + SQUASH + 1000), S, Q)
+            i = (u - first_at) // every
+            return x - by if 0 <= i < n_sh and (u - first_at) % every < lasts else x
+        snaps = []
+        for i in range(n_sh + 1):
+            p.at(t0 + first_at + i * every - 1000, lambda k=k: snaps.append(rig.slots_ram().get(k, {})))
+        e0 = len(p.edges[k]), len(p.rules[k])
+        p.shapes[k] = shifted
+        p.play(1000 + end + DRAIN + LIFT + UP)
+        del p.shapes[k]
+        rig.set(k, 0.0)
+        ev = [((t - t0) / 1000, d) for t, d in p.edges[k][e0[0]:]]
+        rules = [((t - t0) / 1000, d) for t, d in p.rules[k][e0[1]:]]
+        line, good, off_after, went = [], True, None, 0
+        for i in range(n_sh):
+            a, b = snaps[i], snaps[i + 1]
+            lo, hi_ = (first_at + i * every) / 1000, (first_at + (i + 1) * every) / 1000
+            mine = [(t, d) for t, d in ev if lo <= t < hi_]
+            if mine:
+                # Let go: taken back within the check time (40 ms and a level or two), counted, down again
+                went += 1
+                up = mine[1][0] - mine[0][0] if len(mine) == 2 else None
+                good &= (bool(a.get("flags", 0) & 1) and [d for _, d in mine] == [False, True] and 0 < up <= 42
+                         and (b.get("wrongs"), b.get("score"), b.get("step")) ==
+                         (a.get("wrongs", 0) + 1, max(0, a.get("score", 0) - 4), min(5, a.get("step", 0) + 1)))
+                line.append(f"{i + 1}: up {mine[0][0] - lo:.1f} ms into it, down again after "
+                            f"{up if up is None else round(up, 1)} ms, score {a.get('score')} -> {b.get('score')}, wrongs "
+                            f"{b.get('wrongs')}, step {b.get('step')}")
+            else:
+                good &= b.get("wrongs") == a.get("wrongs")
+                line.append(f"{i + 1}: stays down, score {b.get('score')}")
+            if not b.get("flags", 0) & 1 and off_after is None:
+                off_after = i + 1
+        over, under = self.apart_from_rules(k)
+        last = [d for t, d in ev if t >= end / 1000]
+        good &= (went < 5 or off_after is not None) and last == [False] and len(ev) == 2 + 2 * went
+        good &= not shown or ([d for _, d in rules] == [True, False] and not over)
+        return good, went, (
+           f"{name} held, the reading falls by {by} counts for {lasts // 1000} ms every {every // 1000} ms with no "
+           f"change of the push: " + "; ".join(line) + f" -> {went} of {n_sh} let go, each taken back and counted; the "
+           f"pressure part is " + (f"off after {off_after} shifts" if off_after else f"still on (score {snaps[-1].get('score')})")
+           + (f"; the usual rules hold the key down all the time ({len(rules)} changes of theirs), reported down while "
+              f"they had it up {over} times" if shown else "") + "; the key ends up")
 
     def table(self):
         return " ".join(f"{c}:{'ok' if all(v) else 'FAIL'}" for c, v in sorted(self.letters.items()))

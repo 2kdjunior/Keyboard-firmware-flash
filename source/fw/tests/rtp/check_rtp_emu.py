@@ -36,6 +36,11 @@ def main():
     if rig is None:
         print(f"{build}: no emulator runs this build's scan")
         sys.exit(2)
+    # 4.1's pressure part on a stiff floor: in the build unless its keyboard.json leaves it out
+    name = "soul-v1" if build in rigs.SOUL_V1 else build
+    kb = root / "fw/keyboards" / name / "keyboard.json"
+    if kb.exists():
+        rig.stiff = str(json.loads(kb.read_text()).get("_soul", {}).get("defines", {}).get("SOUL_RTP_STIFF", 1)) != "0"
     sc = scenario.Scenario(rig, quick="quick" in OPT, only=OPT.get("only", ""), verbose="verbose" in OPT,
                            more=int(OPT.get("more", 26)))
     t0 = rig.now()

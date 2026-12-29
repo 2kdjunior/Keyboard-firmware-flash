@@ -1,5 +1,5 @@
-"""Soul AT32 4.0, Rapid Trigger + in Unicorn, on the real build: a held key
-lets go when the finger eases off, before the key rises.
+"""Soul AT32 4.0 and 4.1, Rapid Trigger + in Unicorn, on the real build: a
+held key lets go when the finger eases off, before the key rises.
 
 usage: python check_40_rtplus_emu.py build/soul-at32-ry/firmware.elf [dt=326] [--quick]
        (any Soul AT32 build: soul-at32-ry, soul-at32-ml2, soul-at32, w669-at32;
@@ -26,9 +26,11 @@ usual rules let go (checks c, d, g and h fail with dt=1200 as of 4.0). The
 other builds: 300 until measured here.
 
 rtplus_play.py (beside the MAD68's checks) has the finger and the list of
-what is checked, a to j; the lines here carry its letters.
+what is checked, a to j, and k to o for 4.1's floors that give too little;
+the lines here carry its letters.
 
 """
+import json
 import struct
 import sys
 from pathlib import Path
@@ -55,6 +57,10 @@ NK = kp_emu.NK_MAX
 class At32:
     slots = 8
     scan_us, insn_us = SCAN_US.get(BUILD, DT), 1.25 / 216     # CPI 1.25 at 216 MHz (speed_emu.py)
+    # 4.1's pressure part on a stiff floor: in the build unless its keyboard.json leaves it out
+    _json = _here.parents[1] / BUILD / "keyboard.json"
+    stiff = not _json.exists() or str(json.loads(_json.read_text()).get("_soul", {}).get("defines", {})
+                                      .get("SOUL_RTP_STIFF", 1)) != "0"
 
     def __init__(self, dt_us):
         self.name, self.dt_us = BUILD, dt_us
