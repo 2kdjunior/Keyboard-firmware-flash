@@ -788,7 +788,7 @@ ROOM_COLD static void soul_load_pairs(void) {
 #define SOUL_QSTOP_HELD_US 80000u
 
 // Lowest point mode and Quick Stop off everywhere, nothing learned yet
-SOUL_COLD_AT32 static bool soul_lp_defaults(void) {
+SOUL_COLD_AT32 ROOM_COLD static bool soul_lp_defaults(void) {
   bool ok = true;
   const uint8_t off[NUM_PROFILES] = {0};
   ok &= SOUL_WRITE(lowest, off, sizeof(off));
