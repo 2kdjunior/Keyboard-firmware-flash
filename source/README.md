@@ -106,7 +106,7 @@ Nothing picked means every key. `docs/UI-3.0.md` has the rest. The icon is `art/
   again. A steady hold stays held. A press must be fast on two readings in a row, so a single noisy
   reading can't fire a key.
 - **Ultra Click**: Intent Trigger with the intent point locked at 0.10 mm.
-- **Rapid Trigger +** (4.0, per key, for up to 8 keys of a profile, 2 on a small chip): a held
+- **Rapid Trigger +** (4.0, per key, for up to 8 keys of a profile): a held
   key lets go when the finger starts to ease off it, before the key has risen. Never later than
   Rapid Trigger alone. Each key learns by itself in about 13 let-gos and forgets at power-off. For
   movement keys such as A and D. How much it gains depends on how much the floor under the key

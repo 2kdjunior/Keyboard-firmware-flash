@@ -5,9 +5,9 @@
 **Rapid Trigger +** lets a held key go when your finger starts to ease off it, before the key has
 risen. Rapid Trigger has to wait until the key moves up; a finger first takes its push off the key,
 and only then does the key move. Rapid Trigger + watches for that. It is a switch per key on the
-Actuation page, under Rapid Trigger, for up to 8 keys of a profile (2 on keyboards with a small
-chip). It is never later than Rapid Trigger alone. Each key learns by itself in about 13 let-gos and
-forgets when the keyboard loses power. A new check, **Pressure check** (Test, Check keys), says in
+Actuation page, under Rapid Trigger, for up to 8 keys of a profile. It is never later than Rapid
+Trigger alone. Each key learns by itself in about 13 let-gos and forgets when the keyboard loses
+power. A new check, **Pressure check** (Test, Check keys), says in
 about two minutes whether your keyboard's floor gives enough for it. **It has not been tried by a
 person on a real keyboard yet**: see "What is and is not proven".
 
@@ -57,7 +57,7 @@ there is nothing to back up, and a profile or a share code carries only the swit
 
 - **For movement keys**, such as A and D. Not for jump or fire: there, a let-go that comes early
   when you only eased off is worse than one that comes a little later.
-- **Up to 8 keys at once** in a profile, 2 on a keyboard with a small chip (the program says which).
+- **Up to 8 keys at once** in a profile (a build can be made with fewer; the program says how many).
   When they are used up the switch is greyed out on other keys and says which keys have it.
 - **Greyed out?** The line says why: no key picked, Rapid Trigger is off for the key, it is a layer
   or menu key (those never let go early), or the keys are used up.
@@ -75,6 +75,20 @@ there is nothing to back up, and a profile or a share code carries only the swit
 
 The switch only shows when the keyboard's firmware has Rapid Trigger +. Older firmware never gets
 the new command, and a profile with the switch on that is put on such a keyboard says it is left out.
+
+## Which keyboards have it
+
+Every keyboard Soul firmware 2.18 runs on, except where the chip has no room left for it:
+
+| Not in | Why |
+|---|---|
+| Keychron Q6 HE (ANSI, ISO, JIS) | Memory: 17 bytes are free, one key needs 73 |
+| The full any-keyboard file for the N32G43x chip (`soul-any-n32g43x`) | Flash: it needs 1.9 KB and that file is full. The small file for the same chip has it |
+| The small any-keyboard file for AT32F405 (`soul-any-at32f405-small`) | Flash: the file must stay under 64 KB |
+
+There the program does not show the switch (INFO byte 30 is 0), and everything else is as before.
+To leave it out of a build, or put it back: `"SOUL_RTP": 0` in the build's `keyboard.json`
+(`"SOUL_RTP_SLOTS": n` for fewer keys at once).
 
 ## What is and is not proven
 
@@ -111,7 +125,7 @@ Raw HID as in `PROTOCOL.md`. Firmware: `core/soul_rtp.h` (the rule), `fw/include
 (which keys, the command). Program: `app/protocol.mjs`.
 
 **INFO (C0)**: byte [30] = 1 when the build has Rapid Trigger +, byte [31] = the keys that can have
-it at once (8, or 2). Older firmware has 0 in both. The program shows the switch only when [30] is
+it at once (8 in every build of 4.0 that has it; a build can be made with fewer, `SOUL_RTP_SLOTS`). Older firmware has 0 in both. The program shows the switch only when [30] is
 exactly 1, and then sends 0xBF.
 
 **The switch** is bit 3 (value 8) of a key's flags byte (C1 / C2), per profile. Older firmware

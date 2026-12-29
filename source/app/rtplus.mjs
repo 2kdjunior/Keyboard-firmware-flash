@@ -6,7 +6,7 @@
 // key shows), "Forget what this key learned", and the one option for the
 // whole keyboard, "Off the floor only".
 // Only shown when the keyboard says it has it (INFO byte 30). The keyboard
-// gives it to at most `slots` keys of a profile (8, or 2 on a small chip).
+// gives it to at most `slots` keys of a profile (8; a build can have fewer).
 //
 // This program is free software: you can redistribute it and/or modify it under
 // the terms of the GNU General Public License as published by the Free Software
