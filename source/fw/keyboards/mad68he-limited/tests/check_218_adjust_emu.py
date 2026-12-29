@@ -59,6 +59,10 @@ menu key and the misclick key.
    only notes it in the event log (what 4), nothing moves
 13 Rapid Trigger on P: the distance in use is its own 5, then 4 and 3 after 32
    and 64 clean presses, and never under 3; a rise of that much lets go
+14 the misclick key itself (0xF9), pressed within 2 s of a plain key's press,
+   teaches that key as 0xB1 with 255 does: on a key of its own on the base
+   layer, and where the Fn menu has it (Fn + Backspace). I at its own point
+   gets a step more careful each time and stays at its point
 """
 import struct
 from pathlib import Path
@@ -127,6 +131,21 @@ def press(keys, n=1):
         for t in (0.5, 0.0):
             step({k: t for k in keys}, dt_us=3000)
         step({}, dt_us=14_000)
+
+
+def press_on_fn(k):
+    """Fn held, key k pressed the same way and let go, Fn let go"""
+    for t in DOWN:
+        step({FN: t}, dt_us=1333)
+    step({FN: 1.0}, dt_us=10_000)
+    for t in DOWN:
+        step({FN: 1.0, k: t}, dt_us=1333)
+    step({FN: 1.0, k: 1.0}, dt_us=24_000)
+    for t in (0.5, 0.0):
+        step({FN: 1.0, k: t}, dt_us=3000)
+    for t in (0.5, 0.0):
+        step({FN: t}, dt_us=3000)
+    step({}, dt_us=14_000)
 
 
 def fires_at(k, top, start=0, coarse=8):
@@ -630,4 +649,26 @@ assert rise == [5, 4, RT_MIN], rise
 assert actuations(0)[RT] == [116, 5, 5, 0], "the key's own distances were changed"
 print(f"13 P (Rapid Trigger 5/5): lets go after {rise[0]}; after 32 presses {rise[1]}, after 64: "
       f"{rt_ladder[1][1]}, after 320: {rise[2]}")
+
+# 14. the misclick key itself, pressed within 2 s of a plain key's press, teaches that key as 0xB1 with 255 does:
+# on a key of its own (0xF9 on the base layer) and where the Fn menu has it (Fn + Backspace)
+assert keymap(0, 1).count(SP_MISCLICK) == 1 and keymap(0, 0)[MARK] == SP_MISCLICK
+FN_MARK = keymap(0, 1).index(SP_MISCLICK)
+adjust(0, 1)
+turn()
+start = more(TINY), lp_get(TINY)
+assert start[0][:5] == [0, 0, 6, 255, 0] and start[1][:3] == (8, FIRM_MIN, 0), start
+by_key = []                                       # after each: how careful, the point in use, the point learned
+for on_fn in (False, True):
+    tiny_at = fires_at(TINY, 14)                  # a real press of I, at its own point
+    assert near(tiny_at, 6), tiny_at
+    if on_fn:
+        press_on_fn(FN_MARK)
+    else:
+        press([MARK])
+    by_key.append((more(TINY)[4] // CAREFUL_FIRM, more(TINY)[2], lp_get(TINY)[1]))
+assert by_key == [(1, 6, FIRM_MIN), (2, 6, FIRM_MIN)], \
+    f"the misclick key after a press of I: careful, point in use, point learned {by_key} (before: {start})"
+print(f"14 the misclick key after a press of I (own 6): on a key of its own careful 0->{by_key[0][0]}, on Fn + "
+      f"Backspace ->{by_key[1][0]}; I still fires at {by_key[1][1]}")
 print("ADJUST ok")
