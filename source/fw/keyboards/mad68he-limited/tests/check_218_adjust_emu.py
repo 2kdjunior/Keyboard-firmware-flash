@@ -36,9 +36,11 @@ menu key and the misclick key.
 7  T: every 32 more a step of 3 down to 13 (0.2 mm), and no further
 8  misclicks on a plain key never take it deeper than its own point, they
    make it more careful: [ (own 20) after a shallow press and after 0xB1
-   with the key; ] (own 40) goes from 38 to 40, not 41. The misclick key
-   itself (0xF9) marks the last key that fired early, which a plain key
-   never does: what it does to [ is printed, only "not deeper" is asserted
+   with the key; ] (own 40) goes from 38 to 40, not 41. 0xB1 with 255 (what
+   the Fn menu's misclick key sends) after a real press of a plain key
+   teaches that key as 0xB1 naming it does: [ at its own point gets more
+   careful and stays there; O and U, which learned lower than their own
+   point, step back up, to their own point and not past it
 9  C (Intent Trigger) plays the same strokes exactly as with Lowest point mode
    on (a quick 0.5 mm tap fires early, a slow press at 38, not at its own
    point), is no plain learner in 0xBB, and learns as one: its 32nd press
@@ -53,9 +55,14 @@ menu key and the misclick key.
    the same and the keys play it. The trial bits are never kept: they read 0
    after power-up
 12 switch off: every key fires at its own point again, 0xBB reports point 0;
-   what was learned stays (0xCF)
+   what was learned stays (0xCF); 0xB1 with 255 after a plain key's press
+   only notes it in the event log (what 4), nothing moves
 13 Rapid Trigger on P: the distance in use is its own 5, then 4 and 3 after 32
    and 64 clean presses, and never under 3; a rise of that much lets go
+14 the misclick key itself (0xF9), pressed within 2 s of a plain key's press,
+   teaches that key as 0xB1 with 255 does: on a key of its own on the base
+   layer, and where the Fn menu has it (Fn + Backspace). I at its own point
+   gets a step more careful each time and stays at its point
 """
 import struct
 from pathlib import Path
@@ -124,6 +131,21 @@ def press(keys, n=1):
         for t in (0.5, 0.0):
             step({k: t for k in keys}, dt_us=3000)
         step({}, dt_us=14_000)
+
+
+def press_on_fn(k):
+    """Fn held, key k pressed the same way and let go, Fn let go"""
+    for t in DOWN:
+        step({FN: t}, dt_us=1333)
+    step({FN: 1.0}, dt_us=10_000)
+    for t in DOWN:
+        step({FN: 1.0, k: t}, dt_us=1333)
+    step({FN: 1.0, k: 1.0}, dt_us=24_000)
+    for t in (0.5, 0.0):
+        step({FN: 1.0, k: t}, dt_us=3000)
+    for t in (0.5, 0.0):
+        step({FN: t}, dt_us=3000)
+    step({}, dt_us=14_000)
 
 
 def fires_at(k, top, start=0, coarse=8):
@@ -377,6 +399,7 @@ assert locked_sh is not None and FIRM_START <= locked_sh <= FIRM_START + 2 and l
 assert command(MISCLICK_CMD, RUN)[1] == 255, "0xB1 marked a key of a locked profile"
 locked_at = fires_at(LOW, 28)
 assert near(locked_at, 17), locked_at
+assert command(MISCLICK_CMD, 255)[1] == 255, "0xB1 with 255 marked the last key that fired in a locked profile"
 for k in LOCKED:
     bb, cf = more(k), lp_get(k)
     assert bb == before[k][0], (k, bb, before[k][0])                  # values, how careful, seen, trial bits
@@ -444,13 +467,31 @@ out = command(MISCLICK_CMD, MIS)                  # the misclick mark, the key n
 assert tuple(out[1:3]) == (MIS, 1), list(out[:4])
 assert more(MIS) == learner(20, careful=2, seen=46) and lp_get(MIS) == (8, FIRM_START, 0, 1, 2), \
     (more(MIS), lp_get(MIS))
-mis_after = fires_at(MIS, 28)
+# 0xB1 with 255, as the Fn menu's misclick key sends it: the last key that fired in the last 2 s, where that key
+# learns its one point (no Intent Trigger, no Ultra Click, no layer or menu key), is taught as when it is named
+mis_after = fires_at(MIS, 28)                     # a real press of [, at its own point
 assert near(mis_after, 20), mis_after
-# The misclick key itself, pressed right after [ fired. (It marks "the last key that fired early in the last 2 s",
-# PROTOCOL.md, and a plain key never fires early: how careful [ is after it is printed, not asserted.)
-press([MARK])
-assert more(MIS)[2] == 20 and lp_get(MIS)[1] == FIRM_START, (more(MIS), lp_get(MIS))
-by_key = more(MIS)[4] // CAREFUL_FIRM
+out = command(MISCLICK_CMD, 255)
+assert tuple(out[1:3]) == (MIS, 1), list(out[:4])
+assert more(MIS) == learner(20, careful=3, seen=46) and lp_get(MIS) == (8, FIRM_START, 0, 2, 3), \
+    (more(MIS), lp_get(MIS))
+assert command(MISCLICK_CMD, 255)[1] == 255 and more(MIS) == learner(20, careful=3, seen=46), "marked twice"
+# A key that has learned lower than its own point steps back up: O (own 20, learned 14) a step, U (own 20,
+# learned 17) to its own point and not past it
+o_at = fires_at(LOW, 28)
+out = command(MISCLICK_CMD, 255)
+assert near(o_at, 14) and tuple(out[1:3]) == (LOW, 1), (o_at, list(out[:4]))
+assert more(LOW) == learner(17, 255, careful=1) and lp_get(LOW)[:3] == (8, 17, 0), (more(LOW), lp_get(LOW))
+u_at, u_to = [], []
+for careful in (1, 2):
+    assert more(LATER)[2] == (17, 20)[careful - 1] and actuations(0)[LATER] == [20, 0, 0, 0], more(LATER)
+    u_at.append(fires_at(LATER, 28))
+    out = command(MISCLICK_CMD, 255)
+    assert tuple(out[1:3]) == (LATER, 1), list(out[:4])
+    assert more(LATER) == learner(20, 255, careful=careful) and lp_get(LATER)[:3] == (8, 20, 0), \
+        (careful, more(LATER), lp_get(LATER))
+    u_to.append(more(LATER)[2])
+assert near(u_at[0], 17) and near(u_at[1], 20), u_at
 # ], own 40, plays at 38: a brush is noted, the first misclick only remembered, the second takes it deeper: to
 # its own point, not to 41
 cap_brush = brush(CAP)
@@ -466,9 +507,10 @@ assert tuple(out[1:3]) == (CAP, 1), list(out[:4])
 assert more(CAP) == learner(40, careful=2, seen=46) and lp_get(CAP) == (8, 40, 0, 3, 3), (more(CAP), lp_get(CAP))
 cap_after = fires_at(CAP, 50)
 assert near(cap_after, 40), cap_after
-print(f"8 misclicks: [ (own 20) shallow press, then 0xB1 with the key: fires {mis_after}, learned "
-      f"{lp_get(MIS)[1]}, careful 1, then 2 (misclick key 0xF9 after its press: careful 2->{by_key}); ] (own 40) "
-      f"fires {cap_at}, 2nd shallow press: 40, careful 1; 0xB1: 40, careful 2 (fires {cap_after})")
+print(f"8 misclicks: [ (own 20) shallow press, 0xB1 with the key, 0xB1 with 255 after a press: fires {mis_after}, "
+      f"learned {lp_get(MIS)[1]}, careful 1/2/3; 0xB1 with 255 after a press of O (own 20, learned 14): "
+      f"{more(LOW)[2]}; of U (learned 17): {u_to[0]}, again: {u_to[1]}, careful 2; ] (own 40) fires "
+      f"{cap_at}, 2nd shallow press: 40, careful 1; 0xB1: 40, careful 2 (fires {cap_after})")
 
 # 9. a key with Intent Trigger plays and learns as a Lowest point key
 assert as_adjust == as_lowest, (as_adjust, as_lowest)
@@ -540,7 +582,7 @@ assert bytes(b.uc.mem_read(WL + MORE_AT, 2)) == b"\x4d\x34"
 want = {k: (more(k), lp_get(k)[:3]) for k in KEPT}
 assert want[CAP][0] == learner(40, careful=3, seen=46), want[CAP]
 on_trial = [k for k in KEPT if want[k][0][8] & TRIAL]
-assert LOW in on_trial and RUN in on_trial, on_trial
+assert RUN in on_trial and TINY in on_trial, on_trial
 for k in KEPT:
     bb, rec = want[k][0], saved_more(k)
     # (let-go, depth, how careful, 3 x seen; then always reading's byte)
@@ -564,7 +606,7 @@ try:
     turn()
     again = fires_at(PLAIN, 24), fires_at(LOW, 28), fires_at(TINY, 14), fires_at(CAP, 50), fires_at(EARLY, 48), \
         rt_rise(RT)
-    assert near(again[0], FIRM_MIN) and near(again[1], 14) and near(again[2], 6) and near(again[3], 40) and \
+    assert near(again[0], FIRM_MIN) and near(again[1], 17) and near(again[2], 6) and near(again[3], 40) and \
         near(again[4], 35) and again[5] == RT_MIN, again
     assert more(FN) == [0] * 9 and more(PLAIN)[2] == FIRM_MIN
 finally:
@@ -590,8 +632,15 @@ assert near(back[PLAIN], DEEP) and near(back[LOW], 20) and near(back[TINY], 6) a
     near(back[CAP], 40), back
 assert rise_back == 5 and near(early_back, 116), (rise_back, early_back)
 assert lp_get(PLAIN)[:4] == (8, FIRM_MIN, 0, 321 + IN_LOCK) and more(PLAIN)[2] == 0, (lp_get(PLAIN), more(PLAIN))
+# 0xB1 with 255 after a press of [ is as it was before 4.0 here: a note in the event log (what 4), nothing learns
+mis_was = more(MIS), lp_get(MIS), actuations(0)[MIS], soul_key(0, MIS)
+mis_off = fires_at(MIS, 28)
+out = command(MISCLICK_CMD, 255)
+assert near(mis_off, 20) and tuple(out[1:4]) == (MIS, 4, 0), (mis_off, list(out[:4]))
+assert (more(MIS), lp_get(MIS), actuations(0)[MIS], soul_key(0, MIS)) == mis_was, "the mark changed [, switch off"
 print(f"12 off: T fires {back[PLAIN]}, O {back[LOW]}, I {back[TINY]}, U {back[LATER]}, ] {back[CAP]}, C "
-      f"{early_back}, P lets go after {rise_back}; 0xBB point 0; 0xCF keeps T {lp_get(PLAIN)[1]}")
+      f"{early_back}, P lets go after {rise_back}; 0xBB point 0; 0xCF keeps T {lp_get(PLAIN)[1]}; 0xB1 with 255 "
+      f"after a press of [: what {out[2]}, nothing moves")
 
 # 13. Rapid Trigger: the key's own distances plus what it learned, never under 3
 signed = [struct.unpack("<b", bytes([r[0]]))[0] for r in rt_ladder]
@@ -600,4 +649,26 @@ assert rise == [5, 4, RT_MIN], rise
 assert actuations(0)[RT] == [116, 5, 5, 0], "the key's own distances were changed"
 print(f"13 P (Rapid Trigger 5/5): lets go after {rise[0]}; after 32 presses {rise[1]}, after 64: "
       f"{rt_ladder[1][1]}, after 320: {rise[2]}")
+
+# 14. the misclick key itself, pressed within 2 s of a plain key's press, teaches that key as 0xB1 with 255 does:
+# on a key of its own (0xF9 on the base layer) and where the Fn menu has it (Fn + Backspace)
+assert keymap(0, 1).count(SP_MISCLICK) == 1 and keymap(0, 0)[MARK] == SP_MISCLICK
+FN_MARK = keymap(0, 1).index(SP_MISCLICK)
+adjust(0, 1)
+turn()
+start = more(TINY), lp_get(TINY)
+assert start[0][:5] == [0, 0, 6, 255, 0] and start[1][:3] == (8, FIRM_MIN, 0), start
+by_key = []                                       # after each: how careful, the point in use, the point learned
+for on_fn in (False, True):
+    tiny_at = fires_at(TINY, 14)                  # a real press of I, at its own point
+    assert near(tiny_at, 6), tiny_at
+    if on_fn:
+        press_on_fn(FN_MARK)
+    else:
+        press([MARK])
+    by_key.append((more(TINY)[4] // CAREFUL_FIRM, more(TINY)[2], lp_get(TINY)[1]))
+assert by_key == [(1, 6, FIRM_MIN), (2, 6, FIRM_MIN)], \
+    f"the misclick key after a press of I: careful, point in use, point learned {by_key} (before: {start})"
+print(f"14 the misclick key after a press of I (own 6): on a key of its own careful 0->{by_key[0][0]}, on Fn + "
+      f"Backspace ->{by_key[1][0]}; I still fires at {by_key[1][1]}")
 print("ADJUST ok")
