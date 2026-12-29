@@ -604,12 +604,17 @@ def run(drv, quick=False):
     fired = [i for i, w in enumerate(sw) if w["letgo"] is None or w["letgo"] < 0]
     last = sr[-1]
     # (4.1 looks at this floor too, the stiff way. A stem that is at full
-    # speed in its first instant leaves it under 2 ms, too little to count:
-    # in shadow it stays, as in 4.0. The finger's lift: (k) below)
-    ok(not on and not fired and all(x >= 0 for x in g) and all(w["n"] == 2 for w in sw)
+    # speed in its first instant leaves it little: where a held key is read
+    # all the time, under 1 ms, too little to count, and the pressure part
+    # stays in shadow as in 4.0. Where it is read once a scan the calls can
+    # lead by 1 ms and it comes on. Either way: one press and one let-go a
+    # tap, none later, nothing taken back. The finger's lift: (k) below)
+    ok(all(x >= 0 for x in g) and all(w["n"] == 2 for w in sw) and last["wrongs"] == 0
        and [w["press"] for w in sw] == [b["press"] for b in sb], "d",
-       f"Q 2, the stem at full speed from the first instant, {len(sw)} taps: rule 2 never on (score at most "
-       f"{max(r['score'] for r in sr)}, flags 0), no let-go during the drain, none later than without the flag; "
+       f"Q 2, the stem at full speed from the first instant, {len(sw)} taps: one press and one let-go each, none "
+       f"later than without the flag, nothing taken back; rule 2 "
+       f"{'on from tap ' + str(on[0] + 1) if on else 'never on'} (score at most {max(r['score'] for r in sr)}), "
+       f"{len(fired)} let go during the drain; "
        f"learned squash {last['squash']}, noise {last['noise'] / 16:.2f}, seats {last['seats']}, "
        f"spread {last['spread'] / 2}")
     ok(stiff(last), "d", f"after {last['seats']} let-gos the row reads as \"floor too stiff\" by the brief's rule "

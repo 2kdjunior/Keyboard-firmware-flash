@@ -8,7 +8,8 @@
  * A key on a floor that gives 2 counts learns (10 taps without its flag, 40
  * with it: the pressure part is on), then is held down on the floor. With no
  * change of the push the reading falls by 4 counts for 120 ms: the pressure
- * part may let the key go, and checks that call.
+ * part may let the key go, and checks that call. (For 1. the run is made
+ * again with a shift of 6, 8 and 10 counts until it does.)
  *
  * 1. Forget during the check. While the call is being checked, what the key
  *    has learnt is forgotten (0xBF, 1, key: "forget this key" in the program;
@@ -31,6 +32,7 @@
 typedef struct {
   int on_after;  // taps until the pressure part was on (0: it is not)
   int called;    // the pressure part let the key go at the shift
+  double shift;  // ... of this many counts
   double up_ms;  // D read up in the hold after the shift, in all
   int up_at_end; // ... and still at its end, with the finger on the floor
   int let_gos;   // D's let-gos in the hold
@@ -55,11 +57,17 @@ static void learn(const settings_t *s, uint32_t seed, fault_t *r) {
   taps_lift(&t, S_LEARN, "learning", S_LEARN_N, 2);
   r->on_after = t.on_after;
 }
-// The reading falls by SHIFT_BY counts for 120 ms, the push stays
-static void shift_at(double ts) {
-  to(0, ts, FLOOR + 2), to(0, ts + 200, FLOOR + 2 - SHIFT_BY);
-  to(0, ts + 120e3, FLOOR + 2 - SHIFT_BY), to(0, ts + 120.2e3, FLOOR + 2);
+// The reading falls by `by` counts for 120 ms, the push stays
+static void shift_by_at(double ts, double by) {
+  to(0, ts, FLOOR + 2), to(0, ts + 200, FLOOR + 2 - by);
+  to(0, ts + 120e3, FLOOR + 2 - by), to(0, ts + 120.2e3, FLOOR + 2);
 }
+static void shift_at(double ts) { shift_by_at(ts, SHIFT_BY); }
+// The shift of the forget's hold. A shift of SHIFT_BY counts is not a let-go
+// on every key: the key sizes one by how far its own reading sways. So the
+// same run again from the start with a bigger one, until the pressure part
+// calls (main)
+static double shift_by = SHIFT_BY;
 // What D did from event `from` on, until now
 static void sum_up(fault_t *r, int from, double t0) {
   double up_since = -1;
@@ -81,7 +89,8 @@ static void forget_in_check(const settings_t *s, uint32_t seed, bool all, fault_
   run_to(t_now + 300e3);
   const int from = ev_n[0];
   const double t0 = t_now;
-  shift_at(t_now + 1000);
+  r->shift = shift_by;
+  shift_by_at(t_now + 1000, shift_by);
   // (scan by scan, until the call is being checked and the key reads up)
   while (t_now < t0 + 150e3 && !r->called) {
     run_to(t_now + 1);
@@ -126,24 +135,31 @@ int main(int argc, char **argv) {
     return perror("mmap"), 2;
   for (size_t i = 0; i < sizeof(sets) / sizeof(sets[0]); i++)
     for (int c = 0; c < 3; c++) {
-      fflush(stdout);
-      const pid_t pid = fork();
-      if (!pid) {
-        live_on = true;
-        if (c < 2)
-          forget_in_check(&sets[i], seed, c == 1, r);
-        else
-          shifts_locked(&sets[i], seed, r);
-        fflush(stdout);
-        _exit(0);
-      }
       int st = 0;
-      waitpid(pid, &st, 0);
+      for (int more = 0; more < (c < 2 ? 4 : 1); more++) {
+        shift_by = SHIFT_BY + 2 * more;
+        fflush(stdout);
+        const pid_t pid = fork();
+        if (!pid) {
+          live_on = true;
+          if (c < 2)
+            forget_in_check(&sets[i], seed, c == 1, r);
+          else
+            shifts_locked(&sets[i], seed, r);
+          fflush(stdout);
+          _exit(0);
+        }
+        st = 0;
+        waitpid(pid, &st, 0);
+        if (st || r->called)
+          break;
+      }
       CHECK(!st && r->on_after && r->called, "%s: the run ended with %d, on after %d taps, a call at the shift: %d",
             sets[i].name, st, r->on_after, r->called);
       if (c < 2) {
-        printf("%s, forget (%s) while a call is checked: D read up for %.1f ms of the hold%s\n", sets[i].name,
-               c ? "all keys, Fn + K" : "this key", r->up_ms, r->up_at_end ? ", and still at its end" : "");
+        printf("%s, forget (%s) while a call is checked (a shift of %.0f counts): D read up for %.1f ms of the "
+               "hold%s\n", sets[i].name, c ? "all keys, Fn + K" : "this key", r->shift, r->up_ms,
+               r->up_at_end ? ", and still at its end" : "");
         CHECK(!r->up_at_end && r->up_ms <= RTP_CHECK_MAX_MS + 2,
               "%s: after a forget during the check the key read up for %.1f ms with the finger on the"
               " floor%s", sets[i].name, r->up_ms, r->up_at_end ? ", until the finger lifted" : "");

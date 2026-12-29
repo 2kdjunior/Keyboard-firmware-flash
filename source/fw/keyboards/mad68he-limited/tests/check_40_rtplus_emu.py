@@ -18,8 +18,8 @@ finger and the whole list):
  a flag off: the taps change at the same scans as before any flag was set
  b flag on, first taps: never later, nothing taken back
  c learned (squash 16): rule 2 on in 0xBF, the let-go during the drain
- d a stiff floor (squash 2), the stem at full speed at once: rule 2 never on,
-   never later
+ d a stiff floor (squash 2), the stem at full speed at once: never later,
+   nothing taken back (rule 2 stays off where a held key is read all the time)
  e the push dips and comes back: let go, down again, counted, switched off
  f options bit 0: off the floor only, and back
  g FORGET a key and every key
