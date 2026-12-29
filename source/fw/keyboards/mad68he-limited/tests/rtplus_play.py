@@ -1,5 +1,5 @@
-"""Rapid Trigger + (4.0) played into a compiled firmware image: a finger's taps
-as sensor readings, and what the firmware must answer.
+"""Rapid Trigger + (4.0, 4.1) played into a compiled firmware image: a finger's
+taps as sensor readings, and what the firmware must answer.
 
 Not a test by itself: check_40_rtplus_emu.py here (MAD68 HE Limited) and in
 soul-at32/tests (the AT32 builds) boot their image, wrap it in a driver and
@@ -20,6 +20,14 @@ The finger (readings in counts over the key's rest, deeper = more):
 about one count of noise on every key's every reading. The usual rules let go
 a millisecond or two after the rise starts; Rapid Trigger + should, once the
 key has learned its floor, let go during the drain.
+
+4.1, a floor that gives too little for that (Q 2, Q 0): the pressure part goes
+by the smallest change the key's noise allows, and what it can see there is
+the stem as it starts to come up. So those taps (k to n below) lift the way
+a finger does: the stem comes up from rest, slowly at first (the whole travel
+in LIFT ms, the way going with the square of the time). The rise above is at
+full speed from its first instant: there the stiff way gains too little to
+count, and (d) keeps that case as it was in 4.0.
 
 Every comparison "with the flag" against "without" is the same readings
 played twice from the same saved state of the emulator (same noise, same
@@ -47,6 +55,10 @@ F_INTENT, F_PRINT, F_RTP = 1, 2, 8
 READ, FORGET, SET = 0, 1, 2
 RT_01MM = 6                          # 0.1 mm of a 4 mm travel in units of 1/255
 DOWN, PUSH, HOLD, RISE, UP = 8.0, 2.0, 150.0, 10.0, 60.0
+LIFT = 30.0                          # a finger lets the stem up: the whole travel, from rest
+HAS_STIFF = 0x80                     # 0xBF options, bit 7 (read only): the pressure part on a stiff floor too (4.1)
+B_FIRED, B_OUT, B_STIFF = 8, 16, 32  # a row's bits
+SHIFT = 4                            # counts a reading moves with no change of the push (k to n)
 
 
 class Track:
@@ -67,6 +79,15 @@ class Track:
     def stay(self, ms):
         return self.to(self.pts[-1][1], ms)
 
+    def lift(self, counts, ms, piece=0.25):
+        """Up to `counts` in `ms` from rest: slowly at first, as a stem does
+        that a finger lets up (the way goes with the square of the time), in
+        straight pieces of a quarter millisecond"""
+        a, n = self.pts[-1][1], max(1, round(ms / piece))
+        for i in range(1, n + 1):
+            self.to(a + (counts - a) * (i / n) ** 2, ms / n)
+        return self
+
     def at(self, t):
         p = self.pts
         if t <= p[0][0]:
@@ -77,14 +98,15 @@ class Track:
         return b if t >= t1 else a + (b - a) * (t - t0) / (t1 - t0)
 
 
-def tap(seat, q, d, hold=HOLD, lead=0.0):
+def tap(seat, q, d, hold=HOLD, lead=0.0, lift=0.0):
     """One tap; .drain and .rise: when the push starts to go, when the stem
-    starts to rise"""
+    starts to rise. lift: the stem comes up from rest and takes this many ms
+    for the whole travel (0: at full speed from the first instant, RISE ms)"""
     t = Track().stay(lead).to(seat, DOWN).to(seat + q, PUSH).stay(hold)
     t.start, t.drain = lead, t.end
     t.to(seat, d)
     t.rise = t.end
-    return t.to(0, RISE).stay(UP)
+    return (t.lift(0, lift) if lift else t.to(0, RISE)).stay(UP)
 
 
 class Player:
@@ -113,8 +135,9 @@ class Player:
         for _ in range(round(ms / 50)):
             self.play(ms=50)
 
-    def play(self, tracks=None, ms=None):
-        """-> {key: [(ms from the start of this piece, True = went down)]}"""
+    def play(self, tracks=None, ms=None, each=None):
+        """-> {key: [(ms from the start of this piece, True = went down)]}.
+        each(ms): called after every reading (a command takes no time here)"""
         tracks = tracks or {}
         for t in tracks.values():
             t.i = 0
@@ -138,6 +161,8 @@ class Player:
                 if p != was[k]:
                     was[k] = p
                     ev[k].append((round(t, 3), p))
+            if each:
+                each(t)
         return ev
 
 
@@ -173,7 +198,8 @@ def three(xs):
 class Rows:
     """0xBF READ: every slot's row"""
 
-    FIELDS = ("seat spread squash noise lead score step seats flags clean odd wrongs trim key1 zero state bits").split()
+    # (quiet: byte 15, always 0 in 4.0)
+    FIELDS = ("seat spread squash noise lead score step seats flags clean odd wrongs trim key1 quiet state bits").split()
 
     def __init__(self, drv, first=None):
         self.rows = []
@@ -246,10 +272,14 @@ def run(drv, quick=False):
     # --- The firmware says it has it ------------------------------------
     info = drv.cmd([INFO])
     first = Rows(drv)
+    # (4.1: options bit 7 says the image has the pressure part on a stiff
+    # floor; a build may leave it out, SOUL_RTP_STIFF 0 in its keyboard.json)
+    has_stiff = getattr(drv, "stiff", True)
     ok(info[0] == INFO and info[30] == 1 and info[31] == drv.slots and first.slots == drv.slots
-       and first.opts == 0 and not first.keys(),
+       and first.opts == (HAS_STIFF if has_stiff else 0) and not first.keys(),
        "0", f"INFO [30] = {info[30]}, [31] = {info[31]} slots; 0xBF READ: {first.slots} slots, "
-            f"options {first.opts}, rows of 18, every slot free")
+            f"options {first.opts:#x} (bit 7, the pressure part on a stiff floor too: "
+            f"{'set' if has_stiff else 'clear'} as this build says), rows of 18, every slot free")
 
     # --- The keys: K plain Rapid Trigger 0.1 mm, KI as the firmware comes
     # (Intent Trigger and its own Rapid Trigger), KP no Rapid Trigger; eight
@@ -313,12 +343,14 @@ def run(drv, quick=False):
         if flagged:
             r = drv.cmd([RTP, SET, 1])
             out["notes"]["set1"] = (r[0], r[2])
-            out["notes"]["bad"] = drv.cmd([RTP, SET, 2])[0], drv.cmd([RTP, 3, 0])[0]
+            out["notes"]["bad"] = (drv.cmd([RTP, SET, 2])[0], drv.cmd([RTP, 3, 0])[0],
+                                   drv.cmd([RTP, SET, 1 | HAS_STIFF])[0])
         p.wait(300)
         taps(N_OPT, 16, 15, "floor_only")
         if flagged:
             r = drv.cmd([RTP, SET, 0])
             out["notes"]["set0"] = (r[0], r[2])
+            out["notes"]["after_bad"] = (drv.cmd([RTP, SET, HAS_STIFF])[0] == RTP) * 0x100 | Rows(drv).opts
         p.wait(300)
         taps(N_OPT, 16, 15, "both_again")
         # (h) the key at work: a tap that never reaches the floor, a hold in
@@ -474,9 +506,11 @@ def run(drv, quick=False):
     # (f) options bit 0: off the floor only
     n = with_["notes"]
     g1, g2 = gains("floor_only"), gains("both_again")
-    ok(n["set1"] == (RTP, 1) and n["set0"] == (RTP, 0) and n["bad"][0] != RTP and n["bad"][1] != RTP, "f",
-       f"0xBF SET 1 and SET 0 are taken and answered with the option; SET 2 (a bit that is not there) and "
-       f"op 3 are refused")
+    ok(n["set1"] == (RTP, 1 | first.opts) and n["set0"] == (RTP, first.opts) and n["bad"][0] != RTP
+       and n["bad"][1] != RTP and n["bad"][2] != RTP and n["after_bad"] == first.opts, "f",
+       f"0xBF SET 1 and SET 0 are taken and answered with the option (bit 7 stays as it is: {n['set1'][1]:#x}, "
+       f"{n['set0'][1]:#x}); SET 2 (a bit that is not there), SET 0x80 and SET 0x81 (bit 7 is not to be set) and "
+       f"op 3 are refused and change nothing")
     ok(all(w["letgo"] >= 0 for w in with_["floor_only"]) and all(x >= 0 for x in g1), "f",
        f"options bit 0 set: no let-go during the drain in {len(g1)} taps; rule 1 alone lets go "
        f"{three(g1)} before the usual rules")
@@ -569,16 +603,234 @@ def run(drv, quick=False):
     on = [i for i, r in enumerate(sr) if r["flags"] & 1 or r["score"] >= 12]
     fired = [i for i, w in enumerate(sw) if w["letgo"] is None or w["letgo"] < 0]
     last = sr[-1]
+    # (4.1 looks at this floor too, the stiff way. A stem that is at full
+    # speed in its first instant leaves it under 2 ms, too little to count:
+    # in shadow it stays, as in 4.0. The finger's lift: (k) below)
     ok(not on and not fired and all(x >= 0 for x in g) and all(w["n"] == 2 for w in sw)
        and [w["press"] for w in sw] == [b["press"] for b in sb], "d",
-       f"Q 2, {len(sw)} taps: rule 2 never on (score at most {max(r['score'] for r in sr)}, flags 0), no "
-       f"let-go during the drain, none later than without the flag; learned squash {last['squash']}, "
-       f"noise {last['noise'] / 16:.2f}, seats {last['seats']}, spread {last['spread'] / 2}")
+       f"Q 2, the stem at full speed from the first instant, {len(sw)} taps: rule 2 never on (score at most "
+       f"{max(r['score'] for r in sr)}, flags 0), no let-go during the drain, none later than without the flag; "
+       f"learned squash {last['squash']}, noise {last['noise'] / 16:.2f}, seats {last['seats']}, "
+       f"spread {last['spread'] / 2}")
     ok(stiff(last), "d", f"after {last['seats']} let-gos the row reads as \"floor too stiff\" by the brief's rule "
                          f"(squash {last['squash']} * 16 < 6 * {max(8, min(32, last['noise']))} + {last['spread']} * 16)")
     print(f"     (d) what rule 1 gains there: let-go {three(g[4:])} before the usual rules from the 5th tap on "
           f"(usual rules: {three([b['letgo'] for b in sb])} after the rise starts; with the flag "
           f"{three([w['letgo'] for w in sw[4:]])})")
+
+    # --- 4.1: a floor that gives too little, and a finger's lift ----------
+    def row_of(k):
+        """Key k's row, one command when it has the first slots"""
+        r = drv.cmd([RTP, READ, 0])
+        for j in range(3):
+            v = struct.unpack("<HBBBBBBBBBBBbBBBB", bytes(r[4 + j * 18:22 + j * 18]))
+            if v[13] == k + 1:
+                return dict(zip(Rows.FIELDS, v))
+        return Rows(drv).key(k)
+
+    def lifted(q, most, n_on=16, n_most=60):
+        """The same taps three times from one state: no flag, the flag, the
+        flag with "off the floor only". Until the pressure part is on, and
+        n_on taps more (never more than n_most) -> what each showed"""
+        p.back(start)
+        teach_bottom(q)
+        P1 = p.snap()
+
+        def play(flagged, opt, n_):
+            p.back(P1)
+            if flagged:
+                flag([K], True)
+                if opt:
+                    assert drv.cmd([RTP, SET, opt])[0] == RTP
+            p.wait(400)
+            res, rr, snaps = [], [], {}
+            for i in range(n_ or n_most):
+                tr = tap(S, q, 15, lift=LIFT)
+                res.append(read(tr, p.play({K: tr})[K]))
+                if flagged:
+                    rr.append(row_of(K))
+                    on_ = [j for j, r in enumerate(rr) if r["flags"] & 1]
+                    if not n_ and on_ and i + 1 >= on_[0] + 1 + n_on:
+                        break
+            return res, rr, p.snap()
+
+        w, rr, full = play(True, 0, 0)
+        b, _, plain = play(False, 0, len(w))
+        f, fr, _ = play(True, 1, len(w))
+        return dict(q=q, base=b, with_=w, rows=rr, floor=f, full=full, plain=plain, most=most,
+                    on=next((i + 1 for i, r in enumerate(rr) if r["flags"] & 1), None))
+
+    def gain_of(a, b_):
+        return [round(x["letgo"] - y["letgo"], 3) for x, y in zip(a, b_)]
+
+    def lifted_checks(L, what, letter, must_on):
+        b, w, f, rr, on = L["base"], L["with_"], L["floor"], L["rows"], L["on"]
+        last = rr[-1]
+        if must_on:
+            ok(on is not None and on <= L["most"], letter,
+               f"{what}, the stem up from rest in {LIFT:.0f} ms: 0xBF says the pressure part is on after {on} taps "
+               f"(at most {L['most']}); after {len(w)}: score {last['score']}, flags {last['flags']:#x}, seats "
+               f"{last['seats']}, squash {last['squash']}, noise {last['noise'] / 16:.2f}, quiet "
+               f"{last['quiet'] / 16:.2f}, spread {last['spread'] / 2}, lead {last['lead'] / 4} ms, step {last['step']}")
+        g, gf = gain_of(b, w), gain_of(b, f)
+        late = [(x["letgo"], y["letgo"]) for x, y in zip(b, w) if y["letgo"] is None or y["letgo"] > x["letgo"]]
+        moved = [1 for x, y in zip(b, w) if x["press"] != y["press"]]
+        back = [y["n"] for y in w if y["n"] != 2]
+        ok(not late and not moved and not back and max(r["wrongs"] for r in rr) == 0
+           and all(x["n"] == 2 for x in b), letter,
+           f"{what}, all {len(w)} taps: no let-go later than without the flag ({len(late)} later), every press at "
+           f"the same scan ({len(moved)} moved), nothing taken back ({len(back)} taps not down once and up once, "
+           f"0xBF wrongs {max(r['wrongs'] for r in rr)})")
+        usual = three([x["letgo"] for x in b])
+        if on is None:
+            print(f"     ({letter}) {what}: the pressure part is not on after {len(w)} taps (score "
+                  f"{last['score']}); the let-go is {three(g[4:])} before the usual rules from the 5th tap on, "
+                  f"with \"off the floor only\" {three(gf[4:])} (the usual rules: {usual} after the rise starts)")
+            return
+        more = [round(x - y, 3) for x, y in zip(g[on:], gf[on:])]
+        text = (f"{what}, the {len(g) - on} taps once it is on: let go {statistics.mean(g[on:]):.2f} ms before the "
+                f"usual rules (least {min(g[on:]):.2f}, most {max(g[on:]):.2f}; the usual rules: {usual} after the "
+                f"rise starts); with \"off the floor only\" the same taps let go {statistics.mean(gf[on:]):.2f} ms "
+                f"before them: the pressure part adds {statistics.mean(more):.2f} ms (least {min(more):.2f}, "
+                f"most {max(more):.2f})")
+        if must_on:
+            # (what 4.0 did here is the "off the floor only" column: the
+            # pressure part must add to it, and never take from it)
+            ok(min(g[on:]) > 0 and statistics.mean(more) >= 1.0 and min(more) >= 0, letter, text)
+        else:
+            print(f"     ({letter}) {what}: the pressure part is on after {on} taps. " + text)
+            ok(min(g[on:]) >= 0 and min(more) >= 0, letter,
+               f"{what}, once it is on: never later than \"off the floor only\" either (least {min(more):+.2f} ms)")
+        ok(stiff(last), letter,
+           f"{what}: the row still reads as a floor that gives little (squash {last['squash']} * 16 < 6 * "
+           f"{max(8, min(32, last['noise']))} + {last['spread']} * 16, seats {last['seats']})")
+
+    def hold_still(L, what, letter, secs):
+        """Held on the floor for `secs` with only the noise: no call at all
+        (a call that is taken back costs 4 of the score and a step, a
+        let-go shows as a change)"""
+        p.back(L["full"])
+        tr = Track().to(S, DOWN).to(S + L["q"], PUSH).stay(HOLD)
+        ev = list(p.play({K: tr})[K])
+        r0 = row_of(K)
+        tr = Track()
+        tr.pts = [(0.0, S + float(L["q"]))]
+        tr.stay(secs * 1000.0)
+        seen = set()
+        ev2 = p.play({K: tr}, each=(lambda t: seen.add(row_of(K)["state"])) if secs <= 1 else None)[K]
+        r1 = row_of(K)
+        ok(len(ev) == 1 and not ev2 and drv.pressed(K) and (r1["wrongs"], r1["score"], r1["step"], r1["flags"])
+           == (r0["wrongs"], r0["score"], r0["step"], r0["flags"]) and r1["state"] == 2, letter,
+           f"{what}, held still for {secs} s (noise 1 count): {len(ev2)} changes, 0xBF wrongs {r0['wrongs']} -> "
+           f"{r1['wrongs']}, score {r0['score']} -> {r1['score']}, step {r0['step']} -> {r1['step']}, flags "
+           f"{r1['flags']:#x}: {'no' if (r1['score'], r1['step']) == (r0['score'], r0['step']) else 'A'} call in "
+           f"the whole hold; quiet {r1['quiet'] / 16:.2f} counts")
+        return r1
+
+    def shifts(L, what, letter, n_):
+        """Held; every 300 ms the reading falls by SHIFT counts for 120 ms
+        with no change of the push -> per shift (ms up, row after)"""
+        def play(snap, flagged):
+            p.back(snap)
+            tr = Track().to(S, DOWN).to(S + L["q"], PUSH).stay(HOLD)
+            ev, res = list(p.play({K: tr})[K]), []
+            r_ = row_of(K) if flagged else None
+            for _ in range(n_):
+                tr = Track()
+                tr.pts = [(0.0, S + float(L["q"]))]
+                tr.to(S + L["q"] - SHIFT, 0.2).stay(120).to(S + L["q"], 0.2).stay(180)
+                e = p.play({K: tr})[K]
+                r1_ = row_of(K) if flagged else None
+                ups = [t for t, x in e if not x]
+                downs = [t for t, x in e if x]
+                res.append((ups[0] if ups else None, downs[0] - ups[0] if ups and downs else None, len(e), r_, r1_,
+                            drv.pressed(K)))
+                r_ = r1_
+                ev += e
+            tr = Track()
+            tr.pts = [(0.0, S + float(L["q"]))]
+            tr.to(S, 15).lift(0, LIFT).stay(UP)
+            ev += p.play({K: tr})[K]
+            return res, ev
+        res, ev = play(L["full"], True)
+        line, good, off_after, went = [], True, None, 0
+        for i, (at, up, n_ev, r0, r1, down) in enumerate(res):
+            if n_ev:
+                # Let go: taken back within the check time (RTP_CHECK_MAX_MS 40, and a level or two),
+                # counted, and the key is down again by itself. Only while the pressure part is on
+                went += 1
+                good &= (bool(r0["flags"] & 1) and up is not None and n_ev == 2 and 0 < up <= 42 and down
+                         and (r1["wrongs"], r1["score"], r1["step"]) ==
+                         (r0["wrongs"] + 1, max(0, r0["score"] - 4), min(5, r0["step"] + 1)))
+                line.append(f"{i + 1}: up {at if at is None else round(at, 2)} ms into it, down again after "
+                            f"{up if up is None else round(up, 2)} ms, score {r0['score']} -> {r1['score']}, wrongs "
+                            f"{r1['wrongs']}, step {r1['step']}")
+            else:
+                # (too small a change for this key's noise and step; in shadow it may still be
+                # counted against the key. The key stays down)
+                good &= down and r1["wrongs"] == r0["wrongs"]
+                line.append(f"{i + 1}: stays down, score {r1['score']}")
+            if not r1["flags"] & 1 and off_after is None:
+                off_after = i + 1
+        # (from the most, 24: five let-gos taken back and it is off)
+        good &= went >= 1 and (went < 5 or off_after is not None) and ev[-1][1] is False and len(ev) == 2 + 2 * went
+        ok(good, letter,
+           f"{what}, held, the reading falls by {SHIFT} counts for 120 ms every 300 ms with no change of the push: "
+           + "; ".join(line) + f" -> {went} of {n_} let go, each taken back and counted; the pressure part is "
+           + (f"off after {off_after} shifts" if off_after else f"still on (score {res[-1][4]['score']})")
+           + "; the key ends up")
+        res0, ev0 = play(L["plain"], False)
+        ok(len(ev0) == 2, letter, f"{what}, the same shifts without the flag: the key stays down through all of them "
+                                 f"({len(ev0)} changes in the whole press)")
+
+    def calls(L, what, letter):
+        """The row while a call is being checked: bits bit 5 = the stiff way"""
+        p.back(L["full"])
+        got = []
+        for _ in range(3):
+            tr = tap(S, L["q"], 15, lift=LIFT)
+            seen = []
+            p.play({K: tr}, each=lambda t: seen.append((t, row_of(K))) if tr.drain - 1 <= t <= tr.rise + LIFT else None)
+            fired = [(t, r) for t, r in seen if r["bits"] & B_FIRED]
+            got.append(fired)
+        first_ = [(f[0][0], f[0][1]) for f in got if f]
+        ok(len(first_) == 3 and all(r["bits"] & B_STIFF and r["bits"] & B_OUT and r["state"] in (3, 4) for _, r in first_)
+           and all(r["bits"] & B_STIFF for f in got for _, r in f), letter,
+           f"{what}, 3 taps with the row read after every reading from the drain on: the call shows as state "
+           f"{[r['state'] for _, r in first_]}, bits {[hex(r['bits']) for _, r in first_]} (bit 5: the stiff way, bit 4: "
+           f"let go by Rapid Trigger +), and bit 5 stays set for all {sum(len(f) for f in got)} rows of the calls")
+
+    if has_stiff:
+        # (k) a floor that gives 2 counts
+        L2 = lifted(2, most=24)
+        lifted_checks(L2, "Q 2", "k", True)
+        if L2["on"]:
+            r = hold_still(L2, "Q 2", "m", 20)
+            # (o) the row: the long mean of how much the 1 ms level wanders. One count of noise a reading
+            # and a level of 1.024 ms / dt readings: 16 * 1.13 / sqrt(readings) sixteenths
+            want = 16 * 1.128 / max(1.0, 1.024 / dt) ** 0.5
+            ok(r["quiet"] and want / 2 <= r["quiet"] <= 2 * want, "o",
+               f"the row's byte 15 (quiet) reads {r['quiet']} = {r['quiet'] / 16:.2f} counts after that hold; noise of "
+               f"1 count a reading, a reading every {drv.dt_us} us: about {want:.0f} (taken as within "
+               f"{want / 2:.0f} .. {2 * want:.0f}); the short mean (noise) reads {r['noise']}")
+            calls(L2, "Q 2", "o")
+            shifts(L2, "Q 2", "n", 8)
+        # (l) a floor that gives nothing
+        L0 = lifted(0, most=None)
+        lifted_checks(L0, "Q 0", "l", False)
+        hold_still(L0, "Q 0", "m", 20)
+        if L0["on"]:
+            shifts(L0, "Q 0", "n", 8)
+        # (o) a floor that gives enough is not called the stiff way
+        p.back(with_["snap"]["full"])
+        tr, seen = tap(S, 16, 15), []
+        p.play({K: tr}, each=lambda t: seen.append(row_of(K)) if tr.drain <= t <= tr.rise + RISE else None)
+        fired = [r for r in seen if r["bits"] & B_FIRED]
+        ok(fired and not any(r["bits"] & B_STIFF for r in fired) and fired[0]["bits"] & B_OUT, "o",
+           f"Q 16 (a floor that gives enough): the call shows with bits {fired[0]['bits'] if fired else 0:#x}, bit 5 "
+           f"clear in all {len(fired)} rows of it")
+    else:
+        print("     (k) to (o): NOT RUN, this build leaves the pressure part on a stiff floor out (options bit 7 clear)")
 
     # (e) dips: the push goes and comes straight back, the key never rises
     def dips(snap, n_dips, flagged):
@@ -698,15 +950,15 @@ def run(drv, quick=False):
 
     # (j) the work of a scan: the instructions of matrix_scan for one reading
     # of every key, from the same state with the flag and with it taken off
-    def cost(unflag, held, n=40):
-        p.back(with_["snap"]["full"])
+    def cost(unflag, held, n=40, snap=None, q=16):
+        p.back(snap or with_["snap"]["full"])
         if unflag:
             flag([K], False)
         p.wait(400)
         over = [0] * drv.nkeys
         if held:
-            p.play({K: Track().to(S, DOWN).to(S + 16, PUSH).stay(100)})
-            over[K] = S + 16
+            p.play({K: Track().to(S, DOWN).to(S + q, PUSH).stay(100)})
+            over[K] = S + q
         return drv.count_scans(over, n), drv.pressed(K), bool(Rows(drv).key(K))
 
     if drv.count_scans([0] * drv.nkeys, 1) is not None:
@@ -721,6 +973,15 @@ def run(drv, quick=False):
            f"{idle1:.0f} with key {K} flagged and learned ({idle1 - idle0:+.0f}); key {K} held on the floor "
            f"{held0:.0f} with no flag, {held1:.0f} with ({more:+.0f} = {more * us:+.2f} us of the processor's "
            f"time, {100 * more * us / drv.scan_us:+.2f} % of a {drv.scan_us} us scan)")
+        if has_stiff and L2["on"]:
+            # 4.1: the same with the key of the stiff floor (Q 2), its pressure part on
+            held0, p0, _ = cost(True, True, snap=L2["full"], q=2)
+            held1, p1, s1 = cost(False, True, snap=L2["full"], q=2)
+            more = held1 - held0
+            ok(p0 and p1 and s1 and more < 0.02 * held0 + 150, "j",
+               f"the same with the key of the stiff floor (Q 2, learned): held on the floor {held0:.0f} "
+               f"instructions a scan with no flag, {held1:.0f} with ({more:+.0f} = {more * us:+.2f} us, "
+               f"{100 * more * us / drv.scan_us:+.2f} % of a {drv.scan_us} us scan)")
 
     print(f"{count[0] - len(fails)} of {count[0]} checks passed" + (f"; FAILED: {sorted(set(fails))}" if fails else ""))
     return len(fails)
