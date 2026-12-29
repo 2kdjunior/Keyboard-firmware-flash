@@ -2,12 +2,15 @@
 // key give, for Rapid Trigger +. The sums on made-up readings (each verdict,
 // either way the readings run, the wander), then a pretend finger on the
 // pretend keyboard: a soft floor, the usual one, one that needs a firm hold, a
-// stiff one, a noisy key; on older firmware too; only reads are sent.
+// stiff one, a noisy key; on older firmware too; only reads are sent. The
+// words of each verdict, for a keyboard whose pressure part stops at a stiff
+// floor (4.0, older, a 4.1 file built without it) and for one where it works
+// there too (4.1).
 // Run: node app/tests/pressurecheck_check.mjs
 import { fakeKeyboard, FAKE_FLOOR_GIVE } from "../fake.mjs";
 import { Keyboard, CMD } from "../protocol.mjs";
 import { BOARD } from "../board.js";
-import { analysePressure, wander, pressureWords, pressureNumbers, VERDICTS, NEED_TIMES, NOISE_MIN, NOISE_MAX, BOTTOM_UNITS, UP_UNITS, MIN_SPAN, KEY_CODES } from "../pressurecheck.mjs";
+import { analysePressure, wander, pressureWords, pressureShort, pressureNumbers, VERDICTS, VERDICTS_STIFF_TOO, NEED_TIMES, NOISE_MIN, NOISE_MAX, BOTTOM_UNITS, UP_UNITS, MIN_SPAN, KEY_CODES } from "../pressurecheck.mjs";
 
 let fails = 0;
 const ok = (c, m) => { console.log(`${c ? "ok  " : "FAIL"} ${m}`); if (!c) fails++; };
@@ -32,6 +35,23 @@ ok(held(0, 6, 6).verdict === "works" && held(0, 5.9, 6).verdict === "firm", "the
 ok(held(0, 3, 6).verdict === "firm" && held(0, 3, 5.9).verdict === "stiff" && held(0, 0, 0).verdict === "stiff", "only the hard hold reaches it: firm; neither: stiff");
 ok(VERDICTS.well === "The pressure part should work well on this key" && VERDICTS.works === "The pressure part should work on this key" && VERDICTS.firm === "The pressure part should work on this key only with a firm hold"
   && VERDICTS.stiff === "This key's floor is too stiff: only the off-the-floor part will help", "the four verdicts, word for word");
+// 4.1, a keyboard whose pressure part works on a stiff floor too: "firm" and "stiff" say so, the others are the same
+ok(VERDICTS_STIFF_TOO.stiff === "This key's floor is stiff. The pressure part can still read the last moment before the key rises, but the gain will be small"
+  && VERDICTS_STIFF_TOO.firm === "The pressure part should work on this key with a firm hold. With your normal hold it can still read the last moment before the key rises, but the gain will be small",
+"the two verdicts that differ there, word for word");
+ok(["well", "works", "again"].every((v) => VERDICTS_STIFF_TOO[v] === VERDICTS[v]) && Object.keys(VERDICTS_STIFF_TOO).join() === Object.keys(VERDICTS).join(), "well, works and again are the same sentences on both");
+{
+  const stiff = held(0, 1, 2), firm = held(0, 3, 6), well = held(0, 14, 30);
+  ok(pressureWords(stiff, "D") === "D: This key's floor is too stiff: only the off-the-floor part will help." && pressureWords(stiff, "D", false) === pressureWords(stiff, "D")
+    && pressureWords(stiff, "D", true) === "D: This key's floor is stiff. The pressure part can still read the last moment before the key rises, but the gain will be small.", "a stiff key's sentence, without and with: " + pressureWords(stiff, "D", true));
+  ok(pressureWords(firm, "A") === "A: The pressure part should work on this key only with a firm hold."
+    && pressureWords(firm, "A", true) === "A: The pressure part should work on this key with a firm hold. With your normal hold it can still read the last moment before the key rises, but the gain will be small.", "a key that needs a firm hold, with: " + pressureWords(firm, "A", true));
+  ok(pressureWords(well, "A", true) === pressureWords(well, "A") && pressureNumbers(stiff) === "Normal hold 1.0, hard hold 2.0 counts past the light hold. The reading wanders 1.0, so it needs 6.0.", "a key whose floor gives plenty reads the same; the numbers are the same either way");
+  ok(pressureShort(stiff, "D") === "D: too stiff" && pressureShort(stiff, "D", true) === "D: stiff (a small gain)" && pressureShort(firm, "A") === "A: only with a firm hold" && pressureShort(firm, "A", true) === "A: enough with a firm hold"
+    && pressureShort(well, "A", true) === "A: gives plenty" && pressureShort(held(0, 6, 6), "A", true) === "A: gives enough" && pressureShort(held(0, -8, -2), "A", true) === "A: check again", "the few words for the list's line, without and with");
+  // no number is promised, and the words a person reads stay plain
+  ok(Object.values(VERDICTS_STIFF_TOO).every((t) => !/\d|[—–]|Pressure Trigger/.test(t)), "no verdict names a number");
+}
 // the wander is clamped both ways
 r = held(0, 3, 3, 0.1); ok(near(r.need, 3) && r.verdict === "works", `a very quiet key still needs 3 (wander ${r.noise.toFixed(1)} counted as 0.5)`);
 r = held(0, 20, 30, 5); ok(near(r.need, 12) && r.verdict === "works", `a noisy key needs 12 at most (wander ${r.noise.toFixed(1)} counted as 2)`);
@@ -108,8 +128,8 @@ ok(x.verdict === "again", "the light hold pushed hardest: " + show(x));
   ok(one.length === 1 && all.length === N && Math.abs(one[0].adc - all[D].adc) < 20 && one[0].distance === all[D].distance, "analogInfo(key, 1) reads one key, analogInfo() still all of them");
 }
 
-// ---- Older firmware: the check asks nothing new
-for (const fw of ["2.07", "2.11", "2.28", "4.0"]) {
+// ---- Older firmware, and the newest: the check asks nothing new
+for (const fw of ["2.07", "2.11", "2.28", "3.3", "4.0", "4.1"]) {
   x = await measure(A, { give: 30 }, fw);
   ok(x.verdict === "well" && x.sent.length === 1 && x.sent[0] === CMD.ANALOG_INFO, `pretend ${fw}: ${x.verdict}, only command 5`);
 }
