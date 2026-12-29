@@ -45,7 +45,7 @@ in emulators and with pretend keyboards only: read `docs/NOT-TESTED.md`.
 | `docs/STOCK-SETTINGS.md` | settings for your keyboard with no flashing: actuation, Rapid Trigger, Snap Tap, polling on RongYuan and AULA MINI 60 HE PRO stock firmware (beta, untested on hardware) |
 | `docs/W669.md` | Witmod W669 keyboards (AULA WIN 60/68 HE standard, KP-TE153, Redragon K673 HE and others): Soul AT32 through Witmod's own update mode, case shut, the maker's stock file first (beta, untested on hardware) |
 | `docs/MCHOSE.md` | research: MCHOSE Ace 60 (Nations N32G43x), Soul N32G HE build and MCHOSE's update mode; stock file first, not offered yet |
-| `docs/NATIONS.md` | Nations N32H48x keyboards (Luminkey Magger60 HE; MCHOSE N32H boards, research): Soul N32H HE through the maker's update mode, case shut (beta) |
+| `docs/NATIONS.md` | Nations N32H48x keyboards (Luminkey Magger60 HE, MCHOSE Ace 68 Turbo 8K; other MCHOSE N32H boards, research): Soul N32H HE through the maker's update mode, case shut (beta) |
 | `docs/BYTECH.md` | research: Bytech "BY" boards (AULA HERO HE, FURYCUBE, RK68 HE), learning the update from one USB recording |
 | `docs/CH58X.md` | research: RongYuan RY6602 (WCH CH584) boards, Soul CH58x through RongYuan's own boot; checked in an emulator, untested on hardware |
 | `docs/ODD-CHIPS.md` | the keyboards Soul HE can't take yet (YiChip, RongYuan RY6602 = WCH CH584M, SteelSeries, UF2 boards) and why |

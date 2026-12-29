@@ -1,9 +1,9 @@
-// A pretend Luminkey Magger60 HE for app/tests/nations_check.mjs: the stock
+// A pretend Luminkey Magger60 HE (or MCHOSE Ace 68 Turbo 8K: board) for app/tests/nations_check.mjs: the stock
 // app's read commands (03, E0) and its enter-update-mode packet, the maker's
 // bootloader (open-magger60 magger60_flash.py SimBootloader: 8 KB page
 // buffer, last page written on the first verify, status sector, boot
 // decision) and Soul's "leave" command. Made-up bytes only: no vendor data.
-import { L, appIdFor, LUMINKEY_VID, MAGGER60_PID, ENTER_UPDATE, REPORT, BOOT, stockChecksum } from "./nations.mjs";
+import { L, BOARDS, appIdFor, ENTER_UPDATE, REPORT, BOOT, stockChecksum } from "./nations.mjs";
 
 const put32 = (b, o, v) => { b[o] = v & 255; b[o + 1] = (v >>> 8) & 255; b[o + 2] = (v >>> 16) & 255; b[o + 3] = (v >>> 24) & 255; };
 const le32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
@@ -11,7 +11,7 @@ const STATUS = { ERASE: 0xfabc0001, VERIFY_ERR: 0xfabc0002, DONE: 0xfabcffff };
 
 // A made-up stock chip: bootloader, app, settings (app-ID, flag clear,
 // calibration-like bytes), RW tail of 0x128 bytes, the rest empty
-export function makeChip({ seed = 5, tail = 0x128 } = {}) {
+export function makeChip({ seed = 5, tail = 0x128, board = BOARDS[0] } = {}) {
   let x = seed;
   const rnd = () => (x = (x * 1103515245 + 12345) >>> 0) >>> 24;
   const f = new Uint8Array(L.size).fill(0xff);
@@ -20,7 +20,7 @@ export function makeChip({ seed = 5, tail = 0x128 } = {}) {
   for (let i = L.app; i < L.app + 0x1c000; i++) f[i] = rnd();
   put32(f, L.app, 0x20010000); put32(f, L.app + 4, 0x08008201);
   f.fill(0xff, L.settings, L.settingsEnd);
-  put32(f, L.appId, appIdFor(LUMINKEY_VID, MAGGER60_PID));
+  put32(f, L.appId, appIdFor(board.vid, board.pid));
   for (let i = 4; i < 14; i++) f[L.appId + i] = i;
   f[L.flag] = 0x00;
   for (let i = 0x2e000; i < 0x2f000; i++) f[i] = rnd();
@@ -31,6 +31,7 @@ export function makeChip({ seed = 5, tail = 0x128 } = {}) {
 export class FakeMagger60 {
   constructor(chip = makeChip(), opts = {}) {
     this.flash = chip;
+    this.board = opts.board || BOARDS[0];
     this.mode = opts.mode || "stock";          // stock | boot | soul
     this.readProtected = !!opts.readProtected; // E0 answers zeros
     this.flakyAt = opts.flakyAt ?? null;       // one E0 read at this offset answers wrong bytes, once
@@ -62,7 +63,7 @@ export class FakeMagger60 {
 
   // What the bootloader does at power-up (open-magger60 boot_decision)
   bootDecision(keys = false) {
-    if (le32(this.flash, L.appId) !== appIdFor(LUMINKEY_VID, MAGGER60_PID)) return "boot";
+    if (le32(this.flash, L.appId) !== appIdFor(this.board.vid, this.board.pid)) return "boot";
     if (this.flash[L.flag] & 1) return "boot";
     if (keys) return "boot";
     const sp = le32(this.flash, L.app), rst = le32(this.flash, L.app + 4);
@@ -75,7 +76,7 @@ export class FakeMagger60 {
     if (this.mode === "soul" && this.flash[L.soulOwn] === 0xff) this.program(L.soulOwn, new Uint8Array([0x53, 0x4f, 0x55, 0x4c]));
     return this.mode;
   }
-  get usb() { return this.mode === "boot" ? [0x19f5, 0xaf1f] : this.mode === "soul" ? [0x1209, 0x0001] : [0x19f5, 0xfb49]; }
+  get usb() { return this.mode === "boot" ? [this.board.bootVid, this.board.bootPid] : this.mode === "soul" ? [0x1209, 0x0001] : [this.board.vid, this.board.pid]; }
 
   // --- one HID exchange: packet in, reply out (null = no reply)
   async request(p) {
@@ -108,6 +109,7 @@ export class FakeMagger60 {
     const cmd = p[0], n = p[1], off = le32(p, 2), data = p.slice(6, 6 + n);
     let err = 0;
     if (cmd === BOOT.ERASE) {
+      if ((p[2] | (p[3] << 8)) !== this.board.bootVid || (p[4] | (p[5] << 8)) !== this.board.bootPid) this.forbidden.push(p);
       this.session(); this.erase(L.app); this.erase(L.settings); this.status(STATUS.ERASE);
     } else if (cmd === BOOT.WRITE) {
       if (this.lastOff !== off) {

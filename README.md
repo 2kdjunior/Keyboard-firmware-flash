@@ -43,6 +43,7 @@ and the program marks them **Not tried on a real one yet**.
 | Sonix boards: AULA F75 HE and MINI 60 HE, Epomaker HE80, Fantech ATOM HE68, ... | the maker's file, kept by Soul HE |
 | Witmod W669 boards: AULA WIN 60 / 68 HE, Redragon K617 / K673 HE, ... | the maker's file, kept by Soul HE |
 | Luminkey Magger60 HE | the whole chip is saved first |
+| MCHOSE Ace 68 Turbo 8K | the whole chip is saved first; not the 16K version, which has another chip |
 | Everglide AE64 Pro, SU75 Pro (V1) | the maker's file, kept by Soul HE |
 
 What is kept and how to go back, for every kind of keyboard: [Can I go back?](guide/Soul-HE-guide.md#can-i-go-back)

@@ -114,7 +114,7 @@ const KNOWN = [
   { box: "nuphy", on: (r) => r.nuphy, maker: "NuPhy", back: "maker", needs: ["cable", "tick"] },
   { box: "w669", on: (r) => r.w669, maker: "the maker", back: "saved", needs: ["cable", "stock", "tick"] },
   { box: "sonix", on: (r) => r.sonix, maker: "the maker", back: "saved", needs: ["cable", "stock"] },
-  { box: "nations", on: (r) => r.nations, maker: "Luminkey", back: "saved", needs: ["cable"] },
+  { box: "nations", on: (r) => r.nations, maker: "the maker", back: "saved", needs: ["cable"] },
   { box: "sparklink", on: (r) => r.sparklink, maker: "SparkLink", back: "saved", needs: ["cable", "stock"] },
   { box: "keychron", on: (r) => r.keychron, maker: "the chip", back: "again", needs: ["cable"] },
 ];
