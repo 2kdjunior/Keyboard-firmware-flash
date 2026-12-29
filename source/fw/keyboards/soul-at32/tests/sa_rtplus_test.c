@@ -422,7 +422,8 @@ static void stiff(const settings_t *s, uint32_t seed, int n, bool with, double q
   run_to(t_now + 160e3);
   row4(r->hold_row[0]);
   int before = ev_n[0];
-  run_to(t_now + 20e6);
+  // (HOLD_S= a longer hold, to count how often a held key is let go)
+  run_to(t_now + (getenv("HOLD_S") ? atof(getenv("HOLD_S")) : 20) * 1e6);
   row4(r->hold_row[1]);
   row_of(keys[0], row);
   r->hold_row[1][4] = row[16], r->sway = row[15], r->noise = row[4];
