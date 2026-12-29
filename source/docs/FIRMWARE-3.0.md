@@ -3,7 +3,7 @@
 Made by `tools/build_all.py`; don't edit. The versions come from `tools/fwversions.py`.
 
 - Soul 2.18: boards whose wiring is built in or read from their stock firmware.
-- Soul AT32 1.21.0: the key finder learns the wiring. The same version number on every chip.
+- Soul AT32 1.21.0: the key finder learns the wiring. The same version number on every chip, except a build that moved on alone (soul-n32h: 1.21.1).
 - Checksums, start addresses and the room left are checked for each file. That says the file is whole, not that a keyboard has run it: see `NOT-TESTED.md`.
 - "Free" is what is left for the program in flash, and in RAM for the stack.
 
@@ -84,7 +84,7 @@ The same sources and compilers give the same bytes: `python3 tools/build_all.py 
 | `hpm/Soul-HPM-v1.21.0.bin` | HPMicro HPM5300, chip's own loader | 1.21.0 | 172288 | 827768 | 9224 | `b009dd0de100f3b5bad1d5807fdcce8223d35ac1830923a4e9cc6a142b5f5a6d` |
 | `hpm/Soul-HPM-SparkLink-v1.21.0.bin` | HPMicro HPM5300, SparkLink loader | 1.21.0 | 161144 | 97608 | 9224 | `ffbbbb6ef00fa0ffa3924325161cce37c87ed79f332d28b3b8309e9a46bd6b9f` |
 | `m480/Soul-M480-v1.21.0.bin` | Nuvoton M480 | 1.21.0 | 109136 | 103856 | 46048 | `c5b3e693a6eedb7ee9a7a42e22f97c7198891679621159f9297418686e401bbb` |
-| `nations/Soul-N32H-v1.21.0.bin` | Nations N32H48x | 1.21.0 | 113876 | 17196 | 61952 | `632b4bc64cdafe4a8d8fc7b67d39a4d0e522547390338915df5b69b0337c950b` |
+| `nations/Soul-N32H-v1.21.1.bin` | Nations N32H48x | 1.21.1 | 114608 | 16464 | 61952 | `8d0a880afdff376c58659c19905d69c8d1b145774aa3887bd38ffc1789450faf` |
 | `any/at32f405.bin` | Artery AT32F402 / AT32F405, any start address | 1.21.0 | 138740 | depends on the keyboard | 2816 | `1889d0adf641d581ecf0a507173fc340541b0cd7efe9b7e4998456a26e1d4ff3` |
 | `any/stm32f405.bin` | STM32F405 / F407, Geehy APM32F405 / F407, any start address | 1.21.0 | 113420 | depends on the keyboard | 44080 | `3c62e23758c6a9a2f49b5d328f6b3284c4a12cade112a55a61843feec5f432fc` |
 | `any/stm32f401.bin` | STM32F401 / F411, any start address | 1.21.0 | 113068 | depends on the keyboard | 11376 | `e87cc8c228827b1e56e02b7c09393e7a3490f081fcb13ee4850edb2f414dd1bc` |
@@ -101,7 +101,7 @@ The same sources and compilers give the same bytes: `python3 tools/build_all.py 
 | `any/soul-ch32v-mchose.bin` | ch32v30x, starts at 0x08005000 | 1.21.0 | 135068 | 100 | 3988 | `8decf0d414c621cf80e759fece8d492fca816c41ef30f49e73ba1506be74daf6` |
 | `any/soul-hpm.bin` | hpm5300, starts at 0x80003000 | 1.21.0 | 172288 | 827768 | 9224 | `b009dd0de100f3b5bad1d5807fdcce8223d35ac1830923a4e9cc6a142b5f5a6d` |
 | `any/soul-hpm-sparklink.bin` | hpm5300, starts at 0x80021000 | 1.21.0 | 161144 | 97608 | 9224 | `ffbbbb6ef00fa0ffa3924325161cce37c87ed79f332d28b3b8309e9a46bd6b9f` |
-| `any/soul-n32h.bin` | n32h48x, starts at 0x08008000 | 1.21.0 | 113876 | 17196 | 61952 | `632b4bc64cdafe4a8d8fc7b67d39a4d0e522547390338915df5b69b0337c950b` |
+| `any/soul-n32h.bin` | n32h48x, starts at 0x08008000 | 1.21.1 | 114608 | 16464 | 61952 | `8d0a880afdff376c58659c19905d69c8d1b145774aa3887bd38ffc1789450faf` |
 | `any/soul-m480.bin` | m480, starts at 0x00000000 | 1.21.0 | 109136 | 103856 | 46048 | `c5b3e693a6eedb7ee9a7a42e22f97c7198891679621159f9297418686e401bbb` |
 | `any/soul-ch58x.bin` | ch584, starts at 0x00005000 | 1.21.0 | 132240 | 191344 | 4608 | `2377e2f7d2f317fc73a6897f95e5f1456a95bbb0a1a4dcf84071b382915b15c9` |
 | `any/soul-ch58x-hs.bin` | ch585, starts at 0x00005000 | 1.21.0 | 136312 | 187272 | 3080 | `16e658e275ff0f59a52bd4edafe7ae30add83f250e7ac103e3874c9b7d4078a5` |

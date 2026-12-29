@@ -42,3 +42,4 @@ __attribute__((noreturn)) void n32h_leave(bool keep_settings);
 // The app-ID word of this keyboard (0x08028000): which board this is
 uint32_t n32h_app_id(void);
 bool n32h_is_magger60(void);
+bool n32h_is_turbo8k(void); // MCHOSE Ace 68 Turbo 8K

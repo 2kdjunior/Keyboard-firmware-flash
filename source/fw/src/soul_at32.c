@@ -3185,6 +3185,11 @@ SA_COLD ROOM_COLD bool sa_command(const uint8_t *in, uint8_t *out,
         out[24] |= (uint8_t)(1u << (p - 80));
     // [21] which updater Soul sits behind (soul_vendor.h SOUL_VENDOR_*)
     out[21] = sa_hw_vendor();
+#if defined(SOUL_N32H)
+    // [30] which keyboard, where one build runs on boards with key maps of
+    // their own (app/at32maps.mjs board)
+    out[30] = sa_hw_board();
+#endif
     // [22] the universal finder (SCAN ops 5..9, BOARD ops 4..5): SOULWIRE
     // version; [23] 1 = the scan runs from a SOULWIRE block
     out[22] = SW_VERSION;

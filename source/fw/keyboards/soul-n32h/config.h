@@ -1,7 +1,8 @@
 /*
  * Soul N32H HE: one build for Nations N32H48x Hall effect keyboards behind
- * the maker's own bootloader: the Luminkey Magger60 HE (19F5:FB49), and,
- * research only, MCHOSE's N32H boards. See docs/NATIONS.md.
+ * the maker's own bootloader: the Luminkey Magger60 HE (19F5:FB49), the
+ * MCHOSE Ace 68 Turbo 8K (3837:3028) and, research only, MCHOSE's other N32H
+ * boards. See docs/NATIONS.md.
  *
  * The same universal key finder and wiring blocks as Soul AT32
  * (src/soul_at32.c, built unchanged, include/soul_at32.h): nothing about the

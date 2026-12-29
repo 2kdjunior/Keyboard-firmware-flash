@@ -1,6 +1,7 @@
 // Nations N32H48x route (app/nations.mjs) against the pretend Magger60 in
 // app/fake_nations.mjs (made-up bytes, no vendor data) and the bundled Soul
-// N32H build (app/firmware/nations/). Untested on a keyboard.
+// N32H build (app/firmware/nations/), then the same as an MCHOSE Ace 68 Turbo
+// 8K. Untested on a keyboard.
 // Run: node app/tests/nations_check.mjs
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -8,7 +9,7 @@ import { dirname, join } from "node:path";
 import {
   L, BOARDS, boardFor, appIdFor, ENTER_UPDATE, stockRequest, guardStock, bootErase, bootChunk, bootFinish, guardBoot, BOOT,
   backupChip, checkDump, checkImage, checkSoul, soulImage, stockImageFromDump, planInstall, writeImage, tailLength,
-  N32H_PINS, n32hPinName, MCHOSE_N32H, isBootloader, isMagger60,
+  N32H_PINS, n32hPinName, MCHOSE_N32H, isBootloader, isMagger60, OFFERED, boardOfStock, boardOfBoot, pickBootHid,
 } from "../nations.mjs";
 import { FakeMagger60, makeChip } from "../fake_nations.mjs";
 
@@ -21,7 +22,7 @@ const eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 const put32 = (b, o, v) => { b[o] = v & 255; b[o + 1] = (v >>> 8) & 255; b[o + 2] = (v >>> 16) & 255; b[o + 3] = (v >>> 24) & 255; };
 const M60 = BOARDS[0];
 
-const SOUL_FILE = join(ROOT, "app/firmware/nations/Soul-N32H-v1.21.0.bin");
+const SOUL_FILE = join(ROOT, "app/firmware/nations/Soul-N32H-v1.21.1.bin");
 const BUILT = join(ROOT, "build/soul-n32h/soul-n32h.bin");
 const soul = new Uint8Array(readFileSync(existsSync(BUILT) ? BUILT : SOUL_FILE));
 const bundled = new Uint8Array(readFileSync(SOUL_FILE));
@@ -96,7 +97,7 @@ ok(!mp.ok && !mp.offered && mp.soul && mp.errors.length === 1 && /not confirmed/
 ok(!planInstall({ board: mc, stock: plan.stock, soul }).errors.length === false && /does not fit/.test(planInstall({ board: mc, stock: plan.stock, soul }).errors[0]), "a Magger60 file is refused for an MCHOSE board");
 kb = new FakeMagger60(makeChip(), { mode: "boot" });
 ok(await rejects(writeImage(kb, mp.soul, { board: mc }), /not confirmed/) && kb.sent.length === 0, "MCHOSE: the writer refuses before sending anything");
-ok(MCHOSE_N32H.length === 7 && BOARDS.filter((b) => b.status === "beta").map((b) => b.id).join() === "magger60", "only the Magger60 is offered; seven MCHOSE N32H boards are research");
+ok(MCHOSE_N32H.length === 6 && OFFERED.map((b) => b.id).join() === "magger60,turbo8k" && BOARDS.filter((b) => b.status === "beta").length === 2, "the Magger60 and the MCHOSE Ace 68 Turbo 8K are offered; six other MCHOSE N32H boards are research");
 
 // 6. Install Soul, the way the app does it
 kb = new FakeMagger60(makeChip());
@@ -154,6 +155,33 @@ const pairs = [...block.matchAll(/\{SA_PIN\((\d+), (\d+)\), N32H_PIN\('([A-F])',
 ok(pairs.length === 49 && pairs.length === Object.keys(N32H_PINS).length && pairs.every(([id, name]) => n32hPinName(id) === name), `JS pin names match the C pin map (${pairs.length} pins)`);
 ok(isBootloader({ vendorId: 0x19f5, productId: 0xaf1f }) && isMagger60({ vendorId: 0x19f5, productId: 0xfb49 }) && !isMagger60({ vendorId: 0x19f5, productId: 0x6120 }), "USB IDs: Magger60 FB49, update mode AF1F, NuPhy Air75 HE not taken");
 ok(eq(stockImageFromDump(chip0).subarray(0, 8), chip0.subarray(L.app, L.app + 8)) && checkDump(chip0).ok, "a made-up stock chip passes checkDump");
+
+// 11. The MCHOSE Ace 68 Turbo 8K: the same steps under its own IDs
+const T8 = boardFor(0x3837, 0x3028);
+const chip8 = makeChip({ board: T8, tail: 0x158, seed: 8 });
+const turbo = (opts = {}) => new FakeMagger60(chip8.slice(), { board: T8, ...opts });
+ok(boardOfStock({ vendorId: 0x3837, productId: 0x3028 }) === T8 && boardOfBoot({ vendorId: 0x3837, productId: 0x3029 }) === T8 && !boardOfStock({ vendorId: 0x3837, productId: 0x3026 }) && !boardOfBoot({ vendorId: 0x3837, productId: 0x3027 }), "Turbo 8K: 3837:3028 and its update mode 3837:3029; the 16K version (3026 / 3027) is not taken");
+ok(bootErase(T8).slice(0, 7).join() === [0x81, 7, 0x37, 0x38, 0x29, 0x30, 0].join() && throws(() => guardBoot(bootErase(M60), null, T8), /3837:3029/) && throws(() => guardBoot(bootErase(T8), null), /19F5:AF1F/), "Turbo 8K: erase packet 81 07 37 38 29 30 00 as M HUB sends it; one board's erase packet is refused for the other");
+kb = turbo();
+ok(await rejects(backupChip(kb), /keyboard ID/) && kb.mode === "stock", "Turbo 8K read as a Magger60: refused");
+got = await backupChip(kb, { board: T8 });
+ok(eq(got.dump, chip8) && got.tail === 0x158 && kb.forbidden.length === 0, "Turbo 8K: whole chip kept, byte for byte, by reads only");
+ok(!planInstall({ board: M60, dump: got.dump, soul }).ok && !planInstall({ board: T8, dump: chip0, soul }).ok, "one keyboard's copy is refused for the other");
+plan = planInstall({ board: T8, dump: got.dump, soul });
+await kb.request(ENTER_UPDATE);
+ok(plan.ok && kb.mode === "boot" && kb.usb.join() === [0x3837, 0x3029].join(), "Turbo 8K: plan ready, the enter packet leads to 3837:3029");
+const n0 = kb.sent.length;
+ok(await rejects(writeImage(kb, plan.soul), /ID block is wrong/) && kb.sent.length === n0, "Turbo 8K image with the Magger60's writer: refused before the first packet");
+await writeImage(kb, plan.soul, { board: T8 });
+ok(kb.mode === "soul" && eq(kb.flash.subarray(L.settings, L.tail + L.sector), chip8.subarray(L.settings, L.tail + L.sector)) && eq(kb.flash.subarray(0, L.status), chip8.subarray(0, L.status)), "Turbo 8K: Soul on, settings, data and bootloader untouched");
+await kb.request(Uint8Array.from([0xd7, 1, ...new Array(62).fill(0)]));
+await writeImage(kb, plan.stock, { board: T8 });
+ok(kb.mode === "stock" && eq(kb.flash.subarray(L.app), chip8.subarray(L.app)) && kb.violations === 0 && kb.forbidden.length === 0, "Turbo 8K: the stock firmware back, byte for byte");
+const two = [{ vendorId: 0x19f5, productId: 0xaf1f }, { vendorId: 0x3837, productId: 0x3029 }];
+ok(pickBootHid(two, T8) === two[1] && pickBootHid(two, M60) === two[0] && throws(() => pickBootHid(two), /Unplug the other/), "with one of each in update mode, each box takes its own");
+c = chip8.slice(); c[0x50000] = 0;
+const look = await rejects(backupChip(new FakeMagger60(c, { board: T8 }), { board: T8 }), /Soul keeps its own pages/);
+ok(look && eq(look.dump, c), "a chip laid out otherwise: refused, and what was read is handed on to look at");
 
 console.log(`\n${n - fails}/${n} checks passed`);
 process.exit(fails ? 1 : 0);

@@ -128,6 +128,9 @@ export class At32Finder {
       // which maker's updater this Soul AT32 sits behind (0: the chip's
       // recovery mode, 1 MadLions V2, 2 RongYuan; app/casefree.mjs VENDOR)
       vendor: r[21] || 0,
+      // which keyboard, where one build runs on several (Soul N32H: 1 the
+      // MCHOSE Ace 68 Turbo 8K; app/at32maps.mjs)
+      board: r[21] === 0x20 ? r[30] || 0 : 0,
       // the universal finder (0: this firmware has none) and whether the
       // keyboard scans from a SOULWIRE block
       universal: r[22] || 0, wireScan: !!r[23],

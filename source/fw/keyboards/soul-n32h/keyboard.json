@@ -854,6 +854,6 @@
       "app_limit": "0x08028000",
       "ram_top": "0x20025F00"
     },
-    "note": "Nations N32H48x Hall effect keyboards behind the maker's own bootloader: Luminkey Magger60 HE (19F5:FB49, update mode 19F5:AF1F) and, research only, MCHOSE's N32H boards (Mix 87 III, Ace 68 III / Air III, Ace 75 8K). The same universal key finder as Soul AT32 (src/soul_at32.c, unchanged) through an N32H48x chip layer (src/hardware/n32h48x). Installed through the maker's updater (no case opening); app/nations.mjs appends the keyboard's own app-ID block. NOT tried on a keyboard."
+    "note": "Nations N32H48x Hall effect keyboards behind the maker's own bootloader: Luminkey Magger60 HE (19F5:FB49, update mode 19F5:AF1F), MCHOSE Ace 68 Turbo 8K (3837:3028, update mode 3837:3029) and, research only, MCHOSE's other N32H boards (Mix 87 III, Ace 68 III / Air III, Ace 75 8K). The same universal key finder as Soul AT32 (src/soul_at32.c, unchanged) through an N32H48x chip layer (src/hardware/n32h48x). Installed through the maker's updater (no case opening); app/nations.mjs appends the keyboard's own app-ID block. NOT tried on a keyboard."
   }
 }

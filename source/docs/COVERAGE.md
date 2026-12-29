@@ -39,7 +39,7 @@ updater**, or the **case** opened.
 ## Where we stand
 
 <!-- coverage:counts -->
-**704 models from 182 brands.** A (case shut): **358**. B (open the case once): **69**. L (learn from the maker's updater): **194**. S (settings only): **31**. X (can't): **52**.
+**704 models from 182 brands.** A (case shut): **359**. B (open the case once): **69**. L (learn from the maker's updater): **193**. S (settings only): **31**. X (can't): **52**.
 <!-- /coverage:counts -->
 
 Before 3.0 the same page had 572 models: 83 case shut, 220 open once, 96 "built but not
@@ -156,12 +156,12 @@ registry and HallJoy's public notes.
 <!-- coverage:owed -->
 | Status | What's owed | Models |
 |---|---|---|
-| A | hardware test | 352 |
+| A | hardware test | 353 |
 | A | stock file | 4 |
 | A | nothing | 2 |
 | B | stock file | 58 |
 | B | hardware test | 11 |
-| L | recording | 194 |
+| L | recording | 193 |
 | S | port | 26 |
 | S | impossible | 5 |
 | X | impossible | 42 |
@@ -183,7 +183,7 @@ registry and HallJoy's public notes.
 Grouped by status, then brand. Models of one brand that share chip and next step are on one line.
 
 <!-- coverage:tables -->
-### A. Case shut (358)
+### A. Case shut (359)
 
 Soul HE knows how these keyboards update and offers it on screen. Only the MAD68 HE Limited, the MAD Light 60 HE and (after opening the case once) the Attack Shark X68 HE have run Soul on a real one. All others pass in the emulator and in tests on a PC, and are marked "Not tried on a real one yet". "Needs" says what the owner must have. "stock copy or one-way" means: a stock file from the maker or from another owner of the same model, or a tick that says stock firmware can't come back.
 
@@ -275,6 +275,7 @@ Soul HE knows how these keyboards update and offers it on screen. Only the MAD68
 | MadLions | MAD68 HE Limited | Geehy APM32F405 |  | nothing | - |
 | MageGee | AIR68, CAPTAIN87, MK25020, MK25022 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Mambasnake | M82HE, X60HE | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| MCHOSE | Ace 68 Turbo 8K | Nations N32H48x |  | hardware test | first run on a real one |
 | MechLands | M75 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Meetion | Magic A68 / A75 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Micropack | GK-68M, K-68M | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
@@ -372,7 +373,7 @@ The chip's own loader or a small USB probe puts Soul on, and the whole chip is s
 | WLMOUSE | Ying75 | HPMicro HPM5300 (XS117) | case | hardware test | first run on a real one (open the case once: the program saves the whole chip first; a locked chip is refused) |
 | Womier | K75 TMR, M68 HE Pro | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 
-### L. Learn it from the maker's updater (194)
+### L. Learn it from the maker's updater (193)
 
 Soul HE has no fixed route for these. The owner runs the maker's own updater once while Soul HE watches. The recording shows the stock firmware, the chip and how updates are sent. Soul is offered only if the chip fits and the stock firmware could be put back first. For keyboards whose chip nobody knows yet, the answer can still be no.
 
@@ -448,7 +449,7 @@ Soul HE has no fixed route for these. The owner runs the maker's own updater onc
 | MadLions | MAD Smart, MAD60 Light (older updater), MAD68 Light (older updater) | not checked | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | MadLions | MAD68 V2 Dual | not known (GigaDevice USB ID) | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | MCHOSE | Ace 60 | Nations N32G43x | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
-| MCHOSE | Ace 68 Air 2, Ace 68 Air III, Ace 68 III, Ace 68 Turbo 8K, Ace 68 V2 III, Ace 75 8K, Mix 87 III | Nations N32H48x [likely] | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
+| MCHOSE | Ace 68 Air 2, Ace 68 Air III, Ace 68 III, Ace 68 V2 III, Ace 75 8K, Mix 87 III | Nations N32H48x [likely] | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | MCHOSE | Ace 60 Pro, Ace 60 Pro Nordic, Ace 60X, Ace 68, Ace 68 Air II, Ace 68 Pro, Jet 75, Mix 87 (first version), Zero75X | WCH RISC-V (CH32V30x class) | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | MCHOSE | Ace 60 Pro ISO / Ace 75 16K / GOD 60 / Jet 75 III | not known | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | Monstargear | GUTS | not known | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
@@ -526,7 +527,7 @@ Signed or scrambled updates, several chips, an 8-bit chip, no way back, or a chi
 | Logitech G | G515 RAPID TKL | Nordic nRF52833 [likely] |  | impossible: signed | none |
 | Logitech G | PRO X2 RAPID | not known (signed like the RAPID [guess]) |  | impossible: signed | none [likely] |
 | MCHOSE | GT75 | newer WCH core, two programs |  | port | a Soul version for that chip |
-| MCHOSE | Ace 68 GT / Ace 68 Turbo 16K | newer WCH core, two programs [guess CH32H417] |  | port | a Soul version for that chip |
+| MCHOSE | Ace 68 GT / Ace 68 Turbo 16K | newer WCH core, two programs [likely CH32H417] |  | port | a Soul version for that chip |
 | Meletrix | BOOG75 / Zoom75 HE, Zoom65 V3 HE | GTECH two-MCU [likely] |  | impossible: multi-chip | none [likely] |
 | Razer | Huntsman V3 Pro / TKL / Mini (analog optical) | NXP LPC5528 + encrypted key chip |  | impossible: not Hall | none (analog optical switches, encrypted helper) |
 | Razer | Huntsman V3 HE Magnetic 8KHz Mini 65%, Huntsman V3 HE Magnetic 8KHz TKL | not known |  | impossible: Razer | none: Soul HE never sends a Razer keyboard anything |
