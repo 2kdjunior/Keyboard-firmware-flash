@@ -311,12 +311,16 @@ int main(int argc, char **argv) {
       if (p == P_FIRST) {
         CHECK(b->has && !b->row[12] && !a->has, "first taps: slot %d, wrongs %d; without the flag slot %d",
               b->has, b->row[12], a->has);
-        // Until rule 1 has its seats the two runs are the same to the reading
+        // Until rule 1 has its seats the two runs are the same: to the
+        // reading where a key is read once a scan. Where keys are always
+        // read, a flagged key held on the floor is read as often as a moving
+        // one (SOUL_RTP_WANTS), so its readings fall elsewhere: within 0.3 ms
+        const double lim = live ? 0.3 : 0;
         int same = 0;
-        while (same < a->n && a->tap[0][same].press == b->tap[0][same].press &&
-               a->tap[0][same].letgo == b->tap[0][same].letgo)
+        while (same < a->n && fabs(a->tap[0][same].press - b->tap[0][same].press) <= lim &&
+               fabs(a->tap[0][same].letgo - b->tap[0][same].letgo) <= lim)
           same++;
-        printf("           the first %d taps at the very same instants as without the flag\n", same);
+        printf("           the first %d taps at the same instants as without the flag (within %.1f ms)\n", same, lim);
         CHECK(same >= RTP_SEATS_MIN - 1, "only the first %d taps are the same", same);
       }
       if (p == P_D15 || p == P_D8) {

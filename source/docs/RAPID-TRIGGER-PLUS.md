@@ -81,12 +81,21 @@ the new command, and a profile with the switch on that is put on such a keyboard
 **It has not been tried by a person on a real keyboard yet.** What there is:
 
 - **One real recording.** Replaying a recording of one key from an open-source analog keypad project
-  (one tap, a silent switch), it let go 10 ms before Rapid Trigger at 0.1 mm. That is one key, one
+  (one tap, a silent switch), it let go 8 ms before Rapid Trigger at 0.1 mm. That is one key, one
   tap, one switch.
-- **A finger model.** In a model of a finger on a switch it was 7 to 13 ms sooner than plain Rapid
-  Trigger where the floor gives enough and the hold is firm, and about 1 ms where the floor is stiff.
-- **The cost, in the model.** 3 to 4 let-gos taken back (about 28 ms each) in 200 s of restless
-  holding.
+- **The compiled firmware, in emulators.** A made-up finger taps a key of the firmware file itself,
+  in an emulator of the chip: the MAD68 HE, the X68 HE with always reading on and off, and one
+  build of each other chip family (`tools/test_all.py`, tests `*/40_rtplus*` and `*/rtp`). With a
+  floor that gives 16 counts under the hold and a push that goes away over 15 ms, the key lets go 6
+  to 8 ms before the usual rules; over 8 ms, about 4 ms before. The pressure part switches itself
+  on after 13 taps. In no tap is the let-go later than the usual rules' own, a key without the
+  switch behaves as before, and a push that dips and comes back is let go and put down again after
+  6 to 12 ms.
+- **A finger model.** In a model of a finger on a switch it was 6 to 12 ms sooner than plain Rapid
+  Trigger where the floor gives enough and the hold is firm, and up to 1 ms where the floor is
+  stiff (only the off-the-floor part works there).
+- **The cost, in the model.** 2 let-gos taken back (about 25 ms each) in 200 s of restless holding,
+  none with a calm hold.
 - **The program** is checked against a pretend keyboard that answers as the firmware does, not
   against a keyboard.
 

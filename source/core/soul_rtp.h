@@ -204,9 +204,13 @@ void rtp_forget(rtp_slot_t *s);
 bool rtp_step(rtp_slot_t *s, uint16_t adc, bool classic, bool at_bottom,
               uint8_t live, bool veto, uint32_t now_us);
 
-// Being watched on the floor now: worth reading as often as a moving key
+// Worth reading as often as a moving key now: between the pressure part's
+// call and what proves it right or wrong (the stem leaves, or the push comes
+// back), a few ms. Not for the whole hold: that made every other key's scan
+// 8 to 11% slower for as long as a key with the switch was held, and the
+// rule does as well on one reading a scan (emulator, 1.2 ms a reading)
 static inline bool rtp_wants(const rtp_slot_t *s) {
-  return s->state == RTP_HOLD || s->state == RTP_FIRED || s->state == RTP_LAND;
+  return s->state == RTP_FIRED;
 }
 
 // The floor gives too little for rule 2 (what a program shows; the rule

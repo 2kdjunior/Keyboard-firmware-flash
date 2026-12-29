@@ -57,13 +57,14 @@ static inline rtp_slot_t *soul_rtp_key(uint32_t key) {
   return (soul_rtp_bits[key >> 3] >> (key & 7u)) & 1u ? rtp_slot(key) : NULL;
 }
 
-// The key is being watched on the floor now: read it as often as a moving one
+// The pressure part has just called a let-go on this key: read it as often
+// as a moving one until that is proven right or wrong (rtp_wants)
 static inline bool soul_rtp_wants(uint32_t key) {
   const rtp_slot_t *s = soul_rtp_key(key);
   return s && rtp_wants(s);
 }
 // Always reading (matrix_live_send in matrix.c): while nothing moves, such a
-// key is read as often as one that does
+// key is read as often as one that does, for those few ms
 #define SOUL_RTP_WANTS(key) soul_rtp_wants(key)
 // Forget what the key has learned (Fn + K)
 static inline void soul_rtp_forget(uint32_t key) {

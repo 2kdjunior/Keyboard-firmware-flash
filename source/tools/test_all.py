@@ -111,8 +111,7 @@ EMU = {
                                             ("soul-at32-ry", [E % "soul-at32-ry", "--early"], "_early"),
                                             ("soul-at32-ry", [E % "soul-at32-ry", "--learn", "--boards", "shift,direct"], "_learn")],
     "soul-at32/tests/lanes_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"])],
-    # Rapid Trigger + (4.0). _scan: a key read once a scan only ("Always reading" off): fails as of 4.0, the
-    # rule does not learn there. soul-at32-ml2, soul-at32 and w669-at32 get theirs when they link again
+    # Rapid Trigger + (4.0). _scan: a key read once a scan only ("Always reading" off)
     "soul-at32/tests/check_40_rtplus_emu.py": [("soul-at32-ry", [E % "soul-at32-ry"]),
                                                ("soul-at32-ry", [E % "soul-at32-ry", "dt=1200"], "_scan")],
     "soul-at32/tests/usb_chain_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2", "--check"]),
@@ -147,9 +146,11 @@ BOARDS = [("mad68he-limited", 296, 68, 15), ("keychron-q1he-ansi", 444, 81, 16),
 KEYCHRON_ONE = "keychron-q1he-ansi"
 # Rapid Trigger + on the compiled image, in the chip's own emulator (fw/tests/rtp/check_rtp_emu.py BUILD):
 # a finger taps for 20 s of keyboard, which takes 5 to 60 minutes. (mad68he-limited and the soul-at32
-# boards have tests of their own; soul-any-at32f405*: no emulator runs their scan, commands only)
-RTP = ("soul-any-at32f405", "soul-any-stm32f405", "soul-any-stm32f401", "soul-any-gd32f303", "soul-any-n32g43x",
-       "soul-any-at32f405-small", "soul-any-stm32f405-small", "soul-any-stm32f401-small", "soul-any-gd32f303-small",
+# boards have tests of their own; soul-any-at32f405: no emulator runs its scan, commands only.
+# Not here: soul-any-n32g43x and soul-any-at32f405-small, which have no room for it ("SOUL_RTP": 0 in
+# their keyboard.json, INFO [30] = 0))
+RTP = ("soul-any-at32f405", "soul-any-stm32f405", "soul-any-stm32f401", "soul-any-gd32f303",
+       "soul-any-stm32f405-small", "soul-any-stm32f401-small", "soul-any-gd32f303-small",
        "soul-any-n32g43x-small", KEYCHRON_ONE, "soul-at32-nuphy", "soul-ch32v", "soul-ch32v-96k", "soul-ch58x",
        "soul-hpm", "soul-m480", "soul-n32h", "wooting-80he", "wooting-60he-plus")
 # sa_guard.py: round 9's delays and touches that were not meant, with limits.

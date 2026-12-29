@@ -198,14 +198,20 @@ static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
   const int32_t slow = RTP_SLOW * q;
   const int32_t seat = s->seat;
   const bool fast = d <= -2 * slow; // (RTP_FAST is twice RTP_SLOW)
-  if (fast && !(s->bits & RTP_B_FAST))
+  const bool was_fast = (s->bits & RTP_B_FAST) != 0;
+  if (fast && !was_fast)
     s->fast_at = now;
   s->bits = (uint8_t)(fast ? s->bits | RTP_B_FAST : s->bits & ~RTP_B_FAST);
   // On the floor: at or under the seat (pressure only pushes it deeper);
   // until the seat is known, where the travel says "bottom"
   const bool on_floor =
       seat ? (int32_t)level + off >= seat : (in & RTP_IN_BOTTOM) != 0;
-  if (d > -slow && on_floor && s->state >= RTP_HOLD) {
+  // Where the stem rests: the last level on the floor that was not on its
+  // way up. A push that drains briskly falls by more than `slow` a level and
+  // still counts. The level after a fast one does not: where a key is read
+  // once a scan the filter's spike gate hands the first reading of the rise
+  // on a scan late, as a level that looks flat
+  if (!fast && !was_fast && on_floor && s->state >= RTP_HOLD) {
     s->slow = level;
     s->bits |= RTP_B_SEEN;
   }
