@@ -62,6 +62,15 @@ static inline bool soul_rtp_wants(uint32_t key) {
   const rtp_slot_t *s = soul_rtp_key(key);
   return s && rtp_wants(s);
 }
+// Always reading (matrix_live_send in matrix.c): while nothing moves, such a
+// key is read as often as one that does
+#define SOUL_RTP_WANTS(key) soul_rtp_wants(key)
+// Forget what the key has learned (Fn + K)
+static inline void soul_rtp_forget(uint32_t key) {
+  rtp_slot_t *s = soul_rtp_key(key);
+  if (s)
+    rtp_forget(s);
+}
 // A learner outside may make a key stricter (+) or looser (-), -2..+2 steps
 // (soul_rtp_key(key) is what the key has learned)
 static inline void soul_rtp_trim(uint32_t key, int8_t trim) {
@@ -79,6 +88,7 @@ static inline bool soul_rtp_wants(uint32_t key) {
 static inline void soul_rtp_trim(uint32_t key, int8_t trim) {
   (void)key, (void)trim;
 }
+static inline void soul_rtp_forget(uint32_t key) { (void)key; }
 static inline bool soul_rtp_command(const uint8_t *in, uint8_t *out) {
   (void)in, (void)out;
   return false;

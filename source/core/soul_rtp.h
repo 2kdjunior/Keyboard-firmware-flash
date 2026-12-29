@@ -114,6 +114,9 @@
 enum {
   RTP_LIVE_FLOOR = 1u << 0,    // rule 1 may let go
   RTP_LIVE_PRESSURE = 1u << 1, // rule 2 may let go (once the key has proven it)
+  // Learning is locked: a key's score, its step and whether rule 2 is on stay
+  // as they are (its seat, squash and noise are measurements: they still follow)
+  RTP_LIVE_LOCKED = 1u << 2,
 };
 
 // rtp_slot_t.flags
@@ -189,7 +192,8 @@ rtp_slot_t *rtp_slot(uint32_t key);
 // (NULL: SOUL_RTP_SLOTS keys have it already). A slot is given back by
 // setting its key1 to 0.
 rtp_slot_t *rtp_take(uint32_t key);
-// Forget what a slot's key has learned
+// Forget what a slot's key has learned. (A key that is let go by this feature
+// at that moment stays up until the usual rules let it go.)
 void rtp_forget(rtp_slot_t *s);
 
 // One reading of a key. `adc`: its reading before the filter, counts, larger

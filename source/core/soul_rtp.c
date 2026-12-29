@@ -40,9 +40,11 @@ static int32_t rtp_q(const rtp_slot_t *s) {
 void rtp_forget(rtp_slot_t *s) {
   const uint8_t key1 = s->key1;
   const int8_t trim = s->trim;
+  const uint8_t bits = s->bits & (RTP_B_RUN | RTP_B_OUT);
   memset(s, 0, sizeof(*s));
   s->key1 = key1;
   s->trim = trim;
+  s->bits = bits;
   s->step = RTP_STEP_FIRST;
   s->noise = RTP_NOISE_FIRST;
 }
@@ -54,6 +56,7 @@ rtp_slot_t *rtp_take(uint32_t key) {
     s = rtp_slot(UINT32_MAX);
     if (s) {
       s->trim = 0;
+      s->bits = 0;
       s->key1 = (uint8_t)(key + 1u);
       rtp_forget(s);
     }
@@ -82,30 +85,34 @@ static RTP_COLD void rtp_left(rtp_slot_t *s, uint16_t now, bool out) {
 
 // A pressure let-go that was none: the key is down again, and this key gets
 // stricter
-static RTP_COLD void rtp_wrong(rtp_slot_t *s) {
+static RTP_COLD void rtp_wrong(rtp_slot_t *s, uint32_t in) {
   if (s->bits & RTP_B_OUT) {
     s->bits &= (uint8_t)~RTP_B_OUT;
     if (s->wrongs < 255)
       s->wrongs++;
   }
-  s->score = (uint8_t)(s->score > RTP_WRONG ? s->score - RTP_WRONG : 0);
-  s->clean = 0;
-  if (s->score <= RTP_SCORE_OFF)
-    s->flags &= (uint8_t)~RTP_ON;
-  if (s->step < RTP_STEPS - 1)
-    s->step++;
+  if (!(in & RTP_LIVE_LOCKED)) {
+    s->score = (uint8_t)(s->score > RTP_WRONG ? s->score - RTP_WRONG : 0);
+    s->clean = 0;
+    if (s->score <= RTP_SCORE_OFF)
+      s->flags &= (uint8_t)~RTP_ON;
+    if (s->step < RTP_STEPS - 1)
+      s->step++;
+  }
   rtp_land(s);
 }
 
 // The usual rules have let go: what this let-go teaches
-static RTP_COLD void rtp_end(rtp_slot_t *s, uint16_t now) {
+static RTP_COLD void rtp_end(rtp_slot_t *s, uint32_t in, uint16_t now) {
   const int32_t q = rtp_q(s);
-  // A let-go from the floor that went up fast, and is still going. The level
-  // being gathered counts too: the usual rules can let go within a millisecond
-  // or two of the stem's start, before one whole level shows it
+  // A let-go from the floor that went up fast, and is still going. The
+  // reading the usual rules let go at counts too (`sum`, rtp_step): they can
+  // let go within a millisecond of the stem's start, before one whole level
+  // shows it, and where a key is read less than once a millisecond no level
+  // ever does
   bool fast = (s->bits & RTP_B_FAST) && (uint16_t)(now - s->fast_at) <= 80u;
-  if (!fast && s->n && s->prev)
-    fast = (int32_t)(s->sum / s->n) - (int32_t)s->prev <= -RTP_FAST * q;
+  if (!fast && s->prev)
+    fast = (int32_t)s->sum - (int32_t)s->prev <= -RTP_FAST * q;
   if ((s->bits & RTP_B_SEEN) && fast && s->state >= RTP_HOLD) {
     const int32_t seat = s->slow;
     const int32_t e = seat - (int32_t)s->seat;
@@ -136,7 +143,8 @@ static RTP_COLD void rtp_end(rtp_slot_t *s, uint16_t now) {
     }
     // Pressure saw it first, and it was a let-go: the stem left the floor, or
     // the usual rules let go before a whole level could show that
-    if ((s->bits & RTP_B_FIRED) && s->state >= RTP_FIRED) {
+    if ((s->bits & RTP_B_FIRED) && s->state >= RTP_FIRED &&
+        !(in & RTP_LIVE_LOCKED)) {
       uint32_t won = (uint16_t)(
           (s->state == RTP_OFF_FLOOR ? s->off_at : now) - s->fire);
       if (won >= RTP_LEAD_MIN) {
@@ -163,7 +171,7 @@ static RTP_COLD void rtp_end(rtp_slot_t *s, uint16_t now) {
 // A level is full (or the press starts or ends): the rules
 static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
   if (!(in & RTP_IN_CLASSIC)) {
-    rtp_end(s, now);
+    rtp_end(s, in, now);
     return false;
   }
   if (!(s->bits & RTP_B_RUN)) {
@@ -275,7 +283,7 @@ static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
              (uint16_t)(now - s->fire) >= check)
       // The push is back: pressed again, by the finger. Or the stem still
       // sits on the floor: it never was a let-go
-      rtp_wrong(s);
+      rtp_wrong(s, in);
     break;
   }
 
@@ -322,9 +330,13 @@ bool rtp_step(rtp_slot_t *s, uint16_t adc, bool classic, bool at_bottom,
       return !(s->bits & RTP_B_OUT);
   } else if (!(s->bits & RTP_B_RUN)) {
     return false;
+  } else {
+    // The reading the usual rules let go at (rtp_end)
+    s->sum = (uint32_t)adc << 4;
   }
   return rtp_level(s,
-                   (uint32_t)(live & (RTP_LIVE_FLOOR | RTP_LIVE_PRESSURE)) |
+                   (uint32_t)(live & (RTP_LIVE_FLOOR | RTP_LIVE_PRESSURE |
+                                      RTP_LIVE_LOCKED)) |
                        (classic ? RTP_IN_CLASSIC : 0u) |
                        (at_bottom ? RTP_IN_BOTTOM : 0u) |
                        (veto ? RTP_IN_VETO : 0u),
