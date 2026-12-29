@@ -10,6 +10,7 @@ in emulators and with pretend keyboards only: read `docs/NOT-TESTED.md`.
 | `../firmware/` | the Soul 68 HE file for the MadLions web updater |
 | `docs/CHANGES-3.2.0.md` | **what 3.2.0 changed**: the repairs after an outside check of 3.1.1, one line each with its test |
 | `docs/BLIND-TEST.md` | the Blind test: how it works, how sure it is, what it can't find |
+| `docs/RAPID-TRIGGER-PLUS.md` | Rapid Trigger + (4.0): a held key lets go when the finger eases off, before the key rises. What it is, how to use it, what is proven and what is not, the protocol |
 | `docs/CHANGES-3.3.md` | **what 3.3.0 changed**: less delay (the key filter, early presses, always reading on nearly every keyboard, 8000 Hz in one press), the audit's firmware faults; before and after, and what is unproven |
 | `docs/ALWAYS-READING.md` | which keyboards have always reading, which don't, and why |
 | `docs/CHANGES-3.1.1.md` | keys that read as held after a start: the cause, the fix, the checks |
@@ -105,6 +106,12 @@ Nothing picked means every key. `docs/UI-3.0.md` has the rest. The icon is `art/
   again. A steady hold stays held. A press must be fast on two readings in a row, so a single noisy
   reading can't fire a key.
 - **Ultra Click**: Intent Trigger with the intent point locked at 0.10 mm.
+- **Rapid Trigger +** (4.0, per key, for up to 8 keys of a profile, 2 on a small chip): a held
+  key lets go when the finger starts to ease off it, before the key has risen. Never later than
+  Rapid Trigger alone. Each key learns by itself in about 13 let-gos and forgets at power-off. For
+  movement keys such as A and D. How much it gains depends on how much the floor under the key
+  gives: the **Pressure check** (Test, Check keys) shows that, also on older firmware. Not tried by
+  a person on a real keyboard yet: `docs/RAPID-TRIGGER-PLUS.md`.
 - **Bump guard**: when 5 or more Intent keys move fast at the same moment (the desk was
   knocked), only firm points count for 40 ms.
 - **Dead zones**: top and bottom, per key.

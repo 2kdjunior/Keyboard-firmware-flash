@@ -54,7 +54,10 @@ enum {
   SOUL_KEY_PRINT = 1u << 1,
   // Ultra Click: Intent Trigger on, intent point locked at 0.10 mm
   SOUL_KEY_ULTRA = 1u << 2,
-  SOUL_KEY_FLAGS = 0x07,
+  // Rapid Trigger + (4.0, soul_rtp.h): a held key lets go when the finger
+  // eases off, before the key rises (keys with Rapid Trigger on)
+  SOUL_KEY_RTP = 1u << 3,
+  SOUL_KEY_FLAGS = 0x0F,
   // 4.0, never stored (lp_effective_key sets it on the settings a learning
   // key plays with): the quick lift that lets a key without Rapid Trigger go
   // wants LP_LIFT_SPEED, not the key's press speed. A key that became strict

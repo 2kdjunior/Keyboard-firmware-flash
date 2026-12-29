@@ -1,0 +1,726 @@
+"""Rapid Trigger + (4.0) played into a compiled firmware image: a finger's taps
+as sensor readings, and what the firmware must answer.
+
+Not a test by itself: check_40_rtplus_emu.py here (MAD68 HE Limited) and in
+soul-at32/tests (the AT32 builds) boot their image, wrap it in a driver and
+call run(driver). The firmware is a black box: readings go in where its ADC
+driver leaves them, keys and settings are read and written with the
+program's own commands (0xC0 INFO, 0xC1 / 0xC2 per-key settings with flag
+bit 3, 130 / 131 actuation, 0xBF Rapid Trigger +), and a key is "pressed"
+when the matrix says so.
+
+The finger (readings in counts over the key's rest, deeper = more):
+
+    S+Q        ___________________
+    S         /                   `--.__          S  seat: full travel, the spring alone
+             /       hold        drain  \\         Q  squash: the floor gives under the push
+    0  _____/                            \\_____   D  drain: the push goes, the stem stays
+        8 ms  2 ms     150 ms      D     10 ms  60 ms up
+
+about one count of noise on every key's every reading. The usual rules let go
+a millisecond or two after the rise starts; Rapid Trigger + should, once the
+key has learned its floor, let go during the drain.
+
+Every comparison "with the flag" against "without" is the same readings
+played twice from the same saved state of the emulator (same noise, same
+clock), so a difference of one scan shows and "the same" means equal to the
+scan. Times are those of the scan that showed the change.
+
+A driver has: name, dt_us (time from one reading of a key to its next),
+nkeys, seat (S for this board), slots (what INFO [31] should say),
+frame(over) with over[k] = counts over rest for every key, pressed(k),
+cmd(bytes) -> the 64 answer bytes, snap() / back(snap), rest(k) = the key's rest
+reading as the firmware has it, K / KI / KP / nine = the keys to play with,
+count_scans(over, n) -> the instructions of one scan of the keys, the mean
+of n (or None: not measured here), insn_us and scan_us to put that in time.
+"""
+import os
+import random
+import statistics
+import struct
+import threading
+import time
+
+INFO, GET_KEYS, SET_KEYS, RTP = 0xC0, 0xC1, 0xC2, 0xBF
+GET_ACT, SET_ACT = 130, 131
+F_INTENT, F_PRINT, F_RTP = 1, 2, 8
+READ, FORGET, SET = 0, 1, 2
+RT_01MM = 6                          # 0.1 mm of a 4 mm travel in units of 1/255
+DOWN, PUSH, HOLD, RISE, UP = 8.0, 2.0, 150.0, 10.0, 60.0
+
+
+class Track:
+    """What one key does: straight lines between (ms, counts over rest)."""
+
+    def __init__(self):
+        self.pts = [(0.0, 0.0)]
+        self.i = 0
+
+    @property
+    def end(self):
+        return self.pts[-1][0]
+
+    def to(self, counts, ms):
+        self.pts.append((self.end + ms, float(counts)))
+        return self
+
+    def stay(self, ms):
+        return self.to(self.pts[-1][1], ms)
+
+    def at(self, t):
+        p = self.pts
+        if t <= p[0][0]:
+            return p[0][1]
+        while self.i + 2 < len(p) and p[self.i + 1][0] < t:
+            self.i += 1
+        (t0, a), (t1, b) = p[self.i], p[self.i + 1]
+        return b if t >= t1 else a + (b - a) * (t - t0) / (t1 - t0)
+
+
+def tap(seat, q, d, hold=HOLD, lead=0.0):
+    """One tap; .drain and .rise: when the push starts to go, when the stem
+    starts to rise"""
+    t = Track().stay(lead).to(seat, DOWN).to(seat + q, PUSH).stay(hold)
+    t.start, t.drain = lead, t.end
+    t.to(seat, d)
+    t.rise = t.end
+    return t.to(0, RISE).stay(UP)
+
+
+class Player:
+    """Plays tracks into the driver, a reading a key every dt_us, and writes
+    down when a key's answer changes"""
+
+    def __init__(self, drv, sigma=1.0, seed=40):
+        self.drv, self.sigma = drv, sigma
+        self.rng = random.Random(seed)
+        # (a table of the noise: one draw a scan, not one a key)
+        self.table = [round(self.rng.gauss(0, sigma)) for _ in range(4096 + drv.nkeys)] if sigma else None
+        self.was = [False] * drv.nkeys
+        self.frames = 0
+
+    def snap(self):
+        return self.drv.snap(), self.rng.getstate(), list(self.was), self.frames
+
+    def back(self, s):
+        self.drv.back(s[0])
+        self.rng.setstate(s[1])
+        self.was = list(s[2])
+        self.frames = s[3]
+
+    def wait(self, ms):
+        """Nothing moves (always in the same pieces, so two plays stay scan for scan)"""
+        for _ in range(round(ms / 50)):
+            self.play(ms=50)
+
+    def play(self, tracks=None, ms=None):
+        """-> {key: [(ms from the start of this piece, True = went down)]}"""
+        tracks = tracks or {}
+        for t in tracks.values():
+            t.i = 0
+        ms = max([ms or 0.0] + [t.end for t in tracks.values()])
+        dt = self.drv.dt_us / 1000
+        ev = {k: [] for k in tracks}
+        nk, rng, drv, was = self.drv.nkeys, self.rng, self.drv, self.was
+        for i in range(1, round(ms / dt) + 1):
+            t = i * dt
+            if self.table:
+                o = rng.randrange(4096)
+                over = self.table[o:o + nk]
+            else:
+                over = [0] * nk
+            for k, tr in tracks.items():
+                over[k] = round(tr.at(t) + (rng.gauss(0, self.sigma) if self.sigma else 0))
+            drv.frame(over)
+            self.frames += 1
+            for k in tracks:
+                p = drv.pressed(k)
+                if p != was[k]:
+                    was[k] = p
+                    ev[k].append((round(t, 3), p))
+        return ev
+
+
+def watchdog(progress, seconds=120):
+    """Ends the test when progress() (the scans done) stands still: the
+    emulator runs without an instruction limit, a firmware that hangs would
+    hang the test"""
+    def watch():
+        last = None
+        while True:
+            time.sleep(seconds)
+            if progress() == last:
+                print(f"FAIL the firmware hangs: no scan finished in {seconds} s", flush=True)
+                os._exit(2)
+            last = progress()
+    threading.Thread(target=watch, daemon=True).start()
+
+
+def read(tr, ev):
+    """A tap's answer: press = ms from the finger's start to "down", letgo =
+    ms from the start of the rise to "up" (under 0: during the drain), n =
+    changes in all (2: down once, up once)"""
+    downs = [t for t, p in ev if p]
+    ups = [t for t, p in ev if not p]
+    return dict(press=round(downs[0] - tr.start, 3) if downs else None,
+                letgo=round(ups[0] - tr.rise, 3) if ups else None, n=len(ev), ev=ev)
+
+
+def three(xs):
+    return f"{statistics.mean(xs):+.2f} ms ({min(xs):+.2f} to {max(xs):+.2f})" if xs else "none"
+
+
+class Rows:
+    """0xBF READ: every slot's row"""
+
+    FIELDS = ("seat spread squash noise lead score step seats flags clean odd wrongs trim key1 zero state bits").split()
+
+    def __init__(self, drv, first=None):
+        self.rows = []
+        at = 0
+        while True:
+            r = first if first is not None and at == 0 else drv.cmd([RTP, READ, at])
+            assert r[0] == RTP, "0xBF READ refused"
+            self.slots, self.opts, n = r[1], r[2], r[3]
+            assert n == 18, f"row length {n}"
+            for j in range(3):
+                if at + j < self.slots:
+                    v = struct.unpack("<HBBBBBBBBBBBbBBBB", bytes(r[4 + j * n:4 + (j + 1) * n]))
+                    self.rows.append(dict(zip(self.FIELDS, v)))
+            at += 3
+            if at >= self.slots:
+                break
+
+    def key(self, k):
+        return next((r for r in self.rows if r["key1"] == k + 1), None)
+
+    def keys(self):
+        return sorted(r["key1"] - 1 for r in self.rows if r["key1"])
+
+
+def stiff(r):
+    """The brief's "floor too stiff for the pressure part" (rtp_stiff)"""
+    q = max(8, min(32, r["noise"]))
+    return r["seats"] >= 16 and r["squash"] * 16 < 6 * q + r["spread"] * 16
+
+
+def run(drv, quick=False):
+    """Everything; -> the number of checks that failed"""
+    fails = []
+    count = [0]
+
+    def ok(c, what, text):
+        count[0] += 1
+        print(("ok   " if c else "FAIL ") + f"({what}) {text}", flush=True)
+        if not c:
+            fails.append(what)
+        return c
+
+    S, dt = drv.seat, drv.dt_us / 1000
+    N_LEARN, N_GAIN, N_OPT, N_BASE = 14, (8 if quick else 20), (4 if quick else 6), 3
+    p = Player(drv)
+
+    def keys_get(k):
+        r = drv.cmd([GET_KEYS, 0, k])
+        assert r[0] == GET_KEYS
+        return list(r[1:7])
+
+    def flag(keys, on):
+        """The Rapid Trigger + flag of some keys, the program's way: read the
+        key's six bytes, change bit 3, write them back"""
+        for k in keys:
+            b = keys_get(k)
+            b[0] = (b[0] | F_RTP) if on else (b[0] & ~F_RTP)
+            assert drv.cmd([SET_KEYS, 0, k, 1, *b])[0] == SET_KEYS
+            assert bool(keys_get(k)[0] & F_RTP) == on, "the flag did not stick"
+
+    def act_get(k):
+        r = drv.cmd([GET_ACT, 0, k])
+        assert r[0] == GET_ACT
+        return list(r[1:5])
+
+    def act_set(k, point, down, up, cont=0):
+        assert drv.cmd([SET_ACT, 0, k, 1, point, down, up, cont])[0] == SET_ACT
+        assert act_get(k) == [point, down, up, cont]
+
+    # --- The firmware says it has it ------------------------------------
+    info = drv.cmd([INFO])
+    first = Rows(drv)
+    ok(info[0] == INFO and info[30] == 1 and info[31] == drv.slots and first.slots == drv.slots
+       and first.opts == 0 and not first.keys(),
+       "0", f"INFO [30] = {info[30]}, [31] = {info[31]} slots; 0xBF READ: {first.slots} slots, "
+            f"options {first.opts}, rows of 18, every slot free")
+
+    # --- The keys: K plain Rapid Trigger 0.1 mm, KI as the firmware comes
+    # (Intent Trigger and its own Rapid Trigger), KP no Rapid Trigger; eight
+    # more, lower than K, for the ninth-key check -------------------------
+    K, KI, KP = drv.K, drv.KI, drv.KP
+    was_k, was_act = keys_get(KI), act_get(KI)
+    point = act_get(K)[0]
+    act_set(K, point, RT_01MM, RT_01MM)
+    assert drv.cmd([SET_KEYS, 0, K, 1, F_PRINT, *keys_get(K)[1:]])[0] == SET_KEYS
+    act_set(KP, point, 0, 0)
+    assert drv.cmd([SET_KEYS, 0, KP, 1, F_PRINT, *keys_get(KP)[1:]])[0] == SET_KEYS
+    print(f"     {drv.name}: a reading of a key every {drv.dt_us} us, seat {S} counts over rest, "
+          f"noise 1 count. Key {K}: Rapid Trigger 0.1 mm ({RT_01MM}/{RT_01MM} units), point {point}; "
+          f"key {KI}: as it comes (flags {was_k[0]:#x}, actuation {was_act}); key {KP}: no Rapid Trigger")
+
+    def teach_bottom(q):
+        """The keys have been played before: the bottom of their travel is
+        learned (the usual calibration, nothing to do with this feature)"""
+        for _ in range(10):
+            p.play({K: tap(S, q, 15), KI: tap(S, q, 15, lead=30), KP: tap(S, q, 15, lead=60)})
+        p.wait(100)
+
+    start = p.snap()
+    teach_bottom(16)
+    P0 = p.snap()
+
+    # --- The long play: once without the flag, once with ------------------
+    def long_play(flagged):
+        """-> lists of taps by part, saved states, what 0xBF said"""
+        out = dict(rows=[], snap={}, notes={})
+        p.back(P0)
+        if flagged:
+            flag([K], True)
+        # (the keys are looked up four times a second)
+        took = None
+        for i in range(8):
+            p.play(ms=50)
+            if flagged and took is None and Rows(drv).key(K):
+                took = 50 * (i + 1)
+        out["took"] = took
+
+        def taps(n, q, d, name, hold=HOLD):
+            res = []
+            for _ in range(n):
+                tr = tap(S, q, d, hold)
+                res.append(read(tr, p.play({K: tr})[K]))
+                if flagged:
+                    out["rows"].append((name, Rows(drv).key(K)))
+                    r = out["rows"][-1][1]
+                    if r and r["score"] == 16 and "s16" not in out["snap"]:
+                        out["snap"]["s16"] = p.snap()
+            out[name] = res
+            return res
+
+        taps(N_LEARN, 16, 15, "learn")
+        out["snap"]["learned"] = p.snap()
+        taps(N_GAIN, 16, 15, "d15")
+        taps(N_GAIN, 16, 8, "d8")
+        out["snap"]["full"] = p.snap()
+        # (f) rule 2 off in the options, and on again
+        if flagged:
+            r = drv.cmd([RTP, SET, 1])
+            out["notes"]["set1"] = (r[0], r[2])
+            out["notes"]["bad"] = drv.cmd([RTP, SET, 2])[0], drv.cmd([RTP, 3, 0])[0]
+        p.wait(300)
+        taps(N_OPT, 16, 15, "floor_only")
+        if flagged:
+            r = drv.cmd([RTP, SET, 0])
+            out["notes"]["set0"] = (r[0], r[2])
+        p.wait(300)
+        taps(N_OPT, 16, 15, "both_again")
+        # (h) the key at work: a tap that never reaches the floor, a hold in
+        # mid-air, a held key that comes up 40 % of the way and goes down
+        # again (Rapid Trigger lets go and presses again), a short tap on
+        # the floor whose push goes quickly, and the taps after that one
+        work = []
+        tr = Track().to(S * 0.5, 5).stay(30).to(0, 6).stay(60)
+        tr.start, tr.rise = 0, 35
+        work.append(("a tap half way down", "same", read(tr, p.play({K: tr})[K]), tr))
+        tr = Track().to(S * 0.6, 6).stay(250).to(0, 7).stay(60)
+        tr.start, tr.rise = 0, 256
+        work.append(("held 0.25 s at 60 % of the travel", "same", read(tr, p.play({K: tr})[K]), tr))
+        tr = Track().to(S, DOWN).to(S + 16, PUSH).stay(200)
+        tr.start, tr.drain = 0, tr.end
+        tr.to(S, 15)
+        tr.rise = tr.end
+        tr.to(S * 0.6, 4).stay(40)
+        tr.again = tr.end
+        tr.to(S, 4).to(S + 16, PUSH).stay(200)
+        tr.drain2 = tr.end
+        tr.to(S, 15)
+        tr.rise2 = tr.end
+        tr.to(0, RISE).stay(UP)
+        work.append(("held, up 40 % of the way, down again, held, let go", "again", read(tr, p.play({K: tr})[K]), tr))
+        tr = tap(S, 16, 6, hold=60)
+        work.append(("a short tap on the floor (60 ms, the push gone in 6 ms)", "sooner",
+                     read(tr, p.play({K: tr})[K]), tr))
+        taps(3, 16, 15, "after_quick")
+        # Not in the list of checks, said for what they are: the stem comes
+        # off the floor a little and quickly, stays there, goes back; and
+        # check_209_hold_emu.py's "easing off at the bottom" (40 counts up
+        # and down again, a millisecond each way, 20 times)
+        tr = Track().to(S, DOWN).to(S + 16, PUSH).stay(200).to(S - 40, 4).stay(150).to(S, 3).to(S + 16, 2).stay(100)
+        tr.to(S, 15).to(0, RISE).stay(UP)
+        tr.start, tr.rise = 0, 210
+        work.append(("hover", "note", read(tr, p.play({K: tr})[K]), tr))
+        tr = Track().to(S, DOWN).to(S + 16, PUSH).stay(200)
+        for _ in range(20):
+            tr.to(S - 24, 1).to(S + 16, 1)
+        tr.stay(100).to(S, 15).to(0, RISE).stay(UP)
+        tr.start, tr.rise = 0, 210
+        work.append(("wobble", "note", read(tr, p.play({K: tr})[K]), tr))
+        if flagged:
+            out["notes"]["after_work"] = Rows(drv).key(K)
+        out["work"] = work
+        # (g) forget this key: it learns again
+        if flagged:
+            before = Rows(drv).key(K)
+            r = Rows(drv, drv.cmd([RTP, FORGET, K]))
+            out["notes"]["forget"] = (before, r.key(K))
+        taps(N_LEARN, 16, 15, "again")
+        # ... and every key
+        if flagged:
+            before = Rows(drv).key(K)
+            r = Rows(drv, drv.cmd([RTP, FORGET, 255]))
+            out["notes"]["forget_all"] = (before, r.key(K))
+        taps(2, 16, 15, "after_all")
+        # (h) the flag taken off again
+        if flagged:
+            flag([K], False)
+        p.wait(400)
+        if flagged:
+            out["notes"]["unflagged"] = Rows(drv).keys()
+        taps(N_BASE, 16, 15, "off_again")
+        return out
+
+    base = long_play(False)
+    with_ = long_play(True)
+    names = ("learn", "d15", "d8", "floor_only", "both_again", "after_quick", "again", "after_all", "off_again")
+
+    def pairs(name):
+        return list(zip(base[name], with_[name]))
+
+    def gains(name, frm=0):
+        return [round(b["letgo"] - w["letgo"], 3) for b, w in pairs(name)[frm:]]
+
+    # (a) no flag: the same as before any flag was set
+    b_all = [t for n in names for t in base[n]]
+    ok(all(t["n"] == 2 for t in b_all), "a",
+       f"flag off, {len(b_all)} taps: down once, up once each; down {three([t['press'] for t in base['learn']])} "
+       f"after the finger starts, up {three([t['letgo'] for t in base['d15']])} after the key starts to rise "
+       f"(drain 15 ms; {three([t['letgo'] for t in base['d8']])} with 8 ms)")
+    # a flag set and taken off again before the taps, and a flag on another
+    # key: this key's answers are the same to the scan
+    p.back(P0)
+    flag([K], True)
+    p.wait(300)
+    had = Rows(drv).keys()
+    flag([K], False)
+    flag([KI], True)
+    p.wait(100)
+    other = []
+    for _ in range(8):
+        tr = tap(S, 16, 15)
+        other.append(read(tr, p.play({K: tr})[K]))
+    same = [(a["ev"], b["ev"]) for a, b in zip(base["learn"], other) if a["ev"] != b["ev"]]
+    ok(not same and had == [K] and Rows(drv).keys() == [KI], "a",
+       f"flag set on key {K} and taken off again, and a flag on another key ({KI}): {len(other)} taps of "
+       f"key {K} change at the same scans as with no flag ever set ({len(same)} differ)")
+    ok(not [1 for b, w in pairs("off_again") if b["ev"] != w["ev"]] and with_["notes"]["unflagged"] == [], "a",
+       f"after all of the play below (learned, forgotten, options changed), flag off again: "
+       f"{len(base['off_again'])} taps change at the same scans as with no flag ever set; its slot is free again")
+
+    # (b) the first taps with the flag: never later, nothing taken back
+    rows = with_["rows"]
+    learned_at = next((i + 1 for i, (n, r) in enumerate(rows) if r and r["flags"] & 1), None)
+    firsts = pairs("learn")[:learned_at or N_LEARN]
+    late = [(b["letgo"], w["letgo"]) for n in names for b, w in pairs(n) if w["letgo"] is None or w["letgo"] > b["letgo"]]
+    moved = [(b["press"], w["press"]) for n in names for b, w in pairs(n) if w["press"] != b["press"]]
+    ok(with_["took"] is not None and with_["took"] <= 300, "b",
+       f"the flagged key has its slot {with_['took']} ms after the flag was written")
+    ok(not late and not moved, "b",
+       f"flag on, all {sum(len(with_[n]) for n in names)} taps of the play: no let-go later than without the "
+       f"flag ({len(late)} later), every press at the same scan ({len(moved)} moved)")
+    back = [w["n"] for n in names for w in with_[n] if w["n"] != 2]
+    wrongs = max((r["wrongs"] for n, r in rows if r), default=0)
+    ok(not back and wrongs == 0, "b",
+       f"nothing taken back: every tap down once and up once ({len(back)} not), 0xBF wrongs {wrongs}; "
+       f"the first {len(firsts)} taps (still learning) let go {three(gains('learn')[:len(firsts)])} "
+       f"before the usual rules")
+
+    # (c) learned: the pressure let-go comes during the drain
+    r_learn = rows[N_LEARN - 1][1]
+    ok(learned_at is not None and learned_at <= N_LEARN and r_learn["score"] >= 12 and r_learn["flags"] & 1, "c",
+       f"Q 16: 0xBF says rule 2 is on after {learned_at} taps (after {N_LEARN}: score {r_learn['score']}, "
+       f"flags {r_learn['flags']:#x}, seats {r_learn['seats']}, step {r_learn['step']})")
+    rest = drv.rest(K)
+    for name, d in (("d15", 15), ("d8", 8)):
+        g = gains(name)
+        at = [100 * (d + w["letgo"]) / d for w in with_[name]]
+        inside = [w for w in with_[name] if -d < w["letgo"] < 0]
+        # Drain 15 ms: earlier than without the flag every time, "during the
+        # drain" for most (said how many), and by a good part of the drain on
+        # average. Drain 8 ms is 2 counts a ms, the rule's own limit for
+        # "quiet" (RTP_SLOW): it leaves some of those to rule 1 or to the
+        # usual rules, so there: none later, half of them in the drain
+        strict = d >= 15
+        ok(all(x > 0 if strict else x >= 0 for x in g) and len(inside) >= (0.75 if strict else 0.5) * len(g)
+           and statistics.mean(g) >= 0.25 * d, "c",
+           f"drain {d} ms, {len(g)} taps: {statistics.mean(g):.2f} ms earlier than the usual rules (least "
+           f"{min(g):.2f}, most {max(g):.2f}); {len(inside)} of {len(g)} let go during the drain, "
+           f"{statistics.mean(at):.0f} % of the way through it ({min(at):.0f} to {max(at):.0f} %), "
+           f"{three([w['letgo'] for w in with_[name]])} from the start of the rise")
+        r = [r for n_, r in rows if n_ == name][-1]
+        # (what it learned is said, with wide limits: see the note on the seat
+        # in the report of this check)
+        ok(abs(r["seat"] / 16 - rest - S) <= 6 and 16 - 6 <= r["squash"] <= 16 + 2, "c",
+           f"what the key has learned after the taps with drain {d}: seat {r['seat'] / 16 - rest:.1f} counts over "
+           f"rest (played {S}), squash {r['squash']} (played 16), noise {r['noise'] / 16:.2f} counts, spread "
+           f"{r['spread'] / 2} counts, lead {r['lead'] / 4} ms, score {r['score']}, step {r['step']}")
+
+    # (f) options bit 0: off the floor only
+    n = with_["notes"]
+    g1, g2 = gains("floor_only"), gains("both_again")
+    ok(n["set1"] == (RTP, 1) and n["set0"] == (RTP, 0) and n["bad"][0] != RTP and n["bad"][1] != RTP, "f",
+       f"0xBF SET 1 and SET 0 are taken and answered with the option; SET 2 (a bit that is not there) and "
+       f"op 3 are refused")
+    ok(all(w["letgo"] >= 0 for w in with_["floor_only"]) and all(x >= 0 for x in g1), "f",
+       f"options bit 0 set: no let-go during the drain in {len(g1)} taps; rule 1 alone lets go "
+       f"{three(g1)} before the usual rules")
+    ok(all(w["letgo"] < 0 for w in with_["both_again"]), "f",
+       f"options bit 0 cleared: let-go during the drain again, {statistics.mean(g2):.2f} ms earlier "
+       f"(least {min(g2):.2f}) in {len(g2)} taps")
+
+    # (g) forget
+    b4, after = n["forget"]
+    relearn = [r for nm, r in rows if nm == "again"]
+    again_at = next((i + 1 for i, r in enumerate(relearn) if r["flags"] & 1), None)
+    ok(b4["seat"] and b4["flags"] & 1 and after and after["seat"] == 0 and after["score"] == 0 and after["flags"] == 0
+       and after["seats"] == 0 and after["squash"] == 0 and after["wrongs"] == 0 and after["step"] == 2, "g",
+       f"FORGET key {K}: score {b4['score']} / seat {b4['seat'] / 16:.0f} / seats {b4['seats']} -> "
+       f"score {after['score']} / seat {after['seat']} / seats {after['seats']}, step {after['step']}, "
+       f"the slot stays the key's")
+    g = gains("again")
+    ok(again_at is not None and again_at <= N_LEARN and all(x >= 0 for x in g)
+       and all(w["letgo"] < 0 for w in with_["again"][again_at:]), "g",
+       f"it learns again: rule 2 on after {again_at} taps; before that the let-go is "
+       f"{three(g[:again_at or 0])} before the usual rules, after it {three(g[again_at or 0:])}")
+    b4, after = n["forget_all"]
+    ok(b4["flags"] & 1 and after["seat"] == 0 and after["score"] == 0 and after["flags"] == 0, "g",
+       f"FORGET 255 (every key): score {b4['score']} -> {after['score']}, seat {after['seat']}; the "
+       f"2 taps after it let go {three(gains('after_all'))} before the usual rules")
+
+    # (h) the key at work
+    def show(ev):
+        return " ".join(f"{'+' if x else '-'}{t:.2f}" for t, x in ev)
+
+    for (what, kind, b, tr), (_, _, w, _) in zip(base["work"], with_["work"]):
+        be, we = b["ev"], w["ev"]
+        if kind == "same":
+            ok(be == we and b["n"] == 2, "h",
+               f"{what}: down and up at the same scans as without the flag ({show(we)})")
+        elif kind == "sooner":
+            ok(b["n"] == w["n"] == 2 and b["press"] == w["press"] and w["letgo"] <= b["letgo"], "h",
+               f"{what}: down at the same scan, up {b['letgo'] - w['letgo']:.2f} ms earlier "
+               f"(without the flag {show(be)}, with {show(we)})")
+            g = gains("after_quick")
+            r = [r for n_, r in rows if n_ == "after_quick"]
+            print(f"     (h) the 3 taps after that one (drain 15 ms again) let go {', '.join(f'{x:.2f}' for x in g)} ms "
+                  f"before the usual rules; the key's seat then reads "
+                  f"{', '.join(f'{x['seat'] / 16 - rest - S:+.1f}' for x in r)} counts off the played one, spread "
+                  f"{', '.join(str(x['spread'] / 2) for x in r)}, squash {', '.join(str(x['squash']) for x in r)}")
+        elif kind == "again":
+            good = len(be) == len(we) == 4 and [x[1] for x in we] == [True, False, True, False] \
+                and we[0] == be[0] and we[2] == be[2] and we[1][0] < be[1][0] and we[3][0] < be[3][0]
+            ok(good, "h",
+               f"{what} (rise at {tr.rise:.0f} ms, down again from {tr.again:.0f}, second rise at {tr.rise2:.0f}): "
+               f"without the flag {show(be)}; with it {show(we)}" +
+               (f": both presses at the same scan, both let-gos earlier ({be[1][0] - we[1][0]:.2f} and "
+                f"{be[3][0] - we[3][0]:.2f} ms)" if good else ""))
+        elif what == "hover":
+            up = sum(b_[0] - a_[0] for a_, b_ in zip(we[1::2], we[2::2]))
+            ok(we and we[-1][1] is False and len(we) % 2 == 0 and we[-1][0] <= be[-1][0], "h",
+               f"note, not one of the checks: held on the floor, then the stem comes up 40 counts in 4 ms "
+               f"(at {tr.rise:.0f} ms), stays there 150 ms and goes back down. Without the flag {show(be)} "
+               f"(the hold guard keeps it down); with it {show(we)}: up for {up:.1f} ms of the hover")
+        else:
+            up = sum(b_[0] - a_[0] for a_, b_ in zip(we[1::2], we[2::2]))
+            r = n.get("after_work") if (n := with_["notes"]) else None
+            ok(we and we[-1][1] is False and len(we) % 2 == 0 and we[-1][0] <= be[-1][0], "h",
+               f"note, not one of the checks: check_209_hold_emu.py's easing off at the bottom (40 counts up "
+               f"and down again in 2 ms, 20 times in 40 ms from {tr.rise:.0f} ms). Without the flag {show(be)}; "
+               f"with it {len(we)} changes ({(len(we) - 2) // 2} let-gos taken back, up {up:.1f} ms in all): "
+               f"{show(we)}; 0xBF after it: wrongs {r['wrongs']}, score {r['score']}, step {r['step']}")
+
+    # (d) a stiff floor: Q 2
+    p.back(start)
+    teach_bottom(2)
+    Ps = p.snap()
+
+    def stiff_play(flagged, q=2, n_=20):
+        p.back(Ps)
+        if flagged:
+            flag([K], True)
+        p.wait(400)
+        res, rr = [], []
+        for _ in range(n_):
+            tr = tap(S, q, 15)
+            res.append(read(tr, p.play({K: tr})[K]))
+            if flagged:
+                rr.append(Rows(drv).key(K))
+        return res, rr
+
+    sb, _ = stiff_play(False)
+    sw, sr = stiff_play(True)
+    g = [round(b["letgo"] - w["letgo"], 3) for b, w in zip(sb, sw)]
+    on = [i for i, r in enumerate(sr) if r["flags"] & 1 or r["score"] >= 12]
+    fired = [i for i, w in enumerate(sw) if w["letgo"] is None or w["letgo"] < 0]
+    last = sr[-1]
+    ok(not on and not fired and all(x >= 0 for x in g) and all(w["n"] == 2 for w in sw)
+       and [w["press"] for w in sw] == [b["press"] for b in sb], "d",
+       f"Q 2, {len(sw)} taps: rule 2 never on (score at most {max(r['score'] for r in sr)}, flags 0), no "
+       f"let-go during the drain, none later than without the flag; learned squash {last['squash']}, "
+       f"noise {last['noise'] / 16:.2f}, seats {last['seats']}, spread {last['spread'] / 2}")
+    ok(stiff(last), "d", f"after {last['seats']} let-gos the row reads as \"floor too stiff\" by the brief's rule "
+                         f"(squash {last['squash']} * 16 < 6 * {max(8, min(32, last['noise']))} + {last['spread']} * 16)")
+    print(f"     (d) what rule 1 gains there: let-go {three(g[4:])} before the usual rules from the 5th tap on "
+          f"(usual rules: {three([b['letgo'] for b in sb])} after the rise starts; with the flag "
+          f"{three([w['letgo'] for w in sw[4:]])})")
+
+    # (e) dips: the push goes and comes straight back, the key never rises
+    def dips(snap, n_dips, flagged):
+        """-> [(ms up, row after)] per dip, the events of the whole press"""
+        p.back(snap)
+        res = []
+        tr = Track().to(S, DOWN).to(S + 16, PUSH).stay(HOLD)
+        ev = list(p.play({K: tr})[K])
+        t_at = tr.end
+        for _ in range(n_dips):
+            tr = Track()
+            tr.pts = [(0.0, S + 16.0)]
+            tr.to(S, 15).to(S + 16, 5).stay(HOLD)
+            e = p.play({K: tr})[K]
+            r = Rows(drv).key(K) if flagged else None
+            ups = [t for t, x in e if not x]
+            downs = [t for t, x in e if x]
+            res.append((ups[0] if ups else None, downs[0] - ups[0] if ups and downs else None, len(e), r))
+            ev += [(t + t_at, x) for t, x in e]
+            t_at += tr.end
+        tr = Track()
+        tr.pts = [(0.0, S + 16.0)]
+        tr.to(S, 15).to(0, RISE).stay(UP)
+        ev += [(t + t_at, x) for t, x in p.play({K: tr})[K]]
+        return res, ev, (Rows(drv).key(K) if flagged else None)
+
+    for name, snap_w, snap_b, n_dips in (("16", with_["snap"].get("s16"), None, 4),
+                                         ("the most", with_["snap"]["full"], base["snap"].get("full"), 6)):
+        if snap_w is None:
+            ok(False, "e", "the score never read 16 while it learned: no state to dip from")
+            continue
+        p.back(snap_w)
+        r0 = Rows(drv).key(K)
+        res, ev, end = dips(snap_w, n_dips, True)
+        line, good = [], True
+        score, wr, step, on = r0["score"], r0["wrongs"], r0["step"], True
+        off_after = None
+        for i, (at, up, n_ev, r) in enumerate(res):
+            if on:
+                score, wr, step = max(0, score - 4), wr + 1, min(5, step + 1)
+                good &= up is not None and n_ev == 2 and (r["score"], r["wrongs"], r["step"]) == (score, wr, step)
+                on = score > 4
+                good &= bool(r["flags"] & 1) == on
+                if not on:
+                    off_after = i + 1
+                line.append(f"dip {i + 1}: up {at:.2f} ms into the dip, down again after "
+                            f"{up if up is None else round(up, 2)} ms, score {r['score']} wrongs {r['wrongs']} "
+                            f"step {r['step']} flags {r['flags']:#x}")
+            else:
+                # (shadow: it may still count the dip against the key, but the key stays down)
+                good &= n_ev == 0 and r["wrongs"] == wr and not r["flags"] & 1
+                line.append(f"dip {i + 1}: stays down, score {r['score']} wrongs {r['wrongs']}")
+        good &= off_after is not None and ev[-1][1] is False and len(ev) == 2 + 2 * off_after
+        ok(good, "e", f"from score {r0['score']} (step {r0['step']}): " + "; ".join(line)
+           + f" -> the pressure part is off after {off_after} dips; the key ends up")
+    if base["snap"].get("full"):
+        res, ev, _ = dips(base["snap"]["full"], 3, False)
+        ok(len(ev) == 2, "e", f"the same dips without the flag: the key stays down through all of them "
+                              f"({len(ev)} changes in the whole press)")
+
+    # (h) a second key with the flag, both played in turn like A and D; KI is
+    # as the firmware comes (Intent Trigger with its own Rapid Trigger). And a
+    # key with no Rapid Trigger that has the flag
+    def two(flagged, n_=N_LEARN + 4):
+        p.back(P0)
+        if flagged:
+            flag([K, KI, KP], True)
+        p.wait(400)
+        res = {K: [], KI: [], KP: []}
+        for i in range(n_):
+            # KI goes down while K's push drains (a change of direction);
+            # KP is tapped while K is held
+            a, b_, c = tap(S, 16, 15), tap(S, 16, 15, lead=HOLD + 5), tap(S, 16, 15, lead=40, hold=60)
+            ev = p.play({K: a, KI: b_, KP: c})
+            for k, tr in ((K, a), (KI, b_), (KP, c)):
+                res[k].append(read(tr, ev[k]))
+        return res, (Rows(drv) if flagged else None)
+
+    tb, _ = two(False)
+    tw, rr = two(True)
+    for k, what in ((K, "plain Rapid Trigger 0.1 mm"), (KI, "as the firmware comes")):
+        g = [round(b["letgo"] - w["letgo"], 3) for b, w in zip(tb[k], tw[k])]
+        r = rr.key(k)
+        ok(r is not None and r["flags"] & 1 and all(x >= 0 for x in g) and all(x > 0 for x in g[N_LEARN:])
+           and all(w["n"] == 2 for w in tw[k]) and [w["press"] for w in tw[k]] == [b["press"] for b in tb[k]], "h",
+           f"two flagged keys played in turn, key {k} ({what}): score {r and r['score']}, flags "
+           f"{r and r['flags']:#x}; presses at the same scans, no let-go later, the last {len(g) - N_LEARN} "
+           f"let go {three(g[N_LEARN:])} before the usual rules (usual: "
+           f"{three([b['letgo'] for b in tb[k]])} after the rise starts)")
+    r = rr.key(KP)
+    ok([b["ev"] for b in tb[KP]] == [w["ev"] for w in tw[KP]] and all(b["n"] == 2 for b in tb[KP])
+       and (r is None or (r["seats"] == 0 and r["score"] == 0)), "h",
+       f"key {KP}, no Rapid Trigger (rt_down 0), flagged: {len(tw[KP])} taps change at the same scans as "
+       f"without the flag" + (f"; its slot has learned nothing (seats {r['seats']})" if r else "; it has no slot"))
+
+    # (i) nine keys flagged: eight slots, the ninth as without the flag
+    nine = drv.nine + [K]
+    p.back(P0)
+    flag(nine, True)
+    p.wait(400)
+    got = Rows(drv)
+    res = []
+    for _ in range(N_LEARN):
+        tr = tap(S, 16, 15)
+        res.append(read(tr, p.play({K: tr})[K]))
+    same = [1 for b, w in zip(base["learn"], res) if b["ev"] != w["ev"]]
+    want = sorted(nine)[:drv.slots]
+    ok(got.keys() == want and Rows(drv).key(K) is None and not same, "i",
+       f"{len(nine)} keys flagged ({sorted(nine)}): slots for {got.keys()} (INFO [31] = {info[31]}); "
+       f"key {K} has none and its {len(res)} taps change at the same scans as with no flag ({len(same)} differ)")
+    if len(nine) > drv.slots:
+        flag([want[0]], False)
+        p.wait(400)
+        got2 = Rows(drv)
+        ok(got2.keys() == sorted(nine)[1:drv.slots + 1], "i",
+           f"the flag of key {want[0]} taken off: within 0.4 s the slots are {got2.keys()}")
+
+    # (j) the work of a scan: the instructions of matrix_scan for one reading
+    # of every key, from the same state with the flag and with it taken off
+    def cost(unflag, held, n=40):
+        p.back(with_["snap"]["full"])
+        if unflag:
+            flag([K], False)
+        p.wait(400)
+        over = [0] * drv.nkeys
+        if held:
+            p.play({K: Track().to(S, DOWN).to(S + 16, PUSH).stay(100)})
+            over[K] = S + 16
+        return drv.count_scans(over, n), drv.pressed(K), bool(Rows(drv).key(K))
+
+    if drv.count_scans([0] * drv.nkeys, 1) is not None:
+        idle0, _, s0 = cost(True, False)
+        idle1, _, s1 = cost(False, False)
+        held0, p0, _ = cost(True, True)
+        held1, p1, _ = cost(False, True)
+        us = drv.insn_us
+        more = held1 - held0
+        ok(p0 and p1 and s1 and not s0 and more < 0.02 * held0 + 150 and abs(idle1 - idle0) < 0.01 * idle0 + 40, "j",
+           f"instructions of one scan of every key (mean of 40): nothing pressed {idle0:.0f} with no flag, "
+           f"{idle1:.0f} with key {K} flagged and learned ({idle1 - idle0:+.0f}); key {K} held on the floor "
+           f"{held0:.0f} with no flag, {held1:.0f} with ({more:+.0f} = {more * us:+.2f} us of the processor's "
+           f"time, {100 * more * us / drv.scan_us:+.2f} % of a {drv.scan_us} us scan)")
+
+    print(f"{count[0] - len(fails)} of {count[0]} checks passed" + (f"; FAILED: {sorted(set(fails))}" if fails else ""))
+    return len(fails)

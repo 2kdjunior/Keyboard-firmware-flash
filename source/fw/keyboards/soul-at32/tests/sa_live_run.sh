@@ -28,7 +28,7 @@ case "${WIRING:-ml2}" in ml2 | fun60* | x68* | slow | m1v5 | w669 | n32h | m480)
     { tail -n 3 "$OUT/flags.log" >&2; exit 1; }
   KEYS=$(python3 -c "import json;print(json.load(open('$J'))['keyboard']['num_keys'])")
   DRIVER=$(python3 -c "import json;print(json.load(open('$J'))['hardware']['driver'])")
-  for f in ${MATRIX:-fw/src/matrix.c} fw/src/soul.c core/soul_core.c \
+  for f in ${MATRIX:-fw/src/matrix.c} fw/src/soul.c fw/src/soul_plus.c core/soul_core.c core/soul_rtp.c \
            fw/src/eeconfig.c fw/src/soul_live.c fw/src/soul_events.c \
            $T/${TEST:-sa_live_test}.c; do
     cc ${CFLAGS:-} -O2 -g -std=gnu17 -w -DLIVE_BOARD=1 -DLIVE_BOARD_KEYS=$KEYS \
@@ -66,7 +66,7 @@ case "${WIRING:-ml2}" in w669 | n32h | m480 | m1v5) D="$D -DANALOG_HAS_SCAN_US=1
 case "${WIRING:-ml2}-${LOCK:-1}" in ml2-1 | m1v5-1 | w669-1)
   D="$D -DMATRIX_REPORT_FIRST=1 -DMATRIX_LIVE_POLL=1 -DSA_USB_LOCK=1" ;;
 esac
-for f in ${MATRIX:-fw/src/matrix.c} fw/src/soul.c core/soul_core.c fw/src/eeconfig.c \
+for f in ${MATRIX:-fw/src/matrix.c} fw/src/soul.c fw/src/soul_plus.c core/soul_core.c core/soul_rtp.c fw/src/eeconfig.c \
          fw/src/soul_live.c fw/src/soul_events.c $T/${TEST:-sa_live_test}.c; do
   cc ${CFLAGS:-} -O2 -g -std=gnu17 $D -include $T/sa_holds_config.h \
     -I fw/hardware/at32f405xx -I fw/keyboards/soul-at32 -I fw/include \
