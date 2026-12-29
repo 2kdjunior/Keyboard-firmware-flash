@@ -738,8 +738,27 @@ class Scenario:
         t = self.taps(G, 1 if quick else 2)
         dp, dl = same(t, G)
         good, words = exact(G)
+        again = ""
+        if all(x.whole for x in t) and good and (dp > tol or dl > tol):
+            # Two taps against three from the start of the run cannot tell where
+            # the same tap lands up to 3 ms apart by itself (soul-any-gd32f303-small:
+            # +2.97 .. +6.18 without the flag). Like with like then: more taps with
+            # the flag, the flag off, as many without it right away.
+            first = t
+            t = t + self.taps(G, 4)
+            good, words = exact(G)
+            self.flags(G, [rig.command(0xC1, rig.profile, G)[1] & ~F_RTP])
+            self.wait(300)
+            self.apart_from_rules(G)
+            fresh = self.taps(G, len(t))
+            v, r = [x.letgo for x in t if x.letgo is not None], [x.letgo for x in fresh]
+            dp = apart([x.press for x in t], [x.press for x in fresh], sd)
+            dl = apart(v, r, max(0.1, spread([v, r])))
+            again = (f"; the first {len(first)} taps ({both(first)}) were off the taps from the start of the run "
+                     f"({both(ref[G])}), so {len(fresh)} more without the flag right after: {both(fresh)}")
+            t = t + [x for x in fresh if not x.whole]         # (a tap that is not whole fails below)
         ok("g", all(x.whole for x in t) and dp <= tol and dl <= tol and good,
-           f"a key without Rapid Trigger with the flag (it has a slot): {both(t)}; without the flag {both(ref[G])}{words}")
+           f"a key without Rapid Trigger with the flag (it has a slot): {both(t)}; without the flag {both(ref[G])}{words}{again}")
 
     def table(self):
         return " ".join(f"{c}:{'ok' if all(v) else 'FAIL'}" for c, v in sorted(self.letters.items()))
