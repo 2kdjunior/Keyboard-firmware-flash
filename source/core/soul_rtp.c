@@ -356,10 +356,11 @@ static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
     if (!stiff && level < s->low)
       s->low = level;
     // (ticks: a quarter ms)
-    // (the short check is for a key that has learned its floor is stiff.
-    // On one whose floor gives, the stiff floor's way is taken while a hold
-    // is not known well yet, and that call comes early in the let-go)
-    const bool quick = stiff && s->squash < RTP_STIFF_SURE;
+    // (the short check is for a key whose seats lie close, as rule 1 asks:
+    // its floor is stiff, and the call comes as the stem is about to leave.
+    // Where they lie far apart the stiff floor's way is taken because the
+    // seat is not known, and that call can come early in the let-go)
+    const bool quick = stiff && s->spread <= RTP_SPREAD_MAX;
     const uint32_t least = 4u * (quick ? RTP_CHECK_STIFF_MS : RTP_CHECK_MIN_MS);
     uint32_t check = 2u * s->lead + (quick ? 16u : 32u);
     check = !s->lead || check > 4u * RTP_CHECK_MAX_MS ? 4u * RTP_CHECK_MAX_MS

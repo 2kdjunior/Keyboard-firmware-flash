@@ -432,9 +432,9 @@ int main(void) {
   // strength, holds from 30 ms, a push that goes in 2 to 27 ms. Some of these
   // holds are not known well, so their call is made the stiff floor's way and
   // comes early in the let-go. With the stiff floor's short check such a call
-  // was taken back while the push was still going (4 of these taps): the long
-  // check is for every key that has not learned a stiff floor. One is left,
-  // where the push takes 27 ms to go and the long check is over first)
+  // was taken back while the push was still going (4 of these taps): the
+  // short check is only for a key whose seats lie close. One is left, where
+  // the push takes 27 ms to go and the long check is over first)
   int deep_back = 0, deep_n = 0;
   for (int k = 0; k < 24; k++) {
     static const double sds[] = {0.5, 1.0, 1.5, 2.0};

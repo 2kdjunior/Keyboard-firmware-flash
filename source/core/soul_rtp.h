@@ -108,9 +108,8 @@
 #define RTP_SWAY_MIN 15
 #define RTP_SWAY_FIRST 64
 // A key that has learned a squash under this (counts) has a stiff floor
-// however quiet it is. There one hold that reads enough for the share still
-// lets go on no less than RTP_STIFF_MEAN sways, and only there a call made
-// the stiff floor's way has the short check (RTP_CHECK_STIFF_MS)
+// however quiet it is: there one hold that reads enough for the share still
+// lets go on no less than RTP_STIFF_MEAN sways
 #define RTP_STIFF_SURE 4
 // After a pressure let-go: the push is back when the reading has come back by
 // this share of the squash (sixteenths), at least RTP_BACK_MIN
@@ -139,7 +138,9 @@
 #define RTP_SEATS_STIFF 16
 // The check time after a pressure let-go: twice what it usually leads by
 // and 8 ms, within these (ms). On a stiff floor the call comes as the stem is
-// about to leave: twice the lead and 4 ms, from RTP_CHECK_STIFF_MS
+// about to leave: twice the lead and 4 ms, from RTP_CHECK_STIFF_MS. (Only
+// where the seats lie within RTP_SPREAD_MAX: a call made the stiff floor's
+// way because the seat is not known has the long check)
 #define RTP_CHECK_MIN_MS 16u
 #define RTP_CHECK_MAX_MS 40u
 #define RTP_CHECK_STIFF_MS 6u
