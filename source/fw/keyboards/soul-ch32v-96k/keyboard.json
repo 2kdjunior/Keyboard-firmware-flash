@@ -846,6 +846,8 @@
   "_soul": {
     "pins_verified": false,
     "at32_universal": true,
+    "size_opt": ["soul_finder", "soul_wiring", "commands", "eeconfig", "migration", "wear_leveling", "soul_events", "soul_live", "xinput", "usb_descriptors"],
+    "defines": {"SOUL_ROOM": "1"},
     "ldscript": "ch32v30x-soul.ld",
     "ch32v": {
       "app_origin": "0x0",

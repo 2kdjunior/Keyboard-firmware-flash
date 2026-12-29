@@ -444,7 +444,7 @@ NO_LIVE = {"keychron-q0he-encoder": "five columns are read in 140 us as it is"}
 
 
 # Boards with too little RAM for it unless the default profile shares its memory
-SCRATCH_NOISE = ("keychron-q6he-iso", "keychron-q6he-jis")
+SCRATCH_NOISE = ("keychron-q6he-ansi", "keychron-q6he-iso", "keychron-q6he-jis")
 
 
 def live_lines(t: dict) -> list[str]:

@@ -1,10 +1,13 @@
-# Every setting adjusts itself (Soul HE 4.0.0: Soul 2.18, Soul AT32 1.21.0, 2026-12-28)
+# Every setting adjusts itself (Soul HE 4.0.0: Soul 2.18, Soul AT32 1.21.0, 2026-12-29)
 
 It holds everything of 3.3.0 (`CHANGES-3.3.md`). New is the firmware, and what the program shows of it.
 
 Asked for: "all settings that the user enables to change automatically whilst they are playing, like what lowest
 point does but for every setting", Lowest point mode that "records the data from all key presses" and always tends
-"towards a lower actuation point", and Always reading "the best it can possibly be".
+"towards a lower actuation point", Always reading "the best it can possibly be", and Rapid Trigger +.
+
+Three parts, built side by side and joined here: the learner (this document), always reading and the setup file
+(`ALWAYS-READING.md`), and Rapid Trigger + (`RAPID-TRIGGER-PLUS.md`).
 
 **Nothing here has run on a real keyboard.** Every number comes from made-up players on a PC (a model of a finger
 and a noisy sensor, not recordings of people), or from the real firmware image in an emulator.
@@ -28,6 +31,11 @@ and a noisy sensor, not recordings of people), or from the real firmware image i
   X68 HE 1.69 to 1.51. It is kept with the other learned values.
 - **Held keys leave the readings to the key that moves.** Two other keys held, Rapid Trigger 0.1 mm, 150 mm/s:
   the X68 HE lets go after 0.20 ms (was 1.01) and presses again after 0.25 ms (was 1.50).
+- **Rapid Trigger +: a held key lets go when your finger eases off it, before the key has risen.** A switch per
+  key under Rapid Trigger, off until you turn it on, for up to 8 keys of a profile. Never later than Rapid Trigger
+  alone. Made-up finger on the real MAD68 HE and X68 HE files in an emulator: 6.5 ms sooner when the push goes in
+  15 ms, 4 ms sooner when it goes in 8 ms, where the floor under the key gives enough. Whether a real floor does
+  is not known: the new Pressure check (Test > Check keys) measures it.
 - **The key finder moved into a setup file** on the three fullest keyboard files (MAD Light 60 HE and the other
   MadLions V2, RongYuan case-free, W669). It runs once, when Soul is put on a keyboard; the everyday file is the
   one you play with. That freed the 7 KB all of the above needed.
@@ -110,8 +118,39 @@ and `W669.md`.
   it find the keys, and follows with the everyday file. An update of a keyboard that already knows its keys
   takes the everyday file alone. The everyday file refuses the finder; the program knows which one a keyboard has.
 
+## Rapid Trigger +
+
+All of it is in `RAPID-TRIGGER-PLUS.md`: what it is, how to use it, what is proven, the protocol (command `0xBF`,
+key flag bit 3, INFO bytes 30 and 31).
+
+- Each key with the switch learns by itself in about 13 let-gos, in the keyboard's memory only. It forgets when
+  the keyboard loses power. A wrong call (you ease off and push again) puts the key down again and makes that key
+  stricter.
+- It runs after the learner in the scan, so the learner goes by what the usual rules decided, and a key that lets
+  go early by pressure is not taken for a bouncing finger. Fn + K (forget what a key learned) forgets it too.
+- A locked profile stops its learning as it stops the learner's. The key still works.
+- Left out, no room: the Soul for any N32G43x keyboard (its small Soul has it) and the small Soul for the
+  AT32F405. The program hides the switch there.
+
+## Room
+
+With all three parts in, 6 of the 87 files no longer fitted. None lost a feature for it:
+
+| File | Short by | What gave |
+|---|---|---|
+| Soul for any AT32F405 keyboard | 12 bytes of flash | two parts that read no keys are built for size |
+| RongYuan case-free (X68 HE and others) | 96 bytes | three such parts |
+| MAD Light 60 HE start-up test file | 648 bytes | built like the everyday file |
+| CH32V, 96 KB RAM | 2,120 bytes | built like the other CH32V files with a maker's updater |
+| MCHOSE (research file, not offered) | 1,280 bytes | six more such parts |
+| Keychron Q6 HE ANSI | 448 bytes of RAM | the default profile is made in the memory of the measured noise, as on the ISO and JIS files |
+
+Least room left now: MCHOSE 100 bytes, MAD Light 60 HE 656, RongYuan case-free 856, W669 1,484. The next
+firmware feature needs room made first on those.
+
 ## The program
 
+- Actuation has the Rapid Trigger + switch under Rapid Trigger, and Test > Check keys has the Pressure check.
 - Key Print > Lowest point mode has the new switch, with one line under it. The table of keys shows three more
   columns: "Lets go after", "Usual depth" and "Why not lower" (on trial, held by a brush, held by a resting finger,
   held by the finger's bounce, at its lowest, or how many clean presses are left).
@@ -133,6 +172,10 @@ A second, independent read of the learner's firmware code and the firmware's own
 anything was built for release:
 
 - A locked profile still let a key's let-go distance grow. Locked now changes nothing.
+- In a locked profile a key's 32nd clean press still noted "on trial", so one shallow press after the lock took a
+  step back the key had never taken. Found by playing the MAD68 HE file in the emulator.
+- A plain key set under 0.2 mm fired at 0.2 mm with the switch on, and a key set lower after the switch came on
+  did not follow. Found the same way.
 - The misclick and "missed it" keys did not reach a key that adjusts itself outside Lowest point mode.
 - The misclick key pressed on the keyboard never found a key that had fired without an early press: its own
   press, and Fn's before it, took that key's place in the record. Only the same command sent by the program worked.
@@ -149,3 +192,5 @@ Everything. In this order it would tell the most:
 3. Unplug and plug in: are the learned values still there (Show what each key learned)?
 4. MAD Light 60 HE, a MadLions V2, a RongYuan case-free keyboard or a W669: does the update from 3.3.0 keep the
    key setup, and does a fresh install find the keys with the setup file and then follow with the everyday one?
+5. The Pressure check (Test > Check keys): does the floor under your keys give enough for Rapid Trigger +, and
+   does a key with the switch let go sooner without ever letting go by itself?

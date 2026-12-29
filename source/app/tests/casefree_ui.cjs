@@ -194,7 +194,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
           const files = window.__soulFiles ??= await Promise.all(ml.files.map(async (f) => new Uint8Array(await (await fetch("/firmware/soul-at32/" + f)).arrayBuffer())));
           if (files.some((f) => same(chip.subarray(0x10000), f))) soulBoots(1, () => add(updater()));
           else if (same(chip.subarray(0x10000), img)) { window.__log.push("stock-back"); add(stock()); }
-          else if (same(chip.subarray(0x10000), testBytes ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-ML2-test-v1.20.0.bin")).arrayBuffer()))) {
+          else if (same(chip.subarray(0x10000), testBytes ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-ML2-test-v1.21.0.bin")).arrayBuffer()))) {
             // The start-up test build: Soul comes up, or the updater again after ml.away ms
             window.__log.push("test-build");
             if (ml.away) later(ml.away, () => add(updater())); else soulBoots(1, () => add(updater()));
@@ -246,7 +246,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
             ack = [0xab, 0xc2, 0, 0, good ? 0x55 : 0xaa];
             if (good) later(300, async () => {
               drop(d);
-              soulSlice ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-RY-v1.20.0.bin")).arrayBuffer());
+              soulSlice ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-RY-v1.21.0.bin")).arrayBuffer());
               const at = chip.subarray(0x5000);
               if (same(at, soulSlice)) soulBoots(2, () => { chip.fill(0xff, 0x5000, 0x28000); add(updater()); });
               else if (same(at, stockSlice)) { window.__log.push("stock-back"); add(normal()); }

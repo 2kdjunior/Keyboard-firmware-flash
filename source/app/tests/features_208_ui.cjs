@@ -43,7 +43,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1300, height: 900 }, acceptDownloads: true });
   const page = await open(context);
-  ok(/2\.17/.test(await page.textContent("#devfw")), "pretend keyboard says firmware 2.17");
+  ok(/2\.18/.test(await page.textContent("#devfw")), "pretend keyboard says firmware 2.18");
 
   // Travel graph
   await tab(page, "live");

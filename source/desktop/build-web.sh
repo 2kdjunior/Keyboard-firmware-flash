@@ -18,7 +18,7 @@ mkdir -p web/ui && cp ../app/ui/*.css web/ui/
 # Geist fonts (SIL Open Font License) so the pages look the same offline
 mkdir -p web/fonts && cp ../app/fonts/*.woff2 ../app/fonts/OFL-Geist.txt web/fonts/
 mkdir -p web/firmware/soul-v1 && cp ../app/firmware/soul-v1/*.bin web/firmware/soul-v1/
-cp ../app/firmware/Soul68HE-v2.17.bin web/firmware/Soul68HE-v2.17.bin
+cp ../app/firmware/Soul68HE-v2.18.bin web/firmware/Soul68HE-v2.18.bin
 mkdir -p web/firmware/soul-at32 && cp ../app/firmware/soul-at32/*.bin web/firmware/soul-at32/
 # Soul Instant 68, the self-built keyboard (tools/bundle_instant.py)
 mkdir -p web/firmware/soul-instant && cp ../app/firmware/soul-instant/*.bin web/firmware/soul-instant/

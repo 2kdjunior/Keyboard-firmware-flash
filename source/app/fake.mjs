@@ -49,9 +49,9 @@ import { fake210 } from "./fake210.mjs";
 // and W/S switch timing (PAIRS) follows the real presses while recording.
 
 // THE ONE PLACE that says which firmware a pretend keyboard has when none is
-// asked for. "" = the newest before 4.0 (what the bundled firmware is today:
-// the update bar's page tests compare with it). "4.0" = with Rapid Trigger +.
-export const FAKE_DEFAULT_FW = "";
+// asked for. "4.0" = with Rapid Trigger +, what the bundled firmware is
+// (Soul 2.18). "" = the newest before 4.0.
+export const FAKE_DEFAULT_FW = "4.0";
 // The floor of a pretend key when nothing else is said (counts per unit of force)
 export const FAKE_FLOOR_GIVE = 14;
 

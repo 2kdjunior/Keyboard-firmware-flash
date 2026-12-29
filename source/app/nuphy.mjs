@@ -63,7 +63,7 @@ export const NUPHY_MODELS = {
 };
 
 // The Soul build for the Air75 HE (made by fw/, bundled in app/firmware/nuphy)
-export const FIRMWARE_NUPHY = { version: "2.17", file: "firmware/nuphy/Soul-NuPhy-Air75HE-v2.17.bin", name: "Soul NuPhy Air75 HE" };
+export const FIRMWARE_NUPHY = { version: "2.18", file: "firmware/nuphy/Soul-NuPhy-Air75HE-v2.18.bin", name: "Soul NuPhy Air75 HE" };
 export const STOCK_ARCHIVE = "https://github.com/LOVECHEN/nuphy-firmware";
 export const STOCK_ARCHIVE_AIR75HE = "https://github.com/LOVECHEN/nuphy-firmware/releases/tag/official-air75-he";
 export const NUPHY_UPDATER = "https://www.nuphy.io/en-US/firmwareUpdate";

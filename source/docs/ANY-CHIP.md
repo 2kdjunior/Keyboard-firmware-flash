@@ -13,11 +13,11 @@ USB with unknown wiring and answered the key finder.
 
 | Chip | Image | Start address | Limits | How it gets on | Checked | Not proven |
 |---|---|---|---|---|---|---|
-| Artery AT32F402 / F405 | `any/at32f405` 129 KB, small 63 KB | any, in steps of 512 bytes | 192 KB flash (small: 128 KB), 96 KB RAM, 110 keys | maker's updater, chip's ROM recovery, probe | emulator at 0x08005200 and 0x08010000 | each maker's bootloader |
-| STM32F405 / F407, Geehy APM32F405 / F407 | `any/stm32f405` 105 KB, small 60 KB | any sector start | 512 KB flash, 128 KB RAM, 110 keys | the same | emulator at 0x08004000 and 0x08020000 | Geehy's fast USB part is not used: 1000 Hz only |
-| STM32F401 / F411 | `any/stm32f401` 104 KB, small 60 KB | any sector start | 512 KB flash (not the 256 KB ones), 110 keys | the same | emulator at 0x08004000 and 0x08020000 | - |
-| GigaDevice GD32F303 | `any/gd32f303` 95 KB, small 61 KB | any 2 KB page | 256 KB flash, 48 KB RAM, 110 keys, 1 profile, 2 layers | maker's updater, probe (first 512 KB) | emulator at 0x08004000 and 0x0800A000 | the search for the USB pull-up pin, and USB on the inner oscillator |
-| Nations N32G432 / G435 | `any/n32g43x` 94 KB, small 60 KB | any 2 KB page | 128 KB flash, 32 KB RAM, **61 keys**, 1 profile, 2 layers | maker's updater, probe | emulator at 0x08002000 and 0x08004000 | USB on the inner oscillator |
+| Artery AT32F402 / F405 | `any/at32f405` 135 KB, small 63 KB | any, in steps of 512 bytes | 192 KB flash (small: 128 KB), 96 KB RAM, 110 keys | maker's updater, chip's ROM recovery, probe | emulator at 0x08005200 and 0x08010000 | each maker's bootloader |
+| STM32F405 / F407, Geehy APM32F405 / F407 | `any/stm32f405` 111 KB, small 63 KB | any sector start | 512 KB flash, 128 KB RAM, 110 keys | the same | emulator at 0x08004000 and 0x08020000 | Geehy's fast USB part is not used: 1000 Hz only |
+| STM32F401 / F411 | `any/stm32f401` 110 KB, small 62 KB | any sector start | 512 KB flash (not the 256 KB ones), 110 keys | the same | emulator at 0x08004000 and 0x08020000 | - |
+| GigaDevice GD32F303 | `any/gd32f303` 101 KB, small 63 KB | any 2 KB page | 256 KB flash, 48 KB RAM, 110 keys, 1 profile, 2 layers | maker's updater, probe (first 512 KB) | emulator at 0x08004000 and 0x0800A000 | the search for the USB pull-up pin, and USB on the inner oscillator |
+| Nations N32G432 / G435 | `any/n32g43x` 93 KB, small 62 KB | any 2 KB page | 128 KB flash, 32 KB RAM, **61 keys**, 1 profile, 2 layers | maker's updater, probe | emulator at 0x08002000 and 0x08004000 | USB on the inner oscillator |
 | Nations N32H487 / H488 | `any/soul-n32h` | only 0x08008000 | 512 KB flash | Nations box; the probe can save it and put the save back | that build's own emulator test | how the probe recognises it: no ID word is published |
 | Nuvoton M480 | `any/soul-m480` | only 0 | 512 KB flash | "Open the case once" box | own emulator test | see `NUVOTON.md` |
 | WCH CH32V303 / V305 / V307 | `any/soul-ch32v*` (4 files) | 0x08000000, 0x08004000, 0x08005000 | 192 KB flash, 64 or 96 KB RAM | "Open the case once" box | own emulator test | see `CH32V.md` |
@@ -39,11 +39,11 @@ sources (`fw/keyboards/soul-any-<chip>-small`). Sizes in bytes:
 
 | Chip | Full | Small |
 |---|---|---|
-| AT32F402 / F405 | 131952 | 64764 |
-| STM32F405 / F407 | 107020 | 61844 |
-| STM32F401 / F411 | 106660 | 61240 |
-| GD32F303 | 97364 | 62436 |
-| N32G43x | 96036 | 61568 |
+| AT32F402 / F405 | 138740 | 64816 |
+| STM32F405 / F407 | 113420 | 64144 |
+| STM32F401 / F411 | 113068 | 63592 |
+| GD32F303 | 103808 | 64668 |
+| N32G43x | 95276 | 63844 |
 
 **It keeps** Intent Trigger, Rapid Trigger, Key Print, SOCD, remapping,
 Tap-Hold, Toggle, the key finder on the keyboard, the self-running scan and

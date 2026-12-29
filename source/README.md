@@ -10,6 +10,7 @@ in emulators and with pretend keyboards only: read `docs/NOT-TESTED.md`.
 | `../firmware/` | the Soul 68 HE file for the MadLions web updater |
 | `docs/CHANGES-3.2.0.md` | **what 3.2.0 changed**: the repairs after an outside check of 3.1.1, one line each with its test |
 | `docs/BLIND-TEST.md` | the Blind test: how it works, how sure it is, what it can't find |
+| `docs/CHANGES-4.0.md` | **what 4.0.0 changed**: every switched-on setting adjusts itself while you play, the new Lowest point learner, always reading that learns each key, Rapid Trigger +, the setup file; numbers, what got worse, what is unproven |
 | `docs/RAPID-TRIGGER-PLUS.md` | Rapid Trigger + (4.0): a held key lets go when the finger eases off, before the key rises. What it is, how to use it, what is proven and what is not, the protocol |
 | `docs/CHANGES-3.3.md` | **what 3.3.0 changed**: less delay (the key filter, early presses, always reading on nearly every keyboard, 8000 Hz in one press), the audit's firmware faults; before and after, and what is unproven |
 | `docs/ALWAYS-READING.md` | which keyboards have always reading, which don't, and why |
@@ -230,7 +231,7 @@ The guide (pictures with pretend keyboards, then the PDF):
 
 By hand, one at a time:
 
-    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.17.bin
+    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.18.bin
     make -C core test
     cp build/mad68he-limited/firmware.bin build/mad68he-limited/raw.bin
     python3 fw/keyboards/mad68he-limited/tests/check_mad68_emu.py build/mad68he-limited/firmware.elf
