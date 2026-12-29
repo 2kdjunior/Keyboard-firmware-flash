@@ -169,12 +169,23 @@ const A = 31, D = 33;
   const count = (t, part) => t.split(part).length - 1;
   // Rapid Trigger + as the keyboard holds it: its option, and what each key with the switch has learned
   const rtpState = () => page.evaluate(() => { const st = window.pretendKeyboard.st; return JSON.stringify([st.rtp.opts, st.rtp.rows.map((r) => [...r])]); });
-  const help = async () => { await page.click('[popovertarget="h-floor"]'); await page.waitForTimeout(100); const t = await page.$eval("#h-floor", (e) => (e.matches(":popover-open") ? e.innerText : "")); await page.keyboard.press("Escape"); await page.waitForTimeout(100); return t; };
+  // The "?" of the check's row, opened. (The row is drawn again when the page has asked the keyboard what it
+  // has, a moment after it is connected, and a note that is open then goes with the old row: so it is opened
+  // until it stays, for up to 5 s, and the last one counts.)
+  const help = async (want) => {
+    let t = "";
+    for (let n = 0; n < 10 && !want.test(t); n++) {
+      await page.click('[popovertarget="h-floor"]'); await page.waitForTimeout(150);
+      t = await page.$eval("#h-floor", (e) => (e.matches(":popover-open") ? e.innerText : ""));
+      await page.keyboard.press("Escape"); await page.waitForTimeout(350);
+    }
+    return want.test(t);
+  };
 
   // 4.1: the pressure part works on a stiff floor too
   await open("?pretend=4.1");
   ok(await page.evaluate(() => window.pretendKeyboard.rtp.stiff) && /Soul firmware 2\.19/.test(await page.textContent("#devfw")), "pretend 4.1 (Soul 2.19): its pressure part works on a stiff floor too");
-  ok(/It sees that best when the floor under the key gives a little\./.test(await help()), "the ? no longer says it can only see it when the floor gives");
+  ok(await help(/It sees that best when the floor under the key gives a little\./), "the ? no longer says it can only see it when the floor gives");
   // A has the switch and has learned something (a stiff floor, the pressure part on): the check must leave that alone
   await page.click('.tabs button[data-tab="keys"]'); await page.click('[data-sel="none"]');
   await (await page.evaluateHandle(() => [...document.querySelectorAll("#kb .k")].find((d) => d.querySelector(".lab").textContent === "A"))).click();
@@ -206,7 +217,7 @@ const A = 31, D = 33;
   // 4.0: what 4.0 said
   await open("?pretend=4.0");
   ok(await page.evaluate(() => !!window.pretendKeyboard.rtp && !window.pretendKeyboard.rtp.stiff) && /Soul firmware 2\.18/.test(await page.textContent("#devfw")), "pretend 4.0 (Soul 2.18): Rapid Trigger +, and a stiff floor has the off-the-floor part only");
-  ok(/It can only see that when the floor under the key gives a little\./.test(await help()), "the ? says so");
+  ok(await help(/It can only see that when the floor under the key gives a little\./), "the ? says so");
   await floor({ give: 1, keys: { [D]: { give: 8, noise: 4 } } });
   await page.click("#pcgo"); await result();
   t = await text();
@@ -217,7 +228,8 @@ const A = 31, D = 33;
   await page.click("#pcclose");
   // a 4.1 file built without the stiff floor's way reads as 4.0 here too (its ? says which words a check would use)
   await open("?pretend=4.1&rtstiff=0");
-  ok(await page.evaluate(() => !!window.pretendKeyboard.rtp && !window.pretendKeyboard.rtp.stiff) && /Soul firmware 2\.19/.test(await page.textContent("#devfw")) && /It can only see that when the floor under the key gives a little\./.test(await help()),
+  await page.waitForTimeout(2000);   // (so that it is the row as drawn once the keyboard has said what it has)
+  ok(await page.evaluate(() => !!window.pretendKeyboard.rtp && !window.pretendKeyboard.rtp.stiff) && /Soul firmware 2\.19/.test(await page.textContent("#devfw")) && await help(/It can only see that when the floor under the key gives a little\./),
     "pretend 4.1 built without it (Soul 2.19): the 4.0 words");
   ok(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.join(" / ") : ""));
 
