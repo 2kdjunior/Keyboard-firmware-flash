@@ -1,9 +1,15 @@
 // Rapid Trigger + on the Actuation page (rtplus.mjs) with the pretend
-// keyboard. Today's firmware and older: no switch, no option. ?pretend=4.0:
+// keyboard. Firmware without it: no switch, no option. ?pretend=4.1:
 // the switch, what it saves (flag bit 3, the key's other flags kept), the
 // reasons it is greyed out, the line that says what the key has learned (the
-// test writes the key's row with window.pretendKeyboard.rtp.set), Forget,
-// "Off the floor only", and the limit of 8 keys, and of 2 with &rtslots=2.
+// test writes the key's row with window.pretendKeyboard.rtp.set), on a floor
+// that gives enough and on a stiff one, Forget, "Off the floor only", and the
+// limit of 8 keys. ?pretend=4.0, and a 4.1 file built without the stiff
+// floor's way (&rtstiff=0): a stiff floor has the line it had in 4.0.
+// ?pretend=4.0&rtslots=2: the limit of 2 keys.
+// Every page names its firmware, so nothing here depends on FAKE_DEFAULT_FW.
+// (A page whose firmware is older than the bundled one shows the update bar
+// at the top; nothing here goes by where things are on such a page.)
 // usage: node rtplus_ui.cjs   (app served on 127.0.0.1:$PORT by app/run.py)
 const { chromium } = require("playwright");
 let fails = 0;
@@ -45,10 +51,24 @@ const A = 31, D = 33;   // the pretend keyboard's A and D
     await page.waitForTimeout(150);
   };
 
-  // ---- Today's firmware, and an older one: nothing of it shows. (The pretend
-  // keyboard as it comes is today's too, until FAKE_DEFAULT_FW in fake.mjs says 4.0)
-  const { FAKE_DEFAULT_FW } = await import("../fake.mjs");
-  for (const q of ["?boxes&pretend=3.3", "?boxes&pretend=2.28", ...(FAKE_DEFAULT_FW === "4.0" ? [] : ["?boxes"])]) {
+  // What the keyboard answers to a read of 0xBF: its options byte as it is, bit 7 and all
+  const optionsByte = (page) => page.evaluate(async () => (await window.pretendKeyboard(Uint8Array.from({ length: 64 }, (_, i) => (i ? 0 : 0xbf))))[2]);
+  // A key with the switch on and saved, on a fresh page
+  const withA = async (query) => {
+    const page = await open(query);
+    await pick(page, "A"); await page.check("#rtp"); await save(page, /Saved 1 key /);
+    await lineIs(page, /^Learning this key: let go of it a few times\.$/);
+    return page;
+  };
+  const LITTLE = "This key's floor gives little, so the pressure part can only see the last moment before the key rises and gains less than on a floor that gives.";
+  const OLD = "This key's floor gives too little for the pressure part. The off-the-floor part still works.";
+  const re = (text) => new RegExp("^" + text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$");
+  const stiff = { seat: 2000, spread: 4, squash: 2, noise: 16, quiet: 14, step: 2 };   // (squash 2 where 6 are needed: a stiff floor from 16 let-gos on)
+
+  // ---- Firmware without it: nothing of it shows. (The pretend keyboard as it
+  // comes has it, as long as FAKE_DEFAULT_FW in fake.mjs names a firmware with it)
+  const { FAKE_DEFAULT_FW, FAKE_RTP_FW } = await import("../fake.mjs");
+  for (const q of ["?boxes&pretend=3.3", "?boxes&pretend=2.28", ...(FAKE_DEFAULT_FW in FAKE_RTP_FW ? [] : ["?boxes"])]) {
     const page = await open(q);
     await pick(page, "A");
     await page.click("#moregrp details.more > summary");
@@ -58,9 +78,10 @@ const A = 31, D = 33;   // the pretend keyboard's A and D
     await page.close();
   }
 
-  // ---- 4.0, 8 keys at once
-  let page = await open("?boxes&pretend=4.0");
-  ok(await page.isVisible("#rtp"), "4.0: the switch shows under Rapid Trigger");
+  // ---- 4.1, 8 keys at once
+  let page = await open("?boxes&pretend=4.1");
+  ok(await page.isVisible("#rtp") && /Soul firmware 2\.19/.test(await page.textContent("#devfw")), "4.1 (Soul 2.19): the switch shows under Rapid Trigger");
+  ok((await optionsByte(page)) === 0x80 && await page.evaluate(() => window.pretendKeyboard.rtp.stiff), "that keyboard says its pressure part works on a stiff floor too (bit 7 of the options byte)");
   ok((await page.$eval("#rtprow label", (e) => e.textContent)) === "Rapid Trigger +", 'it is called "Rapid Trigger +"');
   ok((await sw(page)).off && /^Pick a key first, A or D for example\. Up to 8 keys at once\.$/.test(await line(page)), "nothing picked: greyed out, " + (await line(page)));
   ok(/Rapid Trigger \+\s*off/.test(await onNow(page)), '"On now" says it is off');
@@ -93,11 +114,27 @@ const A = 31, D = 33;   // the pretend keyboard's A and D
     [{ seat: 2000, seats: 9, spread: 4, squash: 14, noise: 16, lead: 31, score: 24, step: 5, flags: 1 }, /^Off the floor part: working\. Pressure part: on, about 7\.8 ms sooner\.$/],
     [{ seat: 2000, seats: 9, spread: 4, squash: 14, noise: 16, lead: 31, score: 24, step: 5, flags: 1, wrongs: 3 }, /on, about 7\.8 ms sooner\. Taken back 3 times\.$/],
     [{ seat: 2000, seats: 9, spread: 30, squash: 14, noise: 16, step: 5 }, /^Off the floor part: still learning/],
-    [{ seat: 2000, seats: 20, spread: 4, squash: 2, noise: 16, step: 5 }, /^This key's floor gives too little for the pressure part\. The off-the-floor part still works\.$/],
+    // a stiff floor on 4.1: the same statuses as any key, and one sentence about the floor
+    [{ ...stiff, seats: 15, score: 1 }, /^Off the floor part: working\. Pressure part: proving itself, 1 of 12\.$/],
+    [{ ...stiff, seats: 20, score: 5, lead: 14 }, re(`Off the floor part: working. Pressure part: proving itself, 5 of 12. ${LITTLE}`)],
+    [{ ...stiff, seats: 30, score: 14, lead: 14, flags: 1, bits: 1 | 8 | 32 }, re(`Off the floor part: working. Pressure part: on, about 3.5 ms sooner. ${LITTLE}`)],
+    [{ ...stiff, seats: 30, score: 14, lead: 14, flags: 1, wrongs: 3 }, re(`Off the floor part: working. Pressure part: on, about 3.5 ms sooner. Taken back 3 times. ${LITTLE}`)],
+    [{ ...stiff, seats: 30, score: 2, lead: 14, wrongs: 4 }, re(`Off the floor part: working. Pressure part: proving itself, 2 of 12. Taken back 4 times. ${LITTLE}`)],
+    // many let-gos and still not on
+    [{ ...stiff, seats: 63 }, re(`Off the floor part: working. Pressure part: proving itself, 0 of 12. ${LITTLE}`)],
+    [{ ...stiff, seats: 64 }, /^This key's floor gives little, and the pressure part has found nothing to gain on it so far\. The off-the-floor part still works\.$/],
+    [{ ...stiff, seats: 200, score: 5, lead: 9, wrongs: 1 }, /^This key's floor gives little, and the pressure part has found too little to gain on it so far \(5 of 12\)\. The off-the-floor part still works\. Taken back once\.$/],
+    [{ ...stiff, seats: 200, score: 12, lead: 9, flags: 1 }, re(`Off the floor part: working. Pressure part: on, about 2.3 ms sooner. ${LITTLE}`)],
   ];
   for (const [f, re] of rows) { await learned(page, A, f); ok(await lineIs(page, re), "learned: " + (await line(page))); }
   ok(await page.isVisible("#rtpforget"), "something learned: the Forget button shows");
-  await page.screenshot({ path: "/tmp/v40-rtplus.png" });
+  ok(!rows.some(([, r]) => /too little for the pressure part/.test(r.source)) && !/too little for the pressure part/.test(await line(page)), "4.1 never says that the floor gives too little for the pressure part");
+  // the longest line there is: all of it is in the window
+  await learned(page, A, { ...stiff, seats: 30, score: 14, lead: 14, flags: 1, wrongs: 255 });
+  ok(await lineIs(page, /Taken back 255 times or more\. This key's floor gives little, so /), "the longest line: " + (await line(page)));
+  const fit = await page.$eval("#rtpline", (e) => { const r = e.getBoundingClientRect(), p = document.querySelector("#rtpbox").getBoundingClientRect(); return { bottom: Math.round(r.bottom), lines: Math.round(r.height / parseFloat(getComputedStyle(e).lineHeight)), in: r.bottom <= innerHeight && r.right <= p.right + 1 && e.scrollWidth <= e.clientWidth + 1 }; });
+  ok(fit.in && fit.lines <= 4, `it is ${fit.lines} lines, all in the window at 1280x860 (ends at ${fit.bottom} of 860) and inside its box`);
+  await page.screenshot({ path: "/tmp/v41-rtplus.png" });
 
   // The option for the whole keyboard, in "More for these keys"
   await learned(page, A, rows[2][0]);
@@ -106,9 +143,13 @@ const A = 31, D = 33;   // the pretend keyboard's A and D
   await page.check("#rtpfloor"); await said(page, /Rapid Trigger \+: off the floor only, on every key\. Saved on the keyboard\./);
   ok(await page.evaluate(() => window.pretendKeyboard.rtp.options === 1), "the keyboard has option bit 0");
   ok(await lineIs(page, /Pressure part: switched off \(Off the floor only\)\.$/), "the key's line: " + (await line(page)));
+  ok((await optionsByte(page)) === 0x81, "the keyboard's byte is 0x81 now: the option, and bit 7 which was never sent");
+  await learned(page, A, { ...stiff, seats: 200 });
+  ok(await lineIs(page, /^Off the floor part: working\. Pressure part: switched off \(Off the floor only\)\.$/), "a stiff key with the option on: " + (await line(page)));
+  await learned(page, A, rows[2][0]);
   ok((await flags(page, A)) === "11,0,0,6,8,8" && /^Saved$/.test(await page.textContent("#glsaved")), "it is saved at once, and no key setting changed");
   await page.uncheck("#rtpfloor"); await said(page, /the pressure part may let go again/);
-  ok(await page.evaluate(() => window.pretendKeyboard.rtp.options === 0), "and off again");
+  ok(await page.evaluate(() => window.pretendKeyboard.rtp.options === 0) && (await optionsByte(page)) === 0x80, "and off again");
   await page.click("#moregrp details.more > summary");
 
   // Forget
@@ -164,6 +205,30 @@ const A = 31, D = 33;   // the pretend keyboard's A and D
   await pick(page, "A");
   ok(!(await sw(page)).on && !(await sw(page)).off && /Rapid Trigger \+\s*off/.test(await onNow(page)), "profile 2: off on every key, free to switch on");
   await page.close();
+
+  // ---- 4.0 (Soul 2.18), and a 4.1 file built without the stiff floor's way: a
+  // stiff floor has the off-the-floor part only, and the line says what it said in 4.0
+  for (const [q, soul] of [["?boxes&pretend=4.0", "2.18"], ["?boxes&pretend=4.1&rtstiff=0", "2.19"]]) {
+    page = await withA(q);
+    ok(new RegExp(`Soul firmware ${soul.replace(".", "\\.")}`).test(await page.textContent("#devfw")) && (await optionsByte(page)) === 0 && await page.evaluate(() => !window.pretendKeyboard.rtp.stiff), `${q}: Soul ${soul}, bit 7 of the options byte is clear`);
+    for (const [f, want] of [
+      [{ seat: 2000, seats: 2, spread: 2, noise: 16 }, /^Learning: 2 of 4\.$/],
+      [{ seat: 2000, seats: 9, spread: 4, squash: 14, noise: 16, score: 5 }, /^Off the floor part: working\. Pressure part: proving itself, 5 of 12\.$/],
+      [{ seat: 2000, seats: 9, spread: 4, squash: 14, noise: 16, lead: 31, score: 24, flags: 1, wrongs: 3 }, /^Off the floor part: working\. Pressure part: on, about 7\.8 ms sooner\. Taken back 3 times\.$/],
+      [{ ...stiff, seats: 15, score: 1 }, /^Off the floor part: working\. Pressure part: proving itself, 1 of 12\.$/],
+      [{ ...stiff, seats: 20, score: 5, lead: 14 }, re(OLD)],
+      [{ ...stiff, seats: 30, score: 14, lead: 14, flags: 1, bits: 1 | 8 | 32 }, re(OLD)],
+      [{ ...stiff, seats: 200 }, re(OLD)],
+      [{ ...stiff, seats: 200, wrongs: 2 }, re(`${OLD} Taken back 2 times.`)],
+    ]) {
+      await learned(page, A, f);
+      ok(await lineIs(page, want) && await page.evaluate((k) => !(window.pretendKeyboard.rtp.row(k)[17] & 32), A), `${q.split("=").slice(1).join("=")} learned: ` + (await line(page)) + (f.bits & 32 ? " (and its row has no bit 5)" : ""));
+    }
+    await page.click("#moregrp details.more > summary");
+    await page.check("#rtpfloor"); await said(page, /Rapid Trigger \+: off the floor only, on every key\. Saved on the keyboard\./);
+    ok((await optionsByte(page)) === 1 && await lineIs(page, re(`${OLD} Taken back 2 times.`)), "Off the floor only there: the byte is 1, and the stiff key's line stays");
+    await page.close();
+  }
 
   // ---- A small chip: 2 keys at once
   page = await open("?boxes&pretend=4.0&rtslots=2");

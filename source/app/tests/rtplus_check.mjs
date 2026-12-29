@@ -1,26 +1,34 @@
-// Rapid Trigger + (Soul HE 4.0) in the program, against the pretend keyboard:
-// the per-key flag (bit 3) round trips and leaves the three older flags
-// alone; the 18-byte row of command 0xBF decodes, with "floor too stiff" as
-// the firmware works it out; the pretend 4.0 keyboard answers 0xBF (read in
-// pages of 3, forget, the options with only bit 0); share codes, files,
-// whole-keyboard backups, Undo and Auto optimise keep the flag; older
-// firmware has none of it; the words of the status line and when the switch
-// is shut. usage: node app/tests/rtplus_check.mjs
+// Rapid Trigger + (Soul HE 4.0 and 4.1) in the program, against the pretend
+// keyboard: the per-key flag (bit 3) round trips and leaves the three older
+// flags alone; the 18-byte row of command 0xBF decodes, with "the floor gives
+// little" (stiff) as the firmware works it out, and 4.1's `quiet` and bit 5;
+// the pretend 4.0 and 4.1 keyboards answer 0xBF (read in pages of 3, forget,
+// the options with only bit 0; 4.1 says in bit 7 of the answer that its
+// pressure part works on a stiff floor too, and bit 7 is never sent back);
+// share codes, files, whole-keyboard backups, Undo and Auto optimise keep the
+// flag; older firmware has none of it; the words of the status line on both
+// firmwares, and when the switch is shut. Every keyboard here names its
+// firmware, so nothing depends on FAKE_DEFAULT_FW.
+// usage: node app/tests/rtplus_check.mjs
 import fs from "node:fs";
-import { Keyboard, CMD, FLAG, decodeSoulKey, encodeSoulKey, decodeRtpRow, rtpReply, rtpStiff, rtpFloorWorks, RTP_ROW, RTP_ROWS, RTP_OPT, KP_APPLY_INTENT, KP_APPLY_ULTRA } from "../protocol.mjs";
-import { fakeKeyboard, encodeRtpRow, FAKE_DEFAULT_FW } from "../fake.mjs";
+import { Keyboard, CMD, FLAG, decodeSoulKey, encodeSoulKey, decodeRtpRow, rtpReply, rtpStiff, rtpFloorWorks, RTP_ROW, RTP_ROWS, RTP_OPT, RTP_HAS_STIFF, RTP_QUIET_MIN, RTP_STIFF_FAST, RTP_STIFF_MEAN, RTP_NOISE_MAX, RTP_SCORE_ON, KP_APPLY_INTENT, KP_APPLY_ULTRA } from "../protocol.mjs";
+import { fakeKeyboard, encodeRtpRow, FAKE_DEFAULT_FW, FAKE_RTP_FW } from "../fake.mjs";
 import { BOARD } from "../board.js";
 import { collect, collectKeyboard, toJson, fromJson, applyProfile, applyKeyboard, describeChanges, describeKeyboard, toCode, fromCode, pack, unpack, normalise, fitRtPlus } from "../share.mjs";
 import { readAll, putAll } from "../undo.mjs";
-import { isWrite } from "../autobackup.mjs";
-import { rtPlusWords, rtPlusGate } from "../rtplus.mjs";
+import { isWrite, sameSettings } from "../autobackup.mjs";
+import { rtPlusWords, rtPlusGate, SEATS_LONG } from "../rtplus.mjs";
 
 let fails = 0;
 const ok = (c, m) => { console.log(`${c ? "ok  " : "FAIL"} ${m}`); if (!c) fails++; };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const N = BOARD.numKeys, A = 31, D = 33, W = 17, S = 32;
 const refused = async (f) => { try { await f(); return false; } catch (e) { return /refused/.test(e.message); } };
-const new40 = (o = {}) => { const t = fakeKeyboard({ fw: "4.0", ...o }); return [new Keyboard(t, N), t]; };
+const newKb = (fw, o = {}) => { const t = fakeKeyboard({ fw, ...o }); return [new Keyboard(t, N), t]; };
+const new40 = (o) => newKb("4.0", o), new41 = (o) => newKb("4.1", o);
+// (what the firmware's header says: read from the source, so a change there shows here)
+const header = fs.readFileSync(new URL("../../core/soul_rtp.h", import.meta.url), "utf8");
+const define = (name) => +new RegExp(`^#define ${name} (\\d+)`, "m").exec(header)[1];
 const flag = async (kb, p, keys, on = true) => { const s = await kb.soulKeys(p); for (const k of keys) s[k].rtPlus = on; await kb.setSoulKeys(p, 0, s); };
 
 // ---- the flag
@@ -46,6 +54,14 @@ const flag = async (kb, p, keys, on = true) => { const s = await kb.soulKeys(p);
     && r.score === 17 && r.step === 3 && r.seats === 40 && r.on && r.clean === 9 && r.odd === 2 && r.wrongs === 6 && r.trim === -2 && r.state === 2 && r.pressed && r.letGo,
   "row: every field decodes (lead 31 quarter ms = 7.75 ms, trim -2)");
   ok(decodeRtpRow(encodeRtpRow({ seat: 999, seats: 30 })) === null && decodeRtpRow(new Uint8Array(RTP_ROW)) === null && decodeRtpRow(new Uint8Array(10)) === null, "row: key + 1 = 0 is a free slot (the rest is ignored), a short row is none");
+  // 4.1: byte 15 is `quiet`, bit 5 of the bits says the pressure call was made the stiff floor's way
+  ok(r.quiet === 0 && r.stiffCall === false, "row from 4.0: quiet is 0 and no stiff call");
+  const b41 = encodeRtpRow({ ...f, quiet: 23, bits: 1 | 8 | 32 }), r41 = decodeRtpRow(b41, 4);
+  ok(b41[15] === 23 && b41[17] === 41 && r41.quiet === 23 && r41.stiffCall && r41.pressed && !r41.letGo && r41.noise === 14 && r41.key === A && r41.state === 2, "row from 4.1: quiet at byte 15 (sixteenths of a count), bit 5 = the stiff floor's way; the other fields where they were");
+  ok(same({ ...r41, quiet: 0, bits: 17, stiffCall: false, letGo: true }, r), "and a 4.1 row differs from the 4.0 one in those fields only");
+  ok(RTP_QUIET_MIN === 12 && RTP_STIFF_FAST === 56 && RTP_STIFF_MEAN === 24 && RTP_HAS_STIFF === 0x80, "4.1's numbers: quiet at least 12, 56 and 24 of 128, bit 7");
+  ok(define("RTP_QUIET_MIN") === RTP_QUIET_MIN && define("RTP_STIFF_FAST") === RTP_STIFF_FAST && define("RTP_STIFF_MEAN") === RTP_STIFF_MEAN && define("RTP_NOISE_MAX") === RTP_NOISE_MAX && define("RTP_SCORE_ON") === RTP_SCORE_ON
+    && /SOUL_RTP_HAS_STIFF = 1u << 7/.test(fs.readFileSync(new URL("../../fw/include/soul_plus.h", import.meta.url), "utf8")), "and they are the firmware's (core/soul_rtp.h, fw/include/soul_plus.h)");
   // "too stiff": seats >= 16 and squash*16 < 6*q + spread*16, q = noise within 8..32
   const stiff = (seats, squash, noise, spread) => rtpStiff({ seats, squash, noise, spread });
   ok(stiff(16, 5, 16, 0) && !stiff(16, 6, 16, 0) && !stiff(15, 0, 16, 0), "stiff: noise 16 needs squash 6, and only from 16 seats on");
@@ -57,29 +73,42 @@ const flag = async (kb, p, keys, on = true) => { const s = await kb.soulKeys(p);
   const ans = new Uint8Array(64); ans.set([CMD.RTP, 8, 1, RTP_ROW]); ans.set(encodeRtpRow({ key: 7, seats: 1 }), 4); ans.set(encodeRtpRow({ key: 9, seats: 2 }), 4 + 2 * RTP_ROW);
   const a = rtpReply(ans, 3);
   ok(a.slots === 8 && a.floorOnly && a.options === 1 && a.perPage === RTP_ROWS && same(a.rows.map((x) => [x.slot, x.key]), [[3, 7], [5, 9]]), "answer: slots, options, 3 rows from the slot asked for, the free one left out");
+  ok(a.hasStiff === false, "answer from 4.0 (bit 7 clear): hasStiff is false");
+  // 4.1: bit 7 of the options byte is the keyboard's to say. It is not an option
+  const with7 = (o) => { const x = ans.slice(); x[2] = o; return rtpReply(x, 3); };
+  ok(with7(0x80).hasStiff && with7(0x80).options === 0 && !with7(0x80).floorOnly && with7(0x81).hasStiff && with7(0x81).options === 1 && with7(0x81).floorOnly, "answer from 4.1: bit 7 is hasStiff, and `options` is what may be set again (0x81 reads as 1)");
+  ok(same(with7(0x81).rows, a.rows) && with7(0x81).slots === 8, "and the rows and slots read the same");
   const longer = new Uint8Array(64); longer.set([CMD.RTP, 2, 0, 24]); longer.set(encodeRtpRow({ key: 1, seats: 5 }), 4); longer.set(encodeRtpRow({ key: 2, seats: 6 }), 4 + 24);
   ok(same(rtpReply(longer).rows.map((x) => [x.key, x.seats]), [[1, 5], [2, 6]]), "answer: a later firmware's longer rows (24 bytes) still read by their first 18");
   let threw = false; try { rtpReply(Uint8Array.from({ length: 64 }, (_, i) => (i === 3 ? 8 : 0))); } catch { threw = true; }
   ok(threw, "answer: rows shorter than 18 bytes are not guessed at");
 }
 
-// ---- the pretend 4.0 keyboard
-{
+// ---- the pretend 4.0 and 4.1 keyboards: all of this on both
+for (const fw of ["4.0", "4.1"]) {
+  const v41 = fw === "4.1", new40 = (o) => newKb(fw, o);   // (in this part: a keyboard of this firmware)
   const [kb, t] = new40();
   const info = await kb.soulInfo();
-  ok(info.rtPlus && info.rtPlusSlots === 8 && info.v217, "4.0: INFO says Rapid Trigger +, 8 keys at once");
-  ok(same((await kb.rtPlusAll()).rows, []) && (await kb.rtPlus()).slots === 8, "4.0: no key has it out of the box");
+  ok(info.rtPlus && info.rtPlusSlots === 8 && info.v217 && info.soul === (v41 ? "2.19" : "2.18"), `${fw}: INFO says Rapid Trigger +, 8 keys at once, Soul ${info.soul}`);
+  ok(same((await kb.rtPlusAll()).rows, []) && (await kb.rtPlus()).slots === 8, `${fw}: no key has it out of the box`);
+  // what 4.1 adds: bit 7 in every answer (read, forget, set), never in what is set
+  const bit7 = async (...q) => !!((await kb.cmd(CMD.RTP, ...q))[2] & 0x80);
+  ok((await bit7(0, 0)) === v41 && (await bit7(0, 6)) === v41 && (await bit7(0, 200)) === v41 && (await bit7(1, 255)) === v41 && (await bit7(2, 0)) === v41 && t.rtp.stiff === v41,
+    `${fw}: bit 7 of the options byte is ${v41 ? "set" : "clear"} in the answer to a read, a forget and a set`);
+  ok((await kb.rtPlus()).hasStiff === v41 && (await kb.rtPlusAll()).hasStiff === v41 && (await kb.rtPlusKey(A)).hasStiff === v41 && (await kb.rtPlusForget()).hasStiff === v41 && (await kb.setRtPlusOptions(0)).hasStiff === v41,
+    `${fw}: hasStiff is ${v41} from every call (one page, all slots, one key, forget, set)`);
+  ok((await kb.rtPlus()).options === 0 && t.rtp.options === 0, `${fw}: the options read as 0 (bit 7 is not one of them)`);
   // the flag is kept, next to the other three
   const before = await kb.soulKeys(0);
   await kb.setSoulKeys(0, A, [{ ...before[A], rtPlus: true }]);
   const after = await kb.soulKeys(0);
-  ok(after[A].rtPlus && same({ ...after[A], rtPlus: false }, before[A]) && t.st.soul[0][A][0] === (FLAG.INTENT | FLAG.PRINT | FLAG.RTP) && same(after.filter((x) => x.rtPlus).length, 1), "4.0: bit 3 is kept, the key's other flags and numbers stay, no other key gets it");
+  ok(after[A].rtPlus && same({ ...after[A], rtPlus: false }, before[A]) && t.st.soul[0][A][0] === (FLAG.INTENT | FLAG.PRINT | FLAG.RTP) && same(after.filter((x) => x.rtPlus).length, 1), `${fw}: bit 3 is kept, the key's other flags and numbers stay, no other key gets it`);
   // the first `slots` flagged keys, lowest first; pages of 3
   const ten = [W, A, S, D, 2, 5, 40, 50, 60, 66];
   await flag(kb, 0, ten);
   const all = await kb.rtPlusAll();
   ok(all.rows.length === 8 && same(all.rows.map((r) => r.key).sort((x, y) => x - y), [...ten].sort((x, y) => x - y).filter((k) => k !== A).slice(0, 7).concat(A).sort((x, y) => x - y)), `8 slots for 10 flagged keys: A keeps the one it had, then the lowest (${all.rows.map((r) => r.key)})`);
-  ok(all.rows.every((r) => r.seat === 0 && r.seats === 0 && r.step === 2 && r.noise === 16 && !r.on), "a new slot starts as the firmware's rtp_forget leaves it (step 2, noise 16)");
+  ok(all.rows.every((r) => r.seat === 0 && r.seats === 0 && r.step === 2 && r.noise === 16 && !r.on && r.quiet === (v41 ? 16 : 0) && !r.stiffCall), `a new slot starts as the firmware's rtp_forget leaves it (step 2, noise 16, quiet ${v41 ? 16 : 0})`);
   const pages = [await kb.rtPlus(0), await kb.rtPlus(3), await kb.rtPlus(6), await kb.rtPlus(8), await kb.rtPlus(200)];
   ok(same(pages.map((p) => p.rows.length), [3, 3, 2, 0, 0]) && same(pages.flatMap((p) => p.rows.map((r) => r.slot)), [0, 1, 2, 3, 4, 5, 6, 7]), "read: 3 rows a page, the last page has 2, past the end none");
   const sent = [];
@@ -96,13 +125,26 @@ const flag = async (kb, p, keys, on = true) => { const s = await kb.soulKeys(p);
   ok(rowA.on && rowA.seats === 20 && rowA.leadMs === 10 && rowA.wrongs === 2, "and the program reads it back");
   const f1 = await kb.rtPlusForget(A);
   rowA = (await kb.rtPlusKey(A)).row;
-  ok(rowA.seats === 0 && rowA.seat === 0 && !rowA.on && rowA.step === 2 && (await kb.rtPlusKey(D)).row.seats === 5 && f1.rows[0].slot === 0, "forget one key: that key starts again, the others keep theirs; the answer starts at slot 0");
+  ok(rowA.seats === 0 && rowA.seat === 0 && !rowA.on && rowA.step === 2 && rowA.quiet === (v41 ? 16 : 0) && (await kb.rtPlusKey(D)).row.seats === 5 && f1.rows[0].slot === 0, "forget one key: that key starts again, the others keep theirs; the answer starts at slot 0");
+  // a row holds what this firmware can say: quiet and bit 5 on 4.1 only
+  t.rtp.set(D, { seat: 15000, seats: 5, quiet: 21, bits: 1 | 8 | 32 });
+  const rowD = (await kb.rtPlusKey(D)).row;
+  ok(v41 ? rowD.quiet === 21 && rowD.stiffCall && rowD.bits === 41 : rowD.quiet === 0 && !rowD.stiffCall && rowD.bits === 9, `${fw}: a row's quiet is ${rowD.quiet} and its bits ${rowD.bits} (${v41 ? "kept" : "4.0 has neither: byte 15 is 0 and bit 5 never set"})`);
+  t.rtp.set(D, { seat: 15000, seats: 5 });
+  ok((await kb.rtPlusKey(D)).row.quiet === (v41 ? 16 : 0), `${fw}: a row a test gives no quiet has ${v41 ? "the 16 it starts with" : 0}`);
   await kb.rtPlusForget();
   ok((await kb.rtPlusAll()).rows.every((r) => r.seats === 0) && (await kb.rtPlusAll()).rows.length === 8, "forget all: every key starts again, and keeps its slot");
   // the options
   const o1 = await kb.setRtPlusOptions(RTP_OPT.FLOOR_ONLY);
-  ok(o1.floorOnly && (await kb.rtPlus()).options === 1 && t.rtp.options === 1, "options: off the floor only is saved");
+  ok(o1.floorOnly && o1.options === 1 && o1.hasStiff === v41 && (await kb.rtPlus()).options === 1 && t.rtp.options === 1 && (await kb.cmd(CMD.RTP, 0, 0))[2] === (v41 ? 0x81 : 1), `options: off the floor only is saved (the byte in the answer: ${v41 ? "0x81" : 1}, the option: 1)`);
   ok(await refused(() => kb.setRtPlusOptions(2)) && await refused(() => kb.setRtPlusOptions(3)) && await refused(() => kb.cmd(CMD.RTP, 3, 0)) && (await kb.rtPlus()).options === 1, "options: any bit but bit 0 is refused, as is an op the keyboard does not know; nothing changes");
+  // bit 7 is refused in a set, as the firmware does, and the program never sends it
+  ok(await refused(() => kb.cmd(CMD.RTP, 2, 0x80)) && await refused(() => kb.cmd(CMD.RTP, 2, 0x81)) && (await kb.rtPlus()).options === 1 && t.rtp.options === 1, "options: a set with bit 7 is refused (0x80, 0x81); nothing changes");
+  const sets = [];
+  const spy = new Keyboard(async (o) => { if (o[0] === CMD.RTP && o[1] === 2) sets.push(o[2]); return t(o); }, N);
+  const back7 = await spy.setRtPlusOptions((await spy.cmd(CMD.RTP, 0, 0))[2]);   // (the byte as the keyboard says it, bit 7 and all)
+  await spy.setRtPlusOptions(0x80); await spy.setRtPlusOptions(0x81); await spy.setRtPlusOptions((await spy.rtPlus()).options);
+  ok(same(sets, [1, 0, 1, 1]) && back7.options === 1 && t.rtp.options === 1, `options: setRtPlusOptions takes bit 7 off whatever it is given (sent: ${sets})`);
   ok(!(await kb.setRtPlusOptions(0)).floorOnly, "options: and off again");
   // a key that loses the flag gives its slot back; the other profile has its own keys
   await flag(kb, 0, [2], false);
@@ -121,10 +163,25 @@ const flag = async (kb, p, keys, on = true) => { const s = await kb.soulKeys(p);
   await flag(late, 0, [W]);
   ok(same((await late.rtPlusAll()).rows.map((r) => r.key), [A, D]), "(as the firmware: a key flagged later does not push out one that has a slot, even with a lower number)");
 }
+{
+  // a 4.1 file built without the stiff floor's way (SOUL_RTP_STIFF 0): Soul 2.19, and all else as 4.0
+  const [kb, t] = new41({ rtStiff: false });
+  await flag(kb, 0, [A]);
+  t.rtp.set(A, { seat: 16000, seats: 20, quiet: 30, bits: 1 | 8 | 32 });
+  const a = await kb.rtPlusKey(A);
+  ok((await kb.soulInfo()).soul === "2.19" && !a.hasStiff && !((await kb.cmd(CMD.RTP, 0, 0))[2] & 0x80) && !t.rtp.stiff && a.row.quiet === 16 && !a.row.stiffCall, "4.1 built without it: Soul 2.19, bit 7 clear, quiet stays the 16 a forget leaves, no bit 5");
+  ok(await refused(() => kb.cmd(CMD.RTP, 2, 0x80)) && (await kb.setRtPlusOptions(1)).options === 1, "and its options are bit 0 alone, as everywhere");
+  // which firmware the pretend keyboard has when none is asked for is one constant; the names stay what they are when it changes
+  ok(FAKE_DEFAULT_FW in FAKE_RTP_FW && same(FAKE_RTP_FW, { "4.0": { rev: 11, stiff: false }, "4.1": { rev: 12, stiff: true } }), `the pretend firmwares with Rapid Trigger +: 4.0 (INFO byte 24 = 11) and 4.1 (12); the default is ${FAKE_DEFAULT_FW}`);
+  const dflt = fakeKeyboard(), named = fakeKeyboard({ fw: FAKE_DEFAULT_FW });
+  const info = async (x) => [...(await x(Uint8Array.from({ length: 64 }, (_, i) => (i ? 0 : CMD.SOUL_INFO))))].join();
+  ok((await info(dflt)) === (await info(named)) && dflt.rtp.stiff === named.rtp.stiff, "a pretend keyboard asked for by no name is the default's, byte for byte in INFO");
+  ok((await new Keyboard(fakeKeyboard({ fw: "3.3" }), N).soulInfo()).soul === (await new Keyboard(dflt, N).soulInfo()).soul, "and the newest without Rapid Trigger + (3.3) says the default's Soul version, so the page offers it no update");
+}
 
 // ---- older firmware
 for (const fw of ["", "3.3", "2.07", "2.11", "2.28", "small"]) {
-  if (fw === "" && FAKE_DEFAULT_FW === "4.0") continue;   // (the default was flipped: then it is the first part above)
+  if (fw === "" && FAKE_DEFAULT_FW in FAKE_RTP_FW) continue;   // (the default has Rapid Trigger +: then it is the part above)
   const t = fakeKeyboard({ fw }), kb = new Keyboard(t, N), info = await kb.soulInfo();
   await flag(kb, 0, [A]);
   ok(!info.rtPlus && info.rtPlusSlots === 0 && !(await kb.soulKeys(0))[A].rtPlus && t.st.soul[0][A][0] === (FLAG.INTENT | FLAG.PRINT) && await refused(() => kb.rtPlus()) && t.rtp === undefined,
@@ -179,6 +236,31 @@ for (const fw of ["", "3.3", "2.07", "2.11", "2.28", "small"]) {
   const noOpt = await collectKeyboard(new Keyboard(fakeKeyboard(), N), { ...caps, rtPlus: false });
   ok(noOpt.rtPlusOptions === null && !/rtPlusOptions/.test(toJson(noOpt)) && fromJson(toJson(noOpt)).rtPlusOptions === null, "a keyboard without it: no option in the backup, and 0xBF is not asked for");
   ok(isWrite(CMD.RTP, [2, 1]) && !isWrite(CMD.RTP, [0, 0]) && !isWrite(CMD.RTP, [1, 255]), "kept copies: setting the option counts as a change, reading and forgetting do not");
+  // 4.1: bit 7 of the answer is not a setting. It is in no backup, and no restore sends it
+  {
+    const [k41] = new41();
+    await flag(k41, 0, [A, D]); await k41.setRtPlusOptions(1);
+    const w41 = await collectKeyboard(k41, caps);
+    ok(w41.rtPlusOptions === 1 && JSON.parse(toJson(w41)).rtPlusOptions === 1, "4.1 backup: the option in it is 1, as from 4.0 (the keyboard's byte is 0x81)");
+    const [k40] = new40(), [k41b] = new41();
+    const [same40, same41] = [await collectKeyboard(k40, caps), await collectKeyboard(k41b, caps)];
+    ok(same40.rtPlusOptions === 0 && same41.rtPlusOptions === 0 && sameSettings(fromJson(toJson(same40)), fromJson(toJson(same41))), "kept copies: the same settings on 4.0 and on 4.1 count as the same (an update to 4.1 is not a change of settings)");
+    const sets = [];
+    const mk = (fw) => { const t = fakeKeyboard({ fw }); return [new Keyboard(async (o) => { if (o[0] === CMD.RTP && o[1] === 2) sets.push(o[2]); return t(o); }, N), t]; };
+    for (const [from, to] of [["4.1", "4.1"], ["4.1", "4.0"], ["4.0", "4.1"]]) {
+      const [src] = mk(from), [dst, td] = mk(to);
+      await flag(src, 0, [A]); await src.setRtPlusOptions(1);
+      const file = fromJson(toJson(await collectKeyboard(src, caps))), cur = await collectKeyboard(dst, caps);
+      const says = describeKeyboard(cur, file, words).flatMap((g) => g.lines).filter((l) => /off the floor only/.test(l));
+      await applyKeyboard(dst, file, cur, caps);
+      const after = describeKeyboard(await collectKeyboard(dst, caps), file, words).flatMap((g) => g.lines).filter((l) => /Rapid Trigger \+/.test(l));
+      ok(td.rtp.options === 1 && td.st.soul[0][A][0] & FLAG.RTP && same(says, ["Rapid Trigger +: off the floor only on"]) && !after.length, `a backup from ${from} onto ${to}: the option and the switch go on, and a second look finds nothing left to change`);
+    }
+    ok(sets.length === 6 && sets.every((v) => v === 1), `every set sent in those backups and restores has bit 0 alone (${sets})`);
+    // (no version of the program writes the keyboard's byte into a file; if one held it, bit 7 is dropped on the way in)
+    const odd = JSON.parse(toJson(w41)); odd.rtPlusOptions = 0x81;
+    ok(fromJson(JSON.stringify(odd)).rtPlusOptions === 1, "a file with 0x81 in it reads as 1");
+  }
   // Undo's own copy of a profile
   const [u, tu] = new40();
   await flag(u, 0, [A]);
@@ -220,6 +302,90 @@ for (const fw of ["", "3.3", "2.07", "2.11", "2.28", "small"]) {
   says({ seat: 16000, seats: 15, spread: 3, squash: 2, noise: 16, score: 1 }, "Off the floor part: working. Pressure part: proving itself, 1 of 12.");
   says({ seat: 16000, seats: 30, spread: 3, score: 19, squash: 20, noise: 16, flags: 1, lead: 30 }, "Off the floor part: working. Pressure part: switched off (Off the floor only).", { floorOnly: true });
   ok(/^Off the floor part: still learning/.test(rtPlusWords(row({ seat: 16000, seats: 8, spread: 20 }))), "words: seats that lie too far apart: the off-the-floor part is still learning");
+  // however long such a key has learned, firmware without the stiff floor's way says the 4.0 line
+  says({ seat: 16000, seats: 200, spread: 3, squash: 2, noise: 16 }, "This key's floor gives too little for the pressure part. The off-the-floor part still works.");
+  says({ seat: 16000, seats: 30, spread: 3, squash: 2, noise: 16 }, "This key's floor gives too little for the pressure part. The off-the-floor part still works.", { hasStiff: false });
+
+  // ---- 4.1, a keyboard whose pressure part works on a stiff floor too (hasStiff)
+  const S = { hasStiff: true };
+  const LITTLE = "This key's floor gives little, so the pressure part can only see the last moment before the key rises and gains less than on a floor that gives.";
+  const stiffKey = { seat: 16000, spread: 3, squash: 2, noise: 16, quiet: 14 };   // (stiff from 16 let-gos on: squash 2 against the 6 it would need)
+  // a key whose floor gives enough reads the same on both firmwares, state for state
+  says(null, "Getting ready…", S);
+  says({}, "Learning this key: let go of it a few times.", S);
+  says({ seat: 16000, seats: 3 }, "Learning: 3 of 4.", S);
+  says({ seat: 16000, seats: 9, spread: 3, score: 7, squash: 20 }, "Off the floor part: working. Pressure part: proving itself, 7 of 12.", S);
+  says({ seat: 16000, seats: 30, spread: 3, score: 19, squash: 20, noise: 16, flags: 1, lead: 30, wrongs: 3 }, "Off the floor part: working. Pressure part: on, about 7.5 ms sooner. Taken back 3 times.", S);
+  says({ seat: 16000, seats: 200, spread: 3, score: 3, squash: 20, noise: 16 }, "Off the floor part: working. Pressure part: proving itself, 3 of 12.", S);
+  // a stiff floor: the same statuses, and one sentence about the floor
+  says({ ...stiffKey, seats: 15, score: 1 }, "Off the floor part: working. Pressure part: proving itself, 1 of 12.", S);
+  says({ ...stiffKey, seats: 16, score: 1 }, `Off the floor part: working. Pressure part: proving itself, 1 of 12. ${LITTLE}`, S);
+  says({ ...stiffKey, seats: 30, score: 5, lead: 14 }, `Off the floor part: working. Pressure part: proving itself, 5 of 12. ${LITTLE}`, S);
+  says({ ...stiffKey, seats: 30, score: 14, flags: 1, lead: 14 }, `Off the floor part: working. Pressure part: on, about 3.5 ms sooner. ${LITTLE}`, S);
+  says({ ...stiffKey, seats: 30, score: 14, flags: 1, lead: 14, wrongs: 2 }, `Off the floor part: working. Pressure part: on, about 3.5 ms sooner. Taken back 2 times. ${LITTLE}`, S);
+  says({ ...stiffKey, seats: 255, score: 24, flags: 1, lead: 18, wrongs: 1 }, `Off the floor part: working. Pressure part: on, about 4.5 ms sooner. Taken back once. ${LITTLE}`, S);
+  says({ ...stiffKey, seats: 30, score: 2, lead: 14, wrongs: 4 }, `Off the floor part: working. Pressure part: proving itself, 2 of 12. Taken back 4 times. ${LITTLE}`, S);
+  says({ ...stiffKey, seats: 30, spread: 20, squash: 9, score: 2 }, `Off the floor part: still learning, the key does not come to rest at the same place each time. Pressure part: proving itself, 2 of 12. ${LITTLE}`, S);
+  // many let-gos and still not on: it says so, and how far it got
+  ok(SEATS_LONG === 64, "a stiff key that is still not on after 64 let-gos is told so");
+  says({ ...stiffKey, seats: 63 }, `Off the floor part: working. Pressure part: proving itself, 0 of 12. ${LITTLE}`, S);
+  says({ ...stiffKey, seats: 64 }, "This key's floor gives little, and the pressure part has found nothing to gain on it so far. The off-the-floor part still works.", S);
+  says({ ...stiffKey, seats: 255 }, "This key's floor gives little, and the pressure part has found nothing to gain on it so far. The off-the-floor part still works.", S);
+  says({ ...stiffKey, seats: 64, score: 5, lead: 9 }, "This key's floor gives little, and the pressure part has found too little to gain on it so far (5 of 12). The off-the-floor part still works.", S);
+  says({ ...stiffKey, seats: 120, score: 0, lead: 9, wrongs: 3 }, "This key's floor gives little, and the pressure part has found too little to gain on it so far (0 of 12). The off-the-floor part still works. Taken back 3 times.", S);
+  says({ ...stiffKey, seats: 120, score: 11, lead: 9, wrongs: 1 }, "This key's floor gives little, and the pressure part has found too little to gain on it so far (11 of 12). The off-the-floor part still works. Taken back once.", S);
+  says({ ...stiffKey, seats: 90, spread: 20, squash: 9 }, "This key's floor gives little, and the pressure part has found nothing to gain on it so far. Off the floor part: still learning, the key does not come to rest at the same place each time.", S);
+  says({ ...stiffKey, seats: 64, score: 12, flags: 1, lead: 9 }, `Off the floor part: working. Pressure part: on, about 2.3 ms sooner. ${LITTLE}`, S);
+  // "Off the floor only": the pressure part is switched off, on a stiff floor as on any other
+  says({ ...stiffKey, seats: 30, score: 14, flags: 1, lead: 14 }, "Off the floor part: working. Pressure part: switched off (Off the floor only).", { hasStiff: true, floorOnly: true });
+  says({ ...stiffKey, seats: 200 }, "Off the floor part: working. Pressure part: switched off (Off the floor only).", { hasStiff: true, floorOnly: true });
+  says({ ...stiffKey, seats: 200 }, "This key's floor gives too little for the pressure part. The off-the-floor part still works.", { floorOnly: true });
+
+  // Every row there can be, both ways. Without hasStiff: letter for letter what 4.0 said (its function, kept here).
+  // With it: the same wherever the floor gives enough, and no sentence a program could not know from the row.
+  const times = (n) => (n === 1 ? "once" : n >= 255 ? "255 times or more" : `${n} times`);
+  const words40 = (row, { floorOnly = false } = {}) => {
+    if (!row) return "Getting ready…";
+    if (!row.seat || !row.seats) return "Learning this key: let go of it a few times.";
+    if (row.seats < 4) return `Learning: ${row.seats} of 4.`;
+    const back = row.wrongs ? ` Taken back ${times(row.wrongs)}.` : "";
+    const floor = row.floorWorks ? "Off the floor part: working." : "Off the floor part: still learning, the key does not come to rest at the same place each time.";
+    if (row.stiff) return `This key's floor gives too little for the pressure part. ${row.floorWorks ? "The off-the-floor part still works." : floor}${back}`;
+    const pressure = floorOnly ? "Pressure part: switched off (Off the floor only)."
+      : row.on ? `Pressure part: on, about ${row.leadMs.toFixed(1)} ms sooner.`
+      : `Pressure part: proving itself, ${Math.min(row.score, 12)} of 12.`;
+    return `${floor} ${pressure}${back}`;
+  };
+  const FLOOR = "(Off the floor part: working\\.|Off the floor part: still learning, the key does not come to rest at the same place each time\\.)";
+  const BACK = "( Taken back (once|\\d+ times|255 times or more)\\.)?";
+  const shapes = [/^Learning this key: let go of it a few times\.$/, /^Learning: [123] of 4\.$/,
+    new RegExp(`^${FLOOR} Pressure part: (switched off \\(Off the floor only\\)|on, about \\d+\\.\\d ms sooner|proving itself, \\d+ of 12)\\.${BACK}( ${LITTLE.replace(/[.']/g, "\\$&")})?$`),
+    new RegExp(`^This key's floor gives little, and the pressure part has found (nothing to gain on it so far|too little to gain on it so far \\(\\d+ of 12\\))\\. (The off-the-floor part still works\\.|${FLOOR.slice(1, -1).split("|")[1]})${BACK}$`)];
+  let n = 0, same40 = 0, sameSoft = 0, odd = [], noted = 0, long = 0;
+  for (const seats of [0, 1, 3, 4, 15, 16, 63, 64, 255]) for (const squash of [0, 2, 9, 20]) for (const spread of [3, 20]) for (const score of [0, 5, 12, 24]) for (const flags of [0, 1])
+    for (const wrongs of [0, 1, 3, 255]) for (const lead of [0, 14]) for (const noise of [4, 16, 40]) for (const floorOnly of [false, true]) {
+      const r = row({ seat: seats ? 16000 : 0, seats, squash, spread, score, flags, wrongs, lead, noise, quiet: 14 });
+      const was = words40(r, { floorOnly }), old = rtPlusWords(r, { floorOnly }), now = rtPlusWords(r, { floorOnly, hasStiff: true });
+      n++; if (old === was) same40++;
+      if (!r.stiff) { if (now === was) sameSoft++; else odd.push(now); }
+      else if (!shapes.some((re) => re.test(now)) || /too little for the pressure part/.test(now)) odd.push(now);
+      if (now.endsWith(LITTLE)) noted++;
+      if (/so far/.test(now)) { long++; if (r.on || floorOnly || r.seats < 64 || !r.stiff || (r.lead ? !/too little/.test(now) : !/nothing/.test(now))) odd.push(now); }
+      if (/[—–]|Pressure Trigger|\bstiff\b/.test(old + now)) odd.push(now);
+    }
+  ok(same40 === n && n === 27648, `words: firmware without it says letter for letter what 4.0 said, for all ${n} rows tried`);
+  ok(!odd.length && noted > 0 && long > 0 && sameSoft > 0, `words: with it, a key whose floor gives enough reads as before (${sameSoft} rows), a stiff one has one of the known sentences (${noted} with the note, ${long} "so far")${odd.length ? ": " + odd.slice(0, 3).join(" | ") : ""}`);
+  // The only numbers in a line are the row's own: none is promised
+  ok(!/\d/.test(LITTLE) && !/\d/.test(rtPlusWords(row({ ...stiffKey, seats: 64 }), S)), "words: the sentences about a stiff floor name no number");
+  // and from the keyboard to the line: the answer's hasStiff decides, nothing else
+  for (const [fw, o, want] of [["4.0", {}, /^This key's floor gives too little for the pressure part\. The off-the-floor part still works\.$/], ["4.1", {}, /^Off the floor part: working\. Pressure part: on, about 3\.5 ms sooner\. This key's floor gives little, so /],
+    ["4.1", { rtStiff: false }, /^This key's floor gives too little for the pressure part\. The off-the-floor part still works\.$/]]) {
+    const [kb, t] = newKb(fw, o);
+    await flag(kb, 0, [A]);
+    t.rtp.set(A, { ...stiffKey, seats: 30, score: 14, flags: 1, lead: 14 });
+    const a = await kb.rtPlusKey(A), text = rtPlusWords(a.row, a);
+    ok(a.row.stiff && want.test(text), `pretend ${fw}${o.rtStiff === false ? " built without it" : ""}, a stiff key that is on: ${text}`);
+  }
 }
 
 // ---- when the switch is shut
