@@ -38,7 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "mad60he" / "tests"
 from hmk_emu import RAM, RAM_SIZE, RET, Board  # noqa: E402
 from unicorn import (UC_ARCH_ARM, UC_HOOK_CODE, UC_MODE_MCLASS, UC_MODE_THUMB, Uc)  # noqa: E402
 from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_PRIMASK, UC_ARM_REG_R0,  # noqa: E402
-                               UC_ARM_REG_SP)
+                               UC_ARM_REG_SP, UC_ARM_REG_XPSR)
 
 ELF = Path(sys.argv[1])
 CPI = float(next((a[4:] for a in sys.argv[2:] if a.startswith("cpi=")), 1.25))
@@ -304,6 +304,18 @@ class Chip:
                 if self.r.get(TIM10 + 0x0C, 0) & 1:
                     self.pending.add(25)
 
+    def whole(self, until):
+        """A slice that ended inside an IT block goes on to the block's end. A
+        chip keeps the block's state with the interrupt's frame and gives it
+        back; here the interrupt's own first instructions would be skipped by
+        it (TIM10's then took the three ADCs for one)."""
+        uc = self.uc
+        while uc.reg_read(UC_ARM_REG_XPSR) & 0x0600FC00 and uc.reg_read(UC_ARM_REG_PC) & ~1 != until:
+            self.n = 0
+            uc.emu_start(uc.reg_read(UC_ARM_REG_PC) | 1, until, count=1)
+            self.t += self.n * CPI
+            self.n = 0
+
     def irqs(self):
         while self.pending and not self.uc.reg_read(UC_ARM_REG_PRIMASK) & 1:
             irq = min(self.pending)
@@ -345,6 +357,7 @@ class Chip:
             uc.emu_start(pc, until, count=100)
             self.t += self.n * CPI
             self.n = 0
+            self.whole(until)
             pc = uc.reg_read(UC_ARM_REG_PC)
             if pc & ~1 == until:
                 return True
@@ -393,6 +406,7 @@ class Chip:
                     uc.emu_start(pc, RET, count=room)
                     self.t += self.n * CPI
                     self.n = 0
+                    self.whole(RET)
                     done = uc.reg_read(UC_ARM_REG_PC) & ~1 == RET
                     if ev and self.t + CPI > ev:
                         self.t = max(self.t, ev)

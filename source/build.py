@@ -662,7 +662,7 @@ def main() -> None:
     srcs = sorted(glob.glob(str(FW / "src" / "*.c")))
     srcs += sorted(glob.glob(str(FW / "src" / "hardware" / driver / "*.c")))
     # Soul logic, shared with the PC tests in core/
-    srcs += [str(FW.parent / "core" / "soul_core.c")]
+    srcs += [str(FW.parent / "core" / "soul_core.c"), str(FW.parent / "core" / "soul_rtp.c")]
     tusb_srcs = [
         tusb / "tusb.c", tusb / "common" / "tusb_fifo.c", tusb / "device" / "usbd.c",
         tusb / "device" / "usbd_control.c", tusb / "class" / "hid" / "hid_device.c",
@@ -876,11 +876,18 @@ def main() -> None:
     # _soul.size_opt: file-name patterns, e.g. the key finder and the chip
     # library's set-up code; never the scan or USB path)
     size_opt = kb_json.get("_soul", {}).get("size_opt", [])
+    # _soul.size_flags: {flag: [file-name patterns]}, one more flag for those
+    # of them it names. For what costs time in every function of the file, so
+    # only a file with nothing in it that a scan, a key press or a USB frame
+    # runs (-msave-restore on a CH32V: a function's saved registers go through
+    # one shared routine)
+    size_flags = kb_json.get("_soul", {}).get("size_flags", {})
 
     def opt(src: Path, flags: list[str]) -> list[str]:
         if any(fnmatch.fnmatch(src.stem, pat) for pat in size_opt):
+            more = [f for f, pats in size_flags.items() if any(fnmatch.fnmatch(src.stem, pat) for pat in pats)]
             # (Without the last two gcc makes it longer, to save a cycle)
-            return [("-Os" if f == "-O2" else f) for f in flags] + ["-fno-move-loop-invariants", "-fno-schedule-insns2"]
+            return [("-Os" if f == "-O2" else f) for f in flags] + ["-fno-move-loop-invariants", "-fno-schedule-insns2"] + more
         return flags
 
     jobs = []

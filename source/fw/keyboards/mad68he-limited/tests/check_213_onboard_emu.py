@@ -71,7 +71,7 @@ def fn_hold(key, ms):
 
 b.restore(snap)
 # 50. capability and the default Fn layer
-assert command(LEARN_CMD, 0)[7] == 1
+assert command(LEARN_CMD, 0)[7] == 3        # (bit 1, 2.18: every key can adjust itself)
 fn = keymap(0, 1)
 assert (fn[COMMA], fn[DOT], fn[SEMI], fn[QUOTE]) == (HIGHER, DEEPER, RT_MORE, RT_LESS), \
     [hex(fn[k]) for k in (COMMA, DOT, SEMI, QUOTE)]

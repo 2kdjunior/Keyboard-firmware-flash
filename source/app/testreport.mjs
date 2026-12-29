@@ -2,7 +2,7 @@
 // keyboard, what is set, and what the checks on this page found. It counts
 // presses per key; the order keys were pressed in is never in it (that could
 // be a password).
-export function testReport(ctx, { keyTest, speed, calib, ghost, desk, events, firmware, program, settings }) {
+export function testReport(ctx, { keyTest, speed, calib, ghost, desk, pressure, events, firmware, program, settings }) {
   const L = [], line = (...a) => L.push(...a), name = (k) => ctx.keyName(k), mm = (u) => `${ctx.toMm(u, ctx.travelUm).toFixed(2)} mm`;
   const list = (ks) => ks.map(name).join(", ");
   line("Soul HE: keyboard report", `When: ${new Date().toLocaleString()}`, `Keyboard: ${ctx.kbName || "?"}${ctx.pretend ? " (pretend: nothing real was measured)" : ""}`, `Firmware: ${firmware || "?"}`, `Program: ${program || "?"}`, `Profile ${ctx.profile + 1}: ${settings || "?"}`, ...(speed ? [`Keyboard speed: ${speed}`] : []), "");
@@ -30,6 +30,8 @@ export function testReport(ctx, { keyTest, speed, calib, ghost, desk, events, fi
   line("", "5. Does a key press by itself? Does the desk change it?");
   if (!desk?.report) line("   Not checked. (Test, Check keys, A key presses by itself?)");
   else line(...desk.report.map((t) => `   ${t}`));
+  // 4.0: the pressure check (pressurecheck.mjs). Left out of the report until it has been run
+  if (pressure?.report) line("", "6. How much does the floor under a key give? (for Rapid Trigger +)", ...pressure.report.map((t) => `   ${t}`));
   if (ghost?.report) line("", "---- Ghost check in full", ghost.report);
   return L.join("\n") + "\n";
 }

@@ -31,7 +31,7 @@ let owner = 0;
 
 // ctx: { kb: () => Soul Keyboard | null, vendor: () => Soul's updater vendor
 // (16 = SparkLink) | 0, status(text, kind), desktop }
-export const SOUL_BUILT_IN = { file: "firmware/hpm/Soul-HPM-SparkLink-v1.20.0.bin", name: "Soul HPM (SparkLink) 1.20.0" };
+export const SOUL_BUILT_IN = { file: "firmware/hpm/Soul-HPM-SparkLink-v1.21.0.bin", name: "Soul HPM (SparkLink) 1.21.0" };
 
 export function createSparkLinkUI(ctx = {}) {
   const box = document.getElementById("sparklinkbox");

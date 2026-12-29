@@ -375,7 +375,9 @@
     "ldscript": "n32g43x-mchose.ld",
     "defines": {
       "SOUL_KP_KEYS": 1,
-      "SOUL_NOISE_KEYS": 1
+      "SOUL_NOISE_KEYS": 1,
+      "SOUL_RTP": 0,
+      "SOUL_RTP_SLOTS": 2
     },
     "note": "RESEARCH BUILD, not offered: any Nations N32G43x Hall effect keyboard behind the MCHOSE Ace 60 bootloader (41E4:2102, app at 0x08004000). The same universal key finder as Soul AT32 (src/soul_at32.c, unchanged) through an N32G43x chip layer (src/hardware/n32g43x). Up to 61 keys, one profile, two layers (32 KB of RAM). NOT tried on a keyboard. docs/MCHOSE.md."
   }

@@ -64,6 +64,13 @@ def never(b, what):
     assert not [v for a, v in b.log if a == FLASH_CR and v & 0x6], f"{what}: erase (SER/MER)"
 
 
+# Instructions a start may take before it has left for the updater. The image
+# check is a bit-by-bit CRC of the whole image (about 250 instructions a word),
+# so this grows with the image: 80 KB needs 5 million, and 5 million was the
+# limit here until 4.0.
+BOOT_STEPS = 12_000_000
+
+
 class ByBoard(Board):
     def __init__(self, img=None, tags=True, trailer_twice=False, flash_kb=1024, regs=None, ram=None):
         super().__init__(ELF, regs)
@@ -248,18 +255,18 @@ passed.append("3 7F AA 55 (report 09, sum 0xFF): USB off, the 8 trailer bytes at
 img = bytearray(b.img)
 img[0x400] ^= 0xFF
 b2 = ByBoard(img=bytes(img))
-b2.boot(5_000_000)
+b2.boot(BOOT_STEPS)
 left(b2, "damaged image")
 assert not any(0x40040000 <= a < 0x40080000 for a, v in b2.log), "damaged image: USB started"
 
 valid = {RESCUE: 0x52534355, RESCUE + 4: 0, RESCUE + 8: 1}
 b2 = ByBoard(regs={RCC_CSR: 1 << 29}, ram=valid)                 # IWDGRSTF, our counters
-b2.boot(5_000_000)
+b2.boot(BOOT_STEPS)
 left(b2, "watchdog reset")
 b2 = ByBoard(regs={RCC_CSR: 1 << 29})                             # stock left the flag
 assert b2.boot() and not resets(b2), "a watchdog flag without our counters sent it back"
 b2 = ByBoard(ram={**valid, RESCUE + 4: 2})
-b2.boot(5_000_000)
+b2.boot(BOOT_STEPS)
 left(b2, "2 failed starts")
 b2 = ByBoard(regs={RCC_CSR: 1 << 27}, ram={**valid, RESCUE + 4: 2})   # PORRSTF
 assert b2.boot() and not resets(b2), "power-on start sent back"
@@ -286,7 +293,7 @@ assert b2.boot()
 b2.call("UsageFault_Handler", count=3_000_000)
 left(b2, "usage fault")
 b2 = ByBoard(flash_kb=256)
-b2.boot(5_000_000)
+b2.boot(BOOT_STEPS)
 left(b2, "256 KB chip")
 
 for kw, what in (({"tags": False}, "no header"), ({"trailer_twice": True}, "two trailers")):

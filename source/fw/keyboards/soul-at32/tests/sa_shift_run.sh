@@ -21,7 +21,7 @@ D="-DHOLDS_LIT -DSOUL_SPEED_MIN_DT_US=200u -DMATRIX_FILTER2=$F2 \
   -DMATRIX_CHANGE_HOOK=1 -DMATRIX_BOTTOM_OUT_SETTLE_FRAMES=$SF -DMATRIX_LIVE=1 \
   -DMATRIX_FRAME_EMA_EXPONENT=3 -DMATRIX_FRAME_EMA_FAST_DELTA=64 \
   -DANALOG_HAS_COLUMN_SEQ=1 -DANALOG_HAS_FRAME_COUNT=1 -DANALOG_HAS_LIVE=1"
-for f in ${MATRIX:-fw/src/matrix.c} fw/src/soul.c core/soul_core.c fw/src/eeconfig.c \
+for f in ${MATRIX:-fw/src/matrix.c} fw/src/soul.c fw/src/soul_plus.c core/soul_core.c core/soul_rtp.c fw/src/eeconfig.c \
          fw/src/soul_live.c fw/src/soul_events.c $T/${TEST:-sa_shift_test}.c; do
   cc ${CFLAGS:-} -O2 -g -std=gnu17 $D -include $T/sa_holds_config.h \
     -I fw/hardware/at32f405xx -I fw/keyboards/soul-at32 -I fw/include \

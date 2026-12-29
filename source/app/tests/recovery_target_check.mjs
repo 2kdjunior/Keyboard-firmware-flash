@@ -185,7 +185,11 @@ const fresh = () => { store.clear(); room.left = Infinity; plugged = []; asks = 
     fresh();
     const dev = chip(oldA), p = program(); p.ctx.kb = { id: "A", name: "Board A" };
     if (cut !== undefined) cutAt(dev, cut);
-    const err = await p.at32.update(running(dev, comes || dev)).then(() => "", (e) => e.message);
+    // (Board A's keys are set up, so it gets the everyday file. Asked for by
+    // name: this pretend keyboard answers no INFO, and without one the
+    // program takes the keys for not set up and puts the setup file on, now
+    // that Soul AT32 comes as two files. Which file when: install_swap_check.)
+    const err = await p.at32.update(running(dev, comes || dev), { part: "everyday" }).then(() => "", (e) => e.message);
     dev.heal?.();
     return { dev, p, err };
   };

@@ -54,7 +54,15 @@ enum {
   SOUL_KEY_PRINT = 1u << 1,
   // Ultra Click: Intent Trigger on, intent point locked at 0.10 mm
   SOUL_KEY_ULTRA = 1u << 2,
-  SOUL_KEY_FLAGS = 0x07,
+  // Rapid Trigger + (4.0, soul_rtp.h): a held key lets go when the finger
+  // eases off, before the key rises (keys with Rapid Trigger on)
+  SOUL_KEY_RTP = 1u << 3,
+  SOUL_KEY_FLAGS = 0x0F,
+  // 4.0, never stored (lp_effective_key sets it on the settings a learning
+  // key plays with): the quick lift that lets a key without Rapid Trigger go
+  // wants LP_LIFT_SPEED, not the key's press speed. A key that became strict
+  // about brushes let go as late as a slow lift (20 ms and more).
+  SOUL_KEY_LIFT = 1u << 7,
 };
 
 // Full key travel in micrometres, for the fixed Ultra Click point. 4.0 mm is
@@ -255,6 +263,11 @@ typedef struct {
   // `still`: the struct does not grow (88 bytes, RAM on the 64 KB Keychron
   // builds).
   bool repress;
+  // How surely this key is pressed (matrix.c matrix_trust, 4.0), in the padding
+  // after `repress`: strokes that went on down less touches that turned back,
+  // and what this stroke was so far (TRUST_WENT, TRUST_TOUCHED)
+  uint8_t trust;
+  uint8_t trust_now;
   uint32_t still_us;
   // When the current press started (a press from INTENT_DOWN; the hold
   // guard counts from it)
@@ -857,32 +870,47 @@ bool kp_suggest(const key_print_t *kp, uint8_t key, kp_suggestion_t *out);
 //
 // One switch for a whole profile: every key fires at the lowest point
 // (Ultra Click, 0.10 mm) when pressed fast, and the board learns each key on
-// its own while you play, so there is nothing to set per key. It works like a
-// thermostat on the rate of misclicks, in small, even steps:
-//   - a press that fires at the lowest point, stays shallow (under 0.6 mm and
-//     well above how deep you usually press) and was only just fast enough
-//     (its fastest moment under twice the limit) is a misclick; so is a slow
-//     press that fires at the firm point and goes barely past it. A fast
-//     press held LP_HOLD_US (40 ms) or longer is never a misclick (a slow
-//     one: LP_HOLD_FIRM_US, 150 ms): a brush has
-//     almost no hold, a quick tap you meant does (2.07 used 150 ms and the
-//     peak-of-the-moment speed, which took quick shallow taps for misclicks
-//     and tightened until they never fired: misclicks.md 3.2)
-//   - two misclicks of one kind within the last LP_WINDOW presses tighten the
-//     key one step of that kind (speed ladder, or firm point a little
-//     deeper); one alone does nothing. The misclick key (SP_MISCLICK) or the
-//     app tightens one speed step at once.
-//   - a key tighter than its start steps back one step of a kind only after
-//     LP_QUIET presses with no misclick of that kind (2.07 stepped back after
-//     8 clean presses or every 64 presses, so a key that needed to be
-//     stricter had to misclick again and again)
-//   - at its start, LP_LOOSEN_AFTER clean presses of a kind in a row loosen
-//     that kind one step (never more than one step under the start), and
-//     every LP_DECAY_EVERY presses a looser key drifts a step back up
-//     towards its start (only from the looser side)
-//   - small slow movements at rest (a resting finger, sensor wobble) that go
-//     back up without firing, or that sit still for LP_STILL_US, set the key's
-//     top dead zone (and the lowest point sits just under it)
+// its own while you play, so there is nothing to set per key.
+//
+// 4.0: it records every stroke of every key, as Key Print does while it is
+// recording, and sets all of a key's values from that by itself: how fast a
+// press must be, where a slow press fires (the firm point), how fine Rapid
+// Trigger is and the top dead zone. Every value TENDS LOWER: a run of
+// LP_LOWER_AFTER clean presses takes each one step lower (sooner, finer),
+// for as long as nothing the key did says no. What says no:
+//   - a misclick: a press that fires at the lowest point, stays shallow
+//     (under 0.6 mm and well above how deep you usually press) and was only
+//     just fast enough (its fastest moment under twice the limit); a slow
+//     press that fires at the firm point and goes barely past it; a key that
+//     lets go and presses again within LP_FLUTTER_US (Rapid Trigger too fine
+//     for how the finger bounces). A fast press held LP_HOLD_US (40 ms) or
+//     longer is never a misclick (a slow one: LP_HOLD_FIRM_US, 150 ms, and
+//     only while the firm point is not under its start: under it a slow,
+//     shallow hold cannot be told from a resting finger). Two misclicks of
+//     a kind within LP_WINDOW presses take that kind one step back up, and
+//     so does a single one in the LP_PROBE presses after a step lower. Each
+//     time that happens the key gets more careful with that kind: the run it
+//     needs for the next step lower is four times as long (up to 64 times),
+//     and a step lower that held makes it shorter again.
+//   - what the key did that was NO press (lp_more_t.ev): the fastest movement
+//     that did not fire, the deepest one, and how far a pressed key rises and
+//     comes back in its first moments. No step lower goes past these: the
+//     speed limit stays over the fastest brush, the firm point LP_SINK_GAP
+//     over the deepest sink, the let-go distance 1 to LP_RT_GAP over the finger's
+//     bounce. 4.0: the firm point and the let-go distance in use stay that
+//     far from them too, before anything fired; they are kept on the
+//     keyboard, and fade slowly (LP_FADE_*), so a key tries again later.
+// 4.0: the let-go distance is learned without Rapid Trigger as well (the
+// Intent lift), and a key outside Lowest point mode can learn its actuation
+// point and its Rapid Trigger distances the same way (lp_plain,
+// lp_feed_plain).
+// A dropped press (see LP_MISS_DEPTH) loosens the speed at once, and small
+// slow movements at rest set the top dead zone, as before.
+//
+// (Until 3.3 a key was held near its start: one step looser at most, and
+// drifting back; the firm point stayed between 0.4 and 0.8 mm; Rapid Trigger
+// was never touched.)
+//
 // The speed byte is a step on a ladder: at the strict end a longer
 // confirmation stops far more brushes than a higher speed for the same delay
 // (limit 10 for 1.5 ms: 0.4 % of synthetic brushes fire; limit 12 for
@@ -903,6 +931,32 @@ typedef struct __attribute__((packed)) {
 
 _Static_assert(sizeof(lp_learned_t) == 3, "lp_learned_t is 3 bytes on the wire");
 
+// 4.0: what else is learned per key and kept on the keyboard (6 bytes; in a
+// block of its own behind the settings, which keep their layout)
+typedef struct __attribute__((packed)) {
+  // The let-go distance: travel units added to the key's own Rapid Trigger
+  // press and let-go distances, or to its Intent Trigger lift where Rapid
+  // Trigger is off (negative: finer)
+  int8_t rt;
+  // How deep a clean press of this key usually goes (0 = not known yet)
+  uint8_t depth;
+  // How careful each kind has become: two bits per LP_K_* (0 = a step lower
+  // after LP_LOWER_AFTER clean presses, each more: four times as many)
+  uint8_t back;
+  // What the key did that was no press, per LP_K_*: the fastest movement
+  // that did not fire (units/ms), the deepest (travel), and the most a
+  // pressed key rose and came back (travel). No value goes lower than these
+  // allow; they fade slowly (LP_FADE_*).
+  uint8_t ev[3];
+} lp_more_t;
+
+_Static_assert(sizeof(lp_more_t) == 6, "lp_more_t is 6 bytes on the wire");
+// (lp_key_t.once) the key's presses are not early ones: lp_feed_plain
+#define LP_ONCE_PLAIN 0x80
+// (lp_key_t.once) the profile is locked: the counts go on, but nothing the
+// key learned changes, nor what it is on the way to (lp_lock)
+#define LP_ONCE_LOCKED 0x40
+
 // The speed ladder (2.08): step -> speed limit (units/ms) and confirmation
 //   step   0    1    2    3    4    5     6     7     8
 //   limit  4    5    6    7    8    8     10    10    12
@@ -915,18 +969,19 @@ _Static_assert(sizeof(lp_learned_t) == 3, "lp_learned_t is 3 bytes on the wire")
 #define LP_SPEED_MAX (LP_SPEED_STEPS - 1)
 // One step past the ladder (2.10): "firm only". A key that still misclicks
 // at the strictest step no longer fires early at all: only its firm point
-// fires it. It steps back to LP_SPEED_MAX like any tighter step (LP_QUIET
-// presses with no speed misclick, or a dropped press). Firmware older than
-// 2.10 reads it as LP_SPEED_MAX.
+// fires it. It steps back to LP_SPEED_MAX like any other step lower (a run
+// of clean presses, or a dropped press). Firmware older than 2.10 reads it
+// as LP_SPEED_MAX.
 #define LP_FIRM_ONLY (LP_SPEED_MAX + 1)
 // Live learning trim (2.10, per profile): this many steps at most added to
 // (+, stricter) or taken from (-, looser) every key's learned step
 #define LP_TRIM_MAX 4
 // Reach keys start this many steps stricter (limit 8)
 #define LP_REACH_STEPS 2
-// About 0.6 mm (default), 0.4 mm (least) and 0.8 mm (most) on a 4 mm switch
+// About 0.6 mm (where it starts), 0.2 mm (least; until 3.3: 0.4 mm) and
+// 0.8 mm (most) on a 4 mm switch
 #define LP_FIRM_DEFAULT ((255 * 600 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
-#define LP_FIRM_MIN ((255 * 400 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
+#define LP_FIRM_MIN ((255 * 200 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
 #define LP_FIRM_MAX ((255 * 800 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
 #define LP_FIRM_STEP 3
 // A slow press that goes less than this past the firm point stayed shallow
@@ -941,17 +996,69 @@ _Static_assert(sizeof(lp_learned_t) == 3, "lp_learned_t is 3 bytes on the wire")
 // at rest (a resting finger or drift): it ends there
 #define LP_STILL_US 1000000u
 #define LP_STILL_BAND 2
-// Misclicks are counted over this many presses
+// At or over the value a key started with, it takes two misclicks of a kind
+// within this many presses to take the kind a step back up (under it, one)
 #define LP_WINDOW 20
 #define LP_WINDOW_MISCLICKS 2
-// A key tighter than its start steps back one step of a kind after this many
-// presses with no misclick of that kind
-#define LP_QUIET 256
-// Clean presses of a kind in a row before a key at its start is loosened
-// one step of that kind
-#define LP_LOOSEN_AFTER 64
-// Presses between steps back up towards the start (looser side only)
+// The three kinds of value that tend lower (lp_key_t.run, .probe, .quiet,
+// lp_more_t.ev and two bits each of lp_more_t.back)
+enum {
+  LP_K_SPEED = 0, // the step on the speed ladder
+  LP_K_FIRM,      // the firm point (a plain key: its actuation point)
+  LP_K_RT,        // the let-go distance (Rapid Trigger's, or the Intent lift)
+  LP_KINDS,
+};
+// Clean presses in a row before a kind goes one step lower (times 4 for
+// each time the kind had to step back up, at most LP_BACK_MAX times: 32,
+// 128, 512, 2048 presses)
+#define LP_LOWER_AFTER 32
+// A kind that misclicks took over where the key starts comes back a step
+// after this many clean presses (as up to 3.3), whatever it is under its
+// start
+#define LP_QUIET 256u
+#define LP_BACK_MAX 3
+// A step lower is on trial for as long as it took to earn (this many
+// presses, counted like the run): one misclick of that kind takes the step
+// back, and a step that held makes the kind less careful again
+#define LP_PROBE LP_LOWER_AFTER
+// What a key did that was no press fades by one unit every this many presses
+// (powers of two; the rest movement, as before, every LP_DECAY_EVERY). The
+// deepest sink fades slowest: a resting finger that fires the key is the
+// worst misclick, and comes back after an hour as easily as after a minute.
+#define LP_FADE_SPEED 512
+#define LP_FADE_FIRM 4096
+#define LP_FADE_RT 512
 #define LP_DECAY_EVERY 64
+// (a stroke faster than every limit on the ladder is remembered as this)
+#define LP_EV_SPEED_MAX 13
+// The firm point stays this far under the deepest movement that was no press
+// (about 0.13 mm): the point in use is never closer, and after a sink that
+// fired the learned point goes there in one go
+#define LP_SINK_GAP 8
+// Rapid Trigger: the distances the key plays with are its own (the profile's)
+// plus what it learned, never finer than LP_RT_MIN (about 0.05 mm) and never
+// made wider than LP_RT_MAX (about 0.45 mm) by the learning. They stay
+// over how far the pressed key rises and comes back: by a third of that
+// rise, 1 to LP_RT_GAP.
+// (the quick lift's speed: the lowest limit on the ladder)
+#define LP_LIFT_SPEED 4
+#define LP_RT_MIN 3
+#define LP_RT_MAX 29
+// ... and never more than this much finer than the key's own (lp_more_t.rt is
+// an int8_t; a key set to 0.6 mm still reaches LP_RT_MIN)
+#define LP_RT_LOW (-120)
+// The usual depth of a press is kept again when it has moved this far
+#define LP_DEPTH_BAND 12
+#define LP_RT_GAP 3
+// A step back up is at least this much wider, and goes LP_RT_GAP past the
+// bounce that let the key go in one go (a step lower: one unit finer)
+#define LP_RT_UP 2
+// Let go and pressed again (or pressed again and let go) within this time:
+// not a finger's doing, Rapid Trigger was too fine
+#define LP_FLUTTER_US 15000u
+#define LP_FL_SEEN 1u
+#define LP_FL_FAR 2u
+#define LP_FL_SLOW 4u
 // A fast press held this long was meant (a brush has almost no hold, a
 // quick tap you meant does)
 #define LP_HOLD_US 40000u
@@ -980,7 +1087,8 @@ uint32_t lp_confirm_us(const lp_learned_t *l);
 // (9 -> 5, 11 -> 7)
 uint8_t lp_step_from_limit(uint8_t limit);
 
-// Kept in RAM only (counts start again at power-up)
+// Kept in RAM (counts start again at power-up), but for `more`, which the
+// firmware loads and saves beside lp_learned_t
 typedef struct {
   bool in_stroke;
   bool fired;
@@ -988,40 +1096,61 @@ typedef struct {
   bool was_pressed;
   uint8_t peak;
   uint8_t base;        // the step this key starts on (home / reach)
-  uint8_t clean_speed; // clean fast presses in a row
-  uint8_t clean_firm;  // clean firm point presses in a row
-  uint8_t decay_run;
   uint8_t still_ref;   // travel the stroke has stayed around since still_us
   // 2.10: the last stroke ended without firing although it looked meant
   // (held back, or deeper than rest movement): the "missed it" key's pick.
   // Set by lp_feed, cleared by whoever reads it.
   bool near;
-  uint32_t still_us;
   bool holding;        // still down at least as deep as where it fired
   uint8_t fire_raw;    // travel where it fired
+  // 4.0: the stroke let go and pressed again at once (LP_FLUTTER_US): bit 0.
+  // Bit 1: the press it is in now came after a rise of more than LP_RT_MAX,
+  // which no let-go distance the learner may pick would have held. Bit 2:
+  // the pressed key's rise has taken longer than a bounce does (LP_FL_*)
+  uint8_t flutter;
+  // (in the padding) when the pressed key began to rise, ms, the low 8 bits
+  uint8_t rise_ms;
+  uint32_t still_us;
   uint32_t fire_us;    // when the stroke's first press fired
   uint32_t held_us;    // how long it stayed down that deep
-  uint32_t miss_speed; // last LP_WINDOW presses, bit set = speed misclick
-  uint32_t miss_firm;  // the same for firm point misclicks
-  uint16_t quiet_speed; // presses since the last speed misclick
-  uint16_t quiet_firm;  // presses since the last firm point misclick
   uint32_t deep_us;    // since when the stroke is LP_MISS_DEPTH deep
   bool deep;           // it is that deep now
   bool deep_held;      // it stayed that deep for LP_MISS_HOLD_US
   bool blocked;        // a fast press was held back in this stroke
+  // 4.0: bit per kind, a misclick of that kind is remembered (the next one
+  // within LP_WINDOW presses takes the kind a step back up); LP_ONCE_PLAIN,
+  // LP_ONCE_LOCKED
+  uint8_t once;
+  // 4.0, per kind (LP_K_*):
+  // clean presses towards the next step lower (every 4th, 16th or 64th
+  // press counts for a kind that had to step back up)
+  uint8_t run[LP_KINDS];
+  // presses left in which one misclick takes the last step lower back
+  uint8_t probe[LP_KINDS];
+  // presses since the kind's last misclick (255 = that many or more)
+  uint8_t quiet[LP_KINDS];
+  // 4.0: the pressed key's deepest point so far and how far it has risen
+  // from it since (the finger's bounce)
+  uint8_t ext;
+  uint8_t pend;
+  lp_more_t more;      // learned and kept (lp_load)
+  // (in the padding) a key outside Lowest point mode: its own actuation
+  // point, which it never plays or learns deeper than (0: no such limit)
+  uint8_t cap;
+  uint16_t tick;       // counts presses (wraps): what fades when
   uint16_t missed;     // strokes taken as dropped presses (since power-up)
-  int32_t fire_speed;  // speed when it fired, units/ms x16
-  int32_t max_speed;   // fastest downward speed in the stroke, x16
+  int16_t max_speed;   // fastest downward speed in the stroke, x16
   uint16_t depth_x16;  // usual depth of clean presses x16 (0 = not known yet)
   uint8_t depth_n;
-  uint16_t presses;    // presses since power-up
-  uint16_t misclicks;  // of those, caught as misclicks (or marked)
-  // (2.10, for the event log) when the stroke started; why the last stroke
-  // ended (LP_OUT_*, 0 = none since the reader took it) and what that
-  // changed in the learned values (LP_CHG_* bits)
-  uint32_t start_us;
+  // (2.10, for the event log) why the last stroke ended (LP_OUT_*, 0 = none
+  // since the reader took it) and what that changed in the learned values
+  // (LP_CHG_* bits); when the stroke started
   uint8_t outcome;
   uint8_t changed;
+  uint16_t presses;    // presses since power-up
+  uint16_t misclicks;  // of those, caught as misclicks (or marked)
+  uint32_t start_us;
+  uint32_t letgo_us;   // 4.0: when the key last let go
 } lp_key_t;
 
 // Why a stroke ended (lp_key_t.outcome, 2.10)
@@ -1043,14 +1172,16 @@ enum {
 #define LP_CHG_FIRM_SHALLOWER 0x08
 #define LP_CHG_REST_UP 0x10
 #define LP_CHG_REST_DOWN 0x20
-// The LP_CHG_* bits between two learned values
+#define LP_CHG_RT_WIDER 0x40 // 4.0
+#define LP_CHG_RT_FINER 0x80
+// The LP_CHG_* bits between two learned values (not Rapid Trigger's)
 uint8_t lp_changes(const lp_learned_t *before, const lp_learned_t *after);
 
 // Where a fast press fires: 0.10 mm, or just past the key's rest movement
 uint8_t lp_point(const lp_learned_t *l);
 // The key settings Lowest point mode plays with. `user` gives the let-go
-// distance, the dead zones (the top one is the larger of the user's and the
-// learned rest) and the Key Print flag. `actuation` is the key's own
+// distance of a key without Rapid Trigger, the dead zones (the top one is the
+// larger of the user's and the learned rest) and the Key Print flag. `actuation` is the key's own
 // actuation point: since 2.10 it no longer caps the firm point (a low
 // actuation, as Auto optimise can write, kept the firm point from ever
 // tightening). Writes the firm point. A "firm only" key (LP_FIRM_ONLY) gets
@@ -1058,6 +1189,19 @@ uint8_t lp_point(const lp_learned_t *l);
 // (The confirmation time comes from lp_confirm_us.)
 void lp_effective(const soul_key_t *user, const lp_learned_t *l,
                   uint8_t actuation, soul_key_t *out, uint8_t *firm);
+// 4.0: the same with what the key itself has seen (`k`, may be NULL): the
+// firm point stays LP_SINK_GAP over its deepest movement that was no press,
+// and the let-go distance of a key without Rapid Trigger is its own plus
+// what the key learned (lp_rt)
+void lp_effective_key(const soul_key_t *user, const lp_learned_t *l,
+                      const lp_key_t *k, soul_key_t *out, uint8_t *firm);
+// 4.0: a key outside Lowest point mode that learns (no early press: a plain
+// actuation point). Returns the actuation point it plays with: what it
+// learned (lp_learned_t.firm), over its rest movement and over what it has
+// seen, and never deeper than the key's own `own`. `out` gets `user` with
+// the top dead zone as in Lowest point mode.
+uint8_t lp_plain(const soul_key_t *user, const lp_learned_t *l,
+                 const lp_key_t *k, uint8_t own, soul_key_t *out);
 // Forget everything: a home key (reach false) starts on the default step, a
 // reach key LP_REACH_STEPS stricter
 void lp_reset_key_as(lp_key_t *k, lp_learned_t *l, bool reach);
@@ -1066,11 +1210,34 @@ void lp_reset_key(lp_key_t *k, lp_learned_t *l);
 // Bring learned values into the current bounds; true if any changed
 bool lp_clamp(lp_learned_t *l);
 // Once per scan per key, after Intent Trigger has run. `raw` is the travel
-// before dead zones, `actuation` the key's own actuation point (the firm
-// point is not raised past it, where it would do nothing). Returns true when
-// the learned values changed.
-bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t actuation,
+// before dead zones, `rt` the let-go distance the key plays with now (lp_rt
+// of its Rapid Trigger let-go distance, or the Intent lift of lp_effective_key
+// where Rapid Trigger is off; 0 = nothing is learned about it). Returns true
+// when what the key learned changed (the lp_learned_t or k->more).
+// (Until 3.3 the fourth argument was the key's own actuation point, which
+// nothing used any more.)
+bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t rt,
              const intent_state_t *st, uint32_t now_us);
+// 4.0: the same for a key that learns outside Lowest point mode (lp_plain).
+// `own` is the key's own actuation point (the point it learned never goes
+// deeper, and its next step lower starts from there), `rt` its Rapid Trigger let-go
+// distance in use (0 = off), `pressed` what the key's rules decided, `speed`
+// its downward speed (x16, soul_speed_t.last), `held_us` how long ago it was
+// last pressed.
+bool lp_feed_plain(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t own,
+                   uint8_t rt, bool pressed, int32_t speed, uint32_t held_us,
+                   uint32_t now_us);
+// 4.0: a locked profile. Call before lp_feed / lp_feed_plain.
+static inline void lp_lock(lp_key_t *k, bool locked) {
+  k->once = (uint8_t)(locked ? k->once | LP_ONCE_LOCKED
+                             : k->once & (uint8_t)~LP_ONCE_LOCKED);
+}
+// 4.0: the let-go distance a key plays with: its own (`own`, 0 = off, stays
+// off) plus what it learned, LP_RT_MIN or more, and 1 to LP_RT_GAP over the
+// bounce it has seen. `k` may be NULL (the key's own).
+uint8_t lp_rt(const lp_key_t *k, uint8_t own);
+// 4.0: what was kept on the keyboard goes into a key that was just reset
+void lp_load(lp_key_t *k, const lp_more_t *m);
 // The player says the key's last early fire was a misclick: one speed step
 // stricter now (counted as a misclick; past the ladder: firm only). Returns
 // true when it changed.

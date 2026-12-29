@@ -29,11 +29,18 @@ for (const [n, o] of [["2.28 whole keyboard", f2], ["2.28 profile", p2], ["2.22 
   const p = o.profiles?.[0] || o;
   ok(S.sameKeys(o, here68) && S.fitProblem(o, here68) === "" && p.act[A].point === 25 && p.keymap[0][CAPS] === 39 && p.socd[0].a === A && p.multi[0].key === SPACE, `${n}: loads as it was`, JSON.stringify([S.fitProblem(o, here68), p.act[A], p.socd]));
 }
+// (firmware 2.18's "every key adjusts itself" is in none of them)
+ok([f2, p2, f1, c2, c1].every((o) => (o.profiles || [o]).every((p) => p.adjust === null)), "none of them says whether every key adjusts itself");
 { // onto the pretend keyboard and back: nothing left to change
   const kb = new Keyboard(fakeKeyboard(), 68), caps = { N: 68, layers: 4, gameKeys: true, v208: true, echoGuard: true, proof: true, numProfiles: 4 };
-  await S.applyKeyboard(kb, f2, await S.collectKeyboard(kb, caps), caps);
-  // (it has no pairs and no floor depth in it: those stay as they are)
-  const now = await S.collectKeyboard(kb, caps); now.pairs = null; now.profiles.forEach((p) => { p.floorUnits = null; });
+  await kb.setAdjust(1, true);
+  const before = await S.collectKeyboard(kb, caps);
+  ok(!S.describeKeyboard(before, f2, { keyName: String, label: String, mm: String }).some((g) => g.lines.some((l) => /adjusts itself/.test(l))), "2.28 whole keyboard: the preview says nothing about every key adjusting itself");
+  await S.applyKeyboard(kb, f2, before, caps);
+  // (it has no pairs and no floor depth in it, and not whether every key adjusts itself: those stay as they are)
+  const now = await S.collectKeyboard(kb, caps);
+  ok(same(now.profiles.map((p) => p.adjust), [false, true, false, false]), "2.28 whole keyboard: every key adjusts itself stays as it was in each profile", JSON.stringify(now.profiles.map((p) => p.adjust)));
+  now.pairs = null; now.profiles.forEach((p) => { p.floorUnits = null; p.adjust = null; });
   ok(sameSettings(now, f2), "2.28 whole keyboard: goes on exactly");
 }
 
@@ -41,6 +48,13 @@ for (const [n, o] of [["2.28 whole keyboard", f2], ["2.28 profile", p2], ["2.22 
 const code = await S.toCode(p2, here68), back = await S.fromCode(code);
 ok(same(back.from?.caps, caps68) && back.from.travelUm === 4000 && same(back.act, c2.act) && same(back.keymap, c2.keymap), `a new code says which key is which, remapped ones too (${code.length} characters, was ${old.code.length})`);
 if (process.argv[2]) { const O = await import(process.argv[2]), o = await O.fromCode(code), q = await O.fromCode(old.code); ok(same(o, q), "2.28 itself reads the new code the same as its own"); }
+{ // 4.0: every key adjusts itself, at the very end of a code, where older programs don't look
+  const bare = S.pack(p2, here68), on = S.pack({ ...p2, adjust: true }, here68), off = S.pack({ ...p2, adjust: false }, here68);
+  ok(back.adjust === null && same([...on], [...bare, 0x41, 1]) && same([...off], [...bare, 0x41, 0]), "a code says whether every key adjusts itself in two bytes after everything else; one made where the firmware can't is as it was");
+  ok(S.unpack(on).adjust === true && S.unpack(off).adjust === false && S.unpack(bare).adjust === null && same({ ...S.unpack(on), adjust: null }, S.unpack(bare)), "and reads back: on, off, or not in it; the rest the same");
+  ok((await S.fromCode(await S.toCode({ ...p2, adjust: true }, here68))).adjust === true && (await S.fromCode(await S.toCode({ ...p2, adjust: true }))).adjust === true, "through a code, with and without the key names");
+  if (process.argv[2]) { const O = await import(process.argv[2]); ok(same(await O.fromCode(await S.toCode({ ...p2, adjust: true }, here68)), await O.fromCode(old.code)), "2.28 itself reads a code with it the same as its own"); }
+}
 
 // ---- the same number of keys, but A and D changed places
 {
@@ -124,13 +138,16 @@ const many = [...Array(9).keys()].map((i) => fileName("K", "x", "auto", new Date
 ok(same(tooMany([...many, ...upd]).sort(), many.slice(0, 3)), "the newest six stay for each keyboard, a copy from before an update is not pushed out by plain ones");
 ok(createRequire(import.meta.url)("../../desktop/backups.js").tooMany([...many, ...upd]).sort().join() === many.slice(0, 3).join(), "desktop/backups.js keeps the same ones");
 ok(isWrite(CMD.SET_ACTUATION_MAP, [0]) && isWrite(CMD.QSTOP, [0, 1, 3, 40]) && !isWrite(CMD.QSTOP, [0, 0]) && !isWrite(CMD.GET_KEYMAP, [0]) && !isWrite(CMD.LIVE, []) && !isWrite(CMD.PROOF, [0]) && isWrite(CMD.PROOF, [3, 0, 1, 0])
-  && isWrite(CMD.LEARN, [1, 0, 1, 2]) && !isWrite(CMD.LEARN, [0]) && !isWrite(CMD.LEARN, [2]) && isWrite(CMD.PAIRS, [1, []]) && !isWrite(CMD.PAIRS, [0]) && isWrite(0xbd, [1, 75, 175, 1]) && !isWrite(0xbd, [0]), "reads are no change, writes are");
+  && isWrite(CMD.LEARN, [1, 0, 1, 2]) && !isWrite(CMD.LEARN, [0]) && !isWrite(CMD.LEARN, [2]) && isWrite(CMD.LEARN, [3, 0, 1]) && isWrite(CMD.LEARN, [3, 2, 0]) && !isWrite(CMD.LP_MORE, [0]) && isWrite(CMD.PAIRS, [1, []]) && !isWrite(CMD.PAIRS, [0]) && isWrite(0xbd, [1, 75, 175, 1]) && !isWrite(0xbd, [0]), "reads are no change, writes are");
 {
   const kb = new Keyboard(fakeKeyboard(), 68), c = { N: 68, layers: 4, gameKeys: true, v208: true, echoGuard: true, proof: true, numProfiles: 4 }, a = await S.collectKeyboard(kb, c);
   ok(untouched(a, caps68) && !untouched(f2, caps68), "a keyboard as it comes is told from one that is set up");
   await kb.setLearn(0, true, 2); const b = await S.collectKeyboard(kb, c);
   ok(!sameSettings(a, b), "locking what it learned, or its trim, is a change of yours");
   ok(sameSettings(b, await S.collectKeyboard(kb, c)), "nothing changed: the same");
+  await kb.setAdjust(2, true); const d = await S.collectKeyboard(kb, c);
+  ok(!sameSettings(b, d) && d.profiles[2].adjust === true && d.profiles[0].adjust === false, "letting every key adjust itself in a profile is a change of yours");
+  await kb.setAdjust(2, false); ok(sameSettings(b, await S.collectKeyboard(kb, c)), "and off again: as before");
   await kb.setKey(1, 0, 3, 5); ok(!sameSettings(b, await S.collectKeyboard(kb, c)), "one key does");
 }
 { // a copy that could not be saved is tried again, and Settings says so
@@ -146,6 +163,8 @@ ok(isWrite(CMD.SET_ACTUATION_MAP, [0]) && isWrite(CMD.QSTOP, [0, 1, 3, 40]) && !
   await kept.keepDefaults(); ok(tries === 2, "saved: no second copy of the same");
   await kept.connect(); await kb.setLearn(0, true, 3);
   ok(await wait(() => Object.keys(files).length >= 1 && tries === 3), "the learning lock alone makes a new copy");
+  await kb.setAdjust(1, true);
+  ok(await wait(() => tries === 4) && Object.values(files).some((t) => same(JSON.parse(t).profiles.map((p) => p.adjust), [false, true, false, false])), "so does letting every key adjust itself, and the copy says in which profile");
   const macros = kb.macros; kb.macros = async () => { throw new Error("The keyboard did not answer"); };
   const had = tries; ok((await kept.before("reset")) === false && tries === had, "no answer for the macros: not kept, and no half copy is saved");
   kb.macros = macros; ok((await kept.before("reset")) === true, "it answers again: kept");

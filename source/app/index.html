@@ -247,6 +247,12 @@
         <label class="linkline"><input type="checkbox" id="rtsplit">Separate numbers for press and let go</label>
       </div>
       <p class="note hidden" id="rtoff" style="margin:0">Off: a key lets go when it rises past the point where it fired.</p>
+      <!-- 4.0: Rapid Trigger + for the picked keys, and what the picked key has learned (rtplus.mjs) -->
+      <div class="hidden" id="rtpbox">
+        <div class="row" id="rtprow"><label for="rtp">Rapid Trigger +</label><span id="rtpmid"><button class="q" type="button" popovertarget="h-rtp" aria-label="What Rapid Trigger + does">?</button><button class="small ghost hidden" type="button" id="rtpforget">Forget what this key learned</button></span><input type="checkbox" id="rtp" class="sw" aria-describedby="rtpline"></div>
+        <div class="pop" id="h-rtp" popover><p>A held key lets go when your finger starts to ease off it, before the key has risen. It is never later than Rapid Trigger alone.</p><p>Each key learns by itself, in about 13 let-gos. It forgets when the keyboard loses power.</p><p>For movement keys such as <span data-caps>A and D</span>, not for jump or fire.</p><p>How much it gains depends on how much the floor under your keys gives. <b>Test, Check keys, Pressure check</b> shows that.</p></div>
+        <div class="note" id="rtpline" role="status"></div>
+      </div>
       <div id="tryit"></div><!-- the key you press, live (tryit.mjs) -->
     </div>
     </div>
@@ -256,6 +262,8 @@
         <div class="row"><label for="bdz">Ignore at the bottom</label><input type="range" id="bdz" min="0" max="80"><span class="val" id="bdzv"></span></div>
         <div class="row" id="controw"><label for="cont">Continuous</label><span class="note"><input type="checkbox" id="cont"> Rapid Trigger until the key is all the way up</span></div>
         <div class="row"><label for="kp">Key Print</label><span class="note"><input type="checkbox" id="kp"> Watch these keys while recording</span></div>
+        <div class="row hidden" id="rtpoptrow"><label for="rtpfloor">Rapid Trigger +</label><span class="note"><input type="checkbox" id="rtpfloor" aria-label="Rapid Trigger +: off the floor only, on every key"> Off the floor only, on every key <button class="q" type="button" popovertarget="h-rtpfloor" aria-label="What Off the floor only does">?</button></span>
+          <div class="pop" id="h-rtpfloor" popover><p>Rapid Trigger + has two parts. <b>Off the floor</b>: the key lets go as soon as it leaves the bottom, rising fast. <b>Pressure</b>: it lets go while the key still sits on the bottom, when most of your push has gone.</p><p>If the push comes back, the key goes down again by itself and gets a little stricter. That is "taken back".</p><p>Tick this to switch the pressure part off, for every key and every profile. It is saved on the keyboard at once.</p></div></div>
         <div class="row"><label id="preclabel">Slider steps</label><span><span class="seg" id="precision" role="group" aria-labelledby="preclabel"><button data-prec="6" aria-pressed="true">Standard</button><button data-prec="3" aria-pressed="false">Fine</button><button data-prec="1" aria-pressed="false">Finest</button></span> <small class="note" id="precnote">0.1 mm steps</small></span></div>
       </div></details>
       <details id="onnowbox"><summary id="onnowtitle">Everything that is on</summary>
@@ -388,12 +396,25 @@
     <div class="auto" id="lpbox">
       <h4><span>Lowest point mode</span> <span class="chip ok hidden" id="lpchip">on in profile 1</span><label class="switch"><span class="sr">Lowest point mode</span><input type="checkbox" id="lpon" disabled></label></h4>
       <p class="note" style="margin:0">Every key fires at 0.10 mm and learns your misclicks while you play. Nothing to record.</p>
-      <details class="tuck"><summary>How it learns</summary><p class="note">Play on the lowest actuation point without setting keys one by one. Every key fires at 0.10 mm when you press it on purpose, and the keyboard learns each key while you play:
+      <details class="tuck"><summary>How it learns</summary><p class="note" id="lphow">Play on the lowest actuation point without setting keys one by one. Every key fires at 0.10 mm when you press it on purpose, and the keyboard learns each key while you play.
+        Every 32 clean presses a key goes one step lower: a press counts as fast sooner, a slow press fires higher up (down to 0.20 mm) and the key lets go after less movement.
+        A misclick takes the step back at once, and that key then waits four times as long before it tries again. No key goes lower than its own brushes, a resting finger or the finger's bounce allow,
+        and a finger resting on a key sets its top dead zone. Nothing to record or apply. A twitch that moves exactly like a real press can't be told apart from one.</p>
+        <p class="note hidden" id="lphowold">Play on the lowest actuation point without setting keys one by one. Every key fires at 0.10 mm when you press it on purpose, and the keyboard learns each key while you play:
         a press that only brushes a key and goes back up makes that key a little stricter, a run of clean presses loosens it again, and a finger resting on a key
         sets its top dead zone. Nothing to record or apply. A twitch that moves exactly like a real press can't be told apart from one.</p></details>
       <div class="facts" id="lpfacts"></div>
       <div class="row"><button class="small" id="lpshow" disabled>Show what each key learned</button><button class="small danger" id="lpreset" disabled>Forget what it learned</button></div>
       <div id="lptable" class="tablewrap"></div>
+    </div>
+    <!-- Soul 2.18: every key adjusts itself, in this profile -->
+    <div class="auto" id="adjbox">
+      <h4><span>Let every key adjust itself</span> <span class="chip ok hidden" id="adjchip">on in profile 1</span><label class="switch"><span class="sr">Let every key adjust itself</span><input type="checkbox" id="adjon" disabled></label></h4>
+      <p class="note" style="margin:0">Each key learns how you press it and tunes its own numbers while you play. It switches nothing on or off.</p>
+      <details class="tuck"><summary>How it works</summary>
+        <p class="note">Keys with Intent Trigger or Ultra Click play as in Lowest point mode: they fire at 0.10 mm on purpose and learn from your misclicks. Every other key learns where it fires, starting at 0.60 mm (or at its own point, if that is lower) and never deeper than its own point, and how far it moves before Rapid Trigger lets go and presses again.</p>
+        <p class="note">Every 32 clean presses a key goes one step lower, so it reacts sooner. A misclick takes the step back at once, and that key then waits longer before it tries again.</p>
+        <p class="note">Nothing gets switched on or off: a key without Rapid Trigger stays without it, and SOCD and your other switches stay as you set them. Fn and other layer keys never learn. The numbers on Actuation stay as you set them: what each key plays with is under <i>Show what each key learned</i>. <i>Lock what it learned</i> stops all of it.</p></details>
     </div>
     <div id="livebox"></div><!-- 2.10: live learning from the keyboard (live.mjs) -->
     <div id="guardbox"></div><!-- 2.08: neighbour guard, misclick key, Echo Guard, Proof Recorder (guard.mjs) -->
@@ -423,6 +444,7 @@
     <div class="lrow"><div><b>Does every key work?</b><small id="keytestverdict">Press each key once and watch it turn green.</small></div><button id="keytestopen" disabled>Test every key</button></div>
     <div class="f8-box" id="calibbox"></div><!-- is any key noisy or weak (calib.mjs) -->
     <div class="f8-box" id="ghostbox"></div><!-- ghost check (ghostcheck.mjs) -->
+    <div class="f8-box" id="pressbox"></div><!-- 4.0: how much the floor under a key gives, for Rapid Trigger + (pressurecheck.mjs) -->
     <div id="switchbox" class="hidden"></div><!-- 3.0: your switches (switchpick.mjs) -->
     <div class="lrow"><div><b>Did you move, clean or change a switch?</b><small>Take your hands off first. The keys read their resting level again.</small></div><button id="deskgo" disabled>A key presses by itself?</button><button id="recal" disabled>Recalibrate the keys</button></div>
     <div id="deskbox"></div><!-- a key presses by itself, desk check (deskcheck.mjs) -->
@@ -497,7 +519,8 @@
 
 <script type="module">
 import { Keyboard, webHidTransport, toMm, toUnits, USB, SOCD, SOCD_RESULT, KP_APPLY_INTENT, KP_APPLY_DEAD_ZONES, KP_APPLY_ULTRA, AK, DKS, dksBits } from "./protocol.mjs";
-import { showSmall, smallNote } from "./small.mjs";
+import { showSmall, smallNote, padNote, soulPart, setupNote, LEFT } from "./small.mjs";
+import { partFor } from "./soulparts.mjs";
 import { fakeKeyboard } from "./fake.mjs";
 import { retireTournament, GONE_TEXT, STUCK_TEXT } from "./tournoff.mjs";
 import { identify, KEYBOARDS, FIRMWARE, STATUS_TEXT, SOUL_USB, MADLIONS_VID, OTHER_VENDORS, OTHER_BOARDS, KNOWN_VIDS } from "./devices.mjs";
@@ -538,6 +561,7 @@ import { keycodeOf, pcKeys, pcText, readPcKeys } from "./keycode.mjs";   // what
 import { createShell, pictureStop } from "./ui/shell.mjs";     // the frame: toast, profile buttons, "?" popovers, add a keyboard
 import { esc, miniBoard, fitMini } from "./ui208.mjs";
 import { mmText, snap, speedText, editNumbers } from "./tune.mjs";   // typing, arrow keys and wheel on the numbers
+import { lowerReasons, lowerWords } from "./whylower.mjs";   // Lowest point mode: why a key is not lower
 import { createUndo, stopped, goneWords } from "./undo.mjs";   // one Undo for every setup
 import { progress, progressLine, resultLine, groupsOf, groupLine, plannedKey, planWords } from "./printplan.mjs";   // Key Print in words
 import { createTryIt } from "./tryit.mjs";                       // the key you press, next to the sliders
@@ -584,11 +608,23 @@ const paintHooks = [];
 // 2.06 game keys: Lowest point mode, Quick Stop, Multi-tap, full-press keys
 let echoGuardOn = false; // 2.11: this build has Echo Guard (0xB8)
 let leftOut = 0; // 3.0: what this keyboard's small Soul leaves out (small.mjs)
+let leftBits = 0; // the same as the keyboard says it, with what only the key finder needs to know (kbPart)
 let learnsBottomOn = false; // Check my keys makes this keyboard learn its bottoms (calib.mjs)
 let proofOn = false; // 2.11: this build has the Proof Recorder (0xB9)
+let rtPlusSlots = 0; // 4.0: keys of a profile that can have Rapid Trigger + at once (0: this firmware has none)
+let rtPlusUi = null; // (rtplus.mjs)
 let gameKeys = false, v207 = false, v208 = false, lp = { bits: 0, keys: [] }, qs = { mask: 0, ms: 40, count: 0 }, multi = [], aks = [];
 const lowestOn = () => gameKeys && !!(lp.bits & (1 << profile));
+// Soul 2.18: every key adjusts itself, per profile (adj.can: this keyboard's
+// firmware has it), and what else the keys learned (0xBB; null: not read, or
+// not there), which the table under Lowest point mode shows
+let adj = { can: false, bits: 0 }, lpMore = null;
+const adjustOn = () => adj.can && !!(adj.bits & (1 << profile));
 const lpPoint = (k) => Math.max(ultraPoint, ((lp.keys[k]?.rest) ?? 0) + 2);
+// Lowest point mode: where a slow press of key k fires. From Soul 2.10 that
+// is the point the key learned, always a little past its lowest point; up to
+// 2.09 it was never deeper than the key's own actuation point.
+const lpSlow = (k) => { const firm = lp.keys[k]?.firm ?? 38; return soulMinor >= 10 ? Math.max(firm, lpPoint(k) + 2) : Math.min(firm, act[k]?.point ?? 255); };
 // Ultra Click's 6 units are 0.094 mm on 4 mm travel; shown as 0.10 like everywhere else
 const lpMm = (k) => (lpPoint(k) === ultraPoint && ultraPoint === 6 && travelUm === 4000 ? "0.10" : toMm(lpPoint(k), travelUm).toFixed(2));
 for (const [n, v] of BOARD.keycodes) if (!kcName.has(v)) kcName.set(v, n);
@@ -683,12 +719,16 @@ function keyTitle(k) {
   if (p === "lp") {
     const l = lp.keys[k] || {};
     lines.push(`Lowest point mode: a press on purpose fires at ${lpMm(k)} mm`);
-    lines.push(`Learned: a slow press fires at ${mm(Math.min(l.firm ?? 38, a.point))}, top dead zone ${mm(l.rest ?? 0)}, ${l.misclicks ?? 0} misclicks caught`);
-  } else
+    lines.push(`Learned: a slow press fires at ${mm(lpSlow(k))}, top dead zone ${mm(l.rest ?? 0)}, ${l.misclicks ?? 0} misclicks caught`);
+  } else {
+  // Soul 2.18, every key adjusts itself in this profile (Fn and other layer keys never do): the numbers below are where it starts
+  if (adjustOn() && keymap[0]?.[k] < 0xa0) lines.push("Adjusts itself: it plays with what it learned (Key Print, Lowest point mode)");
   lines.push(p === "ultra" ? "Ultra Click: a fast press fires at 0.10 mm"
     : p === "intent" ? `Intent Trigger: a fast press fires at ${mm(s.itPoint)}` : "No Intent Trigger");
+  }
   if (p !== "lp") lines.push(`${p === "normal" ? "Actuation point" : "Slow press fires at"} ${mm(a.point)}`);
   lines.push(a.rtDown ? `Rapid Trigger on: press again after ${mm(a.rtDown)}, let go after ${mm(a.rtUp || a.rtDown)}` : "Rapid Trigger off");
+  if (s.rtPlus && rtPlusSlots) lines.push(a.rtDown ? "Rapid Trigger + on: lets go when your finger eases off" : "Rapid Trigger + waits for Rapid Trigger");
   if (s.topDz || s.bottomDz) lines.push(`Dead zones: top ${mm(s.topDz)}, bottom ${mm(s.bottomDz)}`);
   const socd = socdAll.find((x) => x.a === k || x.b === k);
   if (socd) lines.push(`SOCD with ${keyName(socd.a === k ? socd.b : socd.a)}: ${socdText(socd)}`);
@@ -710,6 +750,7 @@ function paintOnNow() {
   const rt = count((k) => rtOf(k)), it = count((k) => pressOf(k) === "intent"), ul = count((k) => pressOf(k) === "ultra");
   const both = count((k) => rtOf(k) && pressOf(k) !== "normal");
   const dz = count((k) => soul[k] && (soul[k].topDz || soul[k].bottomDz)), kp = count((k) => soul[k] && soul[k].keyPrint);
+  const plus = [...Array(n).keys()].filter((k) => soul[k]?.rtPlus);   // Rapid Trigger + (4.0)
   const cls = (c) => (c === n ? "yes" : c ? "part" : "no");
   const of = (c) => (c === n ? `every key (${n})` : `${c} of ${n} keys`);
   const mins = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
@@ -718,9 +759,11 @@ function paintOnNow() {
     [`Intent Trigger`, of(it + ul) + (ul ? ` (${ul} as Ultra Click)` : ""), cls(it + ul)],
     [`Ultra Click`, of(ul), cls(ul)],
     [`Rapid + Intent together`, of(both), cls(both)],
+    ...(rtPlusSlots ? [[`Rapid Trigger +`, plus.length ? `on ${plus.map(keyName).join(" ")} (up to ${rtPlusSlots} keys at once)` : "off", plus.length ? "part" : "no"]] : []),
     [`SOCD`, socdAll.length ? socdAll.map((x) => `${keyName(x.a)}/${keyName(x.b)}: ${socdText(x)}`).join(", ") : "off (no pairs)", socdAll.length ? "yes" : "no"],
     [`Dead zones`, dz ? of(dz) : "none set", dz ? "part" : "no"],
     ...(gameKeys ? [[`Lowest point mode`, lowestOn() ? `on: every key fires at 0.10 mm on purpose and learns misclicks` : "off", lowestOn() ? "yes" : "no"],
+      ...(adj.can ? [[`Every key adjusts itself`, adjustOn() ? `on: each key tunes its own numbers while you play` : "off", adjustOn() ? "yes" : "no"]] : []),
       [`Game keys`, [qs.mask ? `Quick Stop on ${pairData.filter((p, i) => qs.mask & (1 << i) && p.a < N && p.b < N).map((p) => `${keyName(p.a)}/${keyName(p.b)}`).join(", ")}` : "",
         multi.length ? `Multi-tap on ${multi.map((x) => keyName(x.key)).join(" ")}` : "",
         fullPressList().length ? `full press on ${fullPressList().map((x) => keyName(x.key)).join(" ")}` : ""].filter(Boolean).join("; ") || "none on",
@@ -921,7 +964,7 @@ const swallowKeys = (e) => {
     if (pressPick) { togglePressPick(); if (sel.has(escKey()) !== had) pick(escKey(), false);   // Esc itself was not meant
       $("presspick").focus({ focusVisible: true }); return; }
     escDone = true;
-    [...document.querySelectorAll("#keytestdone, #caldone, #calcancel, #gccancel, #deskcancel")].find((b) => b.checkVisibility())?.focus({ focusVisible: true });
+    [...document.querySelectorAll("#keytestdone, #caldone, #calcancel, #gccancel, #deskcancel, #pccancel")].find((b) => b.checkVisibility())?.focus({ focusVisible: true });
   }, 900); }
 };
 const keyWith = (name) => (keymap[0] || BOARD.defaultKeymap[0]).findIndex((c, k) => k < N && kcName.get(c) === name), escKey = () => keyWith("KC_ESCAPE");
@@ -971,7 +1014,7 @@ let editNo = 0, savingNo = -1;   // the change a save going on is writing: that 
 let filling = false;
 const targets = () => (sel.size ? [...sel] : [...Array(act.length).keys()]).sort((a, b) => a - b);
 editNumbers(sliders.map(([id, vid]) => { $(id).dataset.max = $(id).max; return { slider: $(id), val: $(vid), speed: id === "its" }; }), { travelUm: () => travelUm, stepMm });
-for (const id of ["cont", "rton", "kp"]) $(id).addEventListener("change", () => { touched.add(id); showMode(); dirty(); });
+for (const id of ["cont", "rton", "kp", "rtp"]) $(id).addEventListener("change", () => { touched.add(id); showMode(); dirty(); });
 document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", () => { touched.add("mode"); showMode(); dirty(); }));
 // One number for both ways of Rapid Trigger, unless you ask for two
 $("rtd").addEventListener("input", () => { if (!filling && !$("rtsplit").checked) { $("rtu").value = $("rtd").value; fillRange($("rtu")); $("rtu").dispatchEvent(new Event("input")); } });
@@ -1006,11 +1049,13 @@ function showMode() {
   $("aplabel").textContent = m === "intent" || m === "ultra" ? "Slow press fires at" : "Fires at";
   $("modehint").textContent = m === "intent" ? "A fast press fires early. A slow or resting finger has to go deeper."
     : m === "ultra" ? "A fast press fires at 0.10 mm. A slow or resting finger has to go deeper." : "Every press fires at one depth.";
+  rtPlusUi?.paint();
 }
 // The values shown: the picked key's, or with none picked those most keys have.
 // Where the keys don't agree the row says so.
 const FIELDS = { ap: (k) => act[k].point, rtd: (k) => act[k].rtDown || 11, rtu: (k) => act[k].rtUp || act[k].rtDown || 11, itp: (k) => soul[k].itPoint, its: (k) => soul[k].itSpeed,
-  itl: (k) => soul[k].itLift, tdz: (k) => soul[k].topDz, bdz: (k) => soul[k].bottomDz, cont: (k) => !!act[k].continuous, kp: (k) => !!soul[k].keyPrint };
+  itl: (k) => soul[k].itLift, tdz: (k) => soul[k].topDz, bdz: (k) => soul[k].bottomDz, cont: (k) => !!act[k].continuous, kp: (k) => !!soul[k].keyPrint,
+  rtp: (k) => !!soul[k].rtPlus };   // (Rapid Trigger +, 4.0: rtplus.mjs says when it can be switched)
 // With Lowest point mode on the key's own mode is kept underneath; show that
 const ownMode = (k) => (soul[k].ultra ? "ultra" : soul[k].intent ? "intent" : "normal");
 function commonKey(keys) {
@@ -1020,11 +1065,19 @@ function commonKey(keys) {
 }
 // A change that was never saved is about to go: other keys, another profile
 const lost = () => ($("savebar").classList.contains("dirty") ? "Your last change was not saved, so it is gone." : "");
+// The line over the settings when the keyboard plays with what it learned
+// (Lowest point mode, or every key adjusts itself) and not with the numbers here
+function paintLpNote() {
+  const lpOn = lowestOn(), on = lpOn || adjustOn();
+  $("lpkeynote").classList.toggle("hidden", !on);
+  if (on) $("lpkeynote").innerHTML = lpOn ? `<b>Lowest point mode is on</b>, so it decides when keys fire. Rapid Trigger still applies.`
+    : `<b>Every key adjusts itself in profile ${profile + 1}</b>, so keys fire and let go where they learned to, not exactly at the numbers here. See them on Key Print, Lowest point mode.`;
+}
 // keep: the page only read its keys again, so what you changed and have not saved stays
 function fillKeyPanel(keep = false) {
   keep &&= !!lost();
   if (lost() && !keep && editNo !== savingNo) status(`${lost()} Press Save first next time.`);
-  $("lpkeynote").classList.toggle("hidden", !lowestOn());
+  paintLpNote();
   const keys = targets().filter((k) => act[k] && soul[k]), k = sel.size ? [...sel].find((x) => act[x]) : commonKey(keys);
   $("keystitle").textContent = !sel.size ? "Actuation, every key" : sel.size === 1 ? `Actuation, ${keyName(k)}` : `Actuation, ${sel.size} keys`;
   if (k === undefined) { showMode(); clean(); return; }
@@ -1044,6 +1097,7 @@ function fillKeyPanel(keep = false) {
   showMode();
   if (keep) { editNo--; dirty(); } else clean();
   paintRanges();
+  rtPlusUi?.paint();   // (after what was touched is known again)
 }
 // Key k's settings with what you changed on the page, not saved yet
 function edits(k) {
@@ -1052,7 +1106,8 @@ function edits(k) {
   return { act: { point: at("ap", a.point), rtDown: rt ? at("rtd", a.rtDown || +$("rtd").value) : 0, rtUp: rt ? at("rtu", a.rtUp || a.rtDown || +$("rtu").value) : 0,
       continuous: rt && mode === "normal" && (touched.has("cont") ? $("cont").checked : !!a.continuous) },
     soul: { intent: mode === "intent", ultra: mode === "ultra", keyPrint: touched.has("kp") ? $("kp").checked : s.keyPrint, topDz: at("tdz", s.topDz),
-      bottomDz: at("bdz", s.bottomDz), itSpeed: at("its", s.itSpeed), itPoint: at("itp", s.itPoint), itLift: at("itl", s.itLift) } };
+      bottomDz: at("bdz", s.bottomDz), itSpeed: at("its", s.itSpeed), itPoint: at("itp", s.itPoint), itLift: at("itl", s.itLift),
+      rtPlus: touched.has("rtp") ? $("rtp").checked : !!s.rtPlus } };
 }
 $("savekeys").addEventListener("click", () => save(async () => {
   const keys = targets(), mine = savingNo = editNo;
@@ -1614,18 +1669,19 @@ async function drawScan(my) {
       const link = kb || at32Kb;
       const vendor = at32ui.info?.vendor || 0;
       const sc = SOUL_CHIPS[soulChipOf(soulOf(k)?.productName)];   // Soul CH32V / HPM / M480 share the AT32 screens
-      title = vendor ? `Soul AT32 (${vendor === 1 ? "MadLions" : "RongYuan"} updater, set up by the key finder)` : `${sc.name} (${sc.chip.split(" ")[0]} chip, set up by the key finder)`;
+      title = vendor === 0x69 ? "Soul AT32 (Witmod updater, set up by the key finder)" : vendor ? `Soul AT32 (${vendor === 1 ? "MadLions" : "RongYuan"} updater, set up by the key finder)` : `${sc.name} (${sc.chip.split(" ")[0]} chip, set up by the key finder)`;
       if (vendor === 0x20) title = "Soul N32H (Luminkey updater, set up by the key finder)";
       noPrimary = true;
       state = BOARD.at32 ? `Soul AT32 is on it, set up for "${esc(BOARD.name)}" by the key finder. Its settings are in the pages on the left.`
         : "Soul AT32 is on it, but the key finder has not run yet: no key works until it has (below).";
-      if (soulUpd) { state += updateLine(); actions.push(updateAction()); noPrimary = soulUpd.state !== "older"; }
+      if (soulUpd) { state += updateLine(); actions.push(updateAction()); noPrimary = !["older", "setup"].includes(soulUpd.state); }
       if (BOARD.at32) actions.push(["Forget the wiring and find the keys again", () => at32ui.forget(link)]);
       if (vendor === 0x20) {
         const N32H = await import("./nationsui.mjs");
         if (my !== scanTurn) return scanLast;
         actions.push(...N32H.nationsSoulActions(link, { scan }));
       }
+      else if (vendor === 0x69) state += " The way back to the stock firmware is in the Witmod box on this page.";
       else if (vendor) actions.push(...cfui.soulActions(link, vendor));
       else actions.push(["Restart in recovery mode (to put the stock firmware back)", () => at32ui.toRecovery(link, soulOf(k)?.productName)]);
     } else if (k.kind === "soul" && BOARD.generic && kb) {
@@ -2319,28 +2375,46 @@ setPrecision(+(localStorage.getItem("soulhe-precision") || 6));
 const strictWord = (sp) => sp <= 5 ? "loose" : sp <= 8 ? "normal" : sp <= 10 ? "strict" : "very strict";
 function drawLowest() {
   if (!gameKeys) return;
-  const on = lowestOn();
+  const on = lowestOn(), all = adjustOn();
   $("lpon").checked = on;
   $("lpchip").classList.toggle("hidden", !on); $("lpchip").textContent = `on in profile ${profile + 1}`;
   $("lpbox").classList.toggle("on", on);
+  $("adjon").checked = all;
+  $("adjchip").classList.toggle("hidden", !all); $("adjchip").textContent = `on in profile ${profile + 1}`;
+  $("adjbox").classList.toggle("on", all);
   const ks = lp.keys.slice(0, N);
   const learning = ks.filter((x) => x.presses > 0).length, caught = ks.reduce((t, x) => t + x.misclicks, 0);
   const stricter = ks.filter((x) => x.speed > (x.reach ? 8 : 6) || x.confirmMs > 0.5 || x.firm > 38).length;
   $("lpfacts").innerHTML = [[learning, "Keys pressed since plug-in"], [caught, "Misclicks caught since plug-in"],
     [stricter, "Keys made stricter (saved)"]].map(([b, t]) => `<div class="fact"><b>${b}</b><span>${t}</span></div>`).join("");
-  $("lpfacts").classList.toggle("hidden", !on);   // counts mean something only while it is on
+  $("lpfacts").classList.toggle("hidden", !on && !all);   // counts mean something only while keys learn
   if ($("lptable").dataset.open === "1") drawLowestTable();
 }
+// What else the keys learned (Soul 2.18), for the table: null on older firmware
+const readLpMore = () => (adj.can ? kb.lowestMore().catch(() => null) : null);
 function drawLowestTable() {
-  const rows = lp.keys.slice(0, N).map((x, k) => ({ k, ...x })).sort((a, b) => b.misclicks - a.misclicks || b.presses - a.presses);
+  const more = lpMore && lpMore.keys.length >= Math.min(N, lp.keys.length) ? lpMore.keys : null;
+  const rows = lp.keys.slice(0, N).map((x, k) => ({ k, ...x, more: more?.[k] })).sort((a, b) => b.misclicks - a.misclicks || b.presses - a.presses);
+  const none = "–", on = more ? lpMore.current : lp.current, here = on === profile;   // (the profile the keyboard is on: 0xBB says which its values are for)
+  // 2.18: what the key plays with now, in the profile that is on on the keyboard
+  const cells = (r) => {
+    const m = r.more;
+    if (!m) return { strict: `${strictWord(r.speed)} (${mmms(r.speed)})`, early: `${lpMm(r.k)} mm`, slow: mm(lpSlow(r.k)) };
+    const why = lowerWords(lowerReasons(r, m), { mm, speed: mmms });
+    return { strict: m.plain ? none : `${strictWord(r.speed)} (${mmms(r.speed)})`, early: m.plain ? none : `${lpMm(r.k)} mm`, slow: m.slow ? mm(m.slow) : none,
+      letGo: m.letGo ? mm(m.letGo) + (m.letGoLearned ? `, ${mmText(Math.abs(m.letGoLearned), travelUm)} ${m.letGoLearned < 0 ? "finer" : "wider"}` : "") : none,
+      depth: m.depth ? mm(m.depth) : none, why: why.length ? why.map(esc).join("<br>") : none };
+  };
   $("lptable").dataset.open = "1";
-  $("lptable").innerHTML = `<table class="lprows"><thead><tr><th>Key</th><th>Presses</th><th>Misclicks caught</th><th>How strict</th><th>Fires on purpose at</th><th>Slow press fires at</th><th>Top dead zone</th><th></th></tr></thead><tbody>
-    ${rows.map((r) => `<tr><td>${keyName(r.k)}</td><td>${r.presses}</td><td>${r.misclicks}</td><td>${strictWord(r.speed)} (${mmms(r.speed)})</td>
-      <td>${lpMm(r.k)} mm</td><td>${mm(Math.min(r.firm, act[r.k]?.point ?? 255))}</td><td>${mm(r.rest)}</td>
-      <td><button class="small" data-lpreset="${r.k}">Reset</button></td></tr>`).join("")}</tbody></table>
-    <p class="note">Presses and misclicks count since the keyboard was plugged in. How strict, the slow-press point and the dead zone are kept on the keyboard (saved when your keys have been still for a few seconds, at most every 2 minutes). A slow press never fires later than the key's own actuation point.</p>`;
+  $("lptable").innerHTML = `<table class="lprows"><thead><tr><th>Key</th><th>Presses</th><th>Misclicks caught</th><th>How strict</th><th>Fires on purpose at</th><th>Slow press fires at</th>${more ? `<th>Lets go after</th><th>Usual depth</th>` : ""}<th>Top dead zone</th>${more ? `<th class="why">Why not lower</th>` : ""}<th></th></tr></thead><tbody>
+    ${rows.map((r) => { const c = cells(r); return `<tr data-lpkey="${r.k}"><td>${keyName(r.k)}</td><td>${r.presses}</td><td>${r.misclicks}</td><td>${c.strict}</td>
+      <td>${c.early}</td><td>${c.slow}</td>${more ? `<td>${c.letGo}</td><td>${c.depth}</td>` : ""}<td>${mm(r.rest)}</td>${more ? `<td class="why">${c.why}</td>` : ""}
+      <td><button class="small" data-lpreset="${r.k}">Reset</button></td></tr>`; }).join("")}</tbody></table>
+    ${more ? `<p class="note">Presses and misclicks count since the keyboard was plugged in. ${lpMore.kept === false ? "How strict, the slow-press point and the dead zone are" : "Everything else is"} kept on the keyboard (saved when your keys have been still for a few seconds, at most every 2 minutes).${lpMore.kept === false ? " This keyboard has no room for the rest: Lets go, Usual depth and Why not lower start again when it is unplugged." : ""}</p>
+    <p class="note">Slow press, Lets go and Why not lower are what the keyboard plays with ${here ? "in this profile" : `in profile ${on + 1}, the one it is on now`}. A dash: the key does not learn there.${rows.some((r) => r.more?.plain) ? " A key without Intent Trigger or Ultra Click has one point: it is the one under Slow press." : ""} Lets go is the key's own distance with what it learned on top. A key goes a step lower every 32 clean presses, but never lower than its own brushes, a resting finger or the finger's bounce allow.</p>`
+    : `<p class="note">Presses and misclicks count since the keyboard was plugged in. How strict, the slow-press point and the dead zone are kept on the keyboard (saved when your keys have been still for a few seconds, at most every 2 minutes). ${soulMinor >= 10 ? "A slow press fires at the point the key learned, also when that is deeper than the key's own actuation point." : "A slow press never fires later than the key's own actuation point."}</p>`}`;
   document.querySelectorAll("[data-lpreset]").forEach((b) => b.addEventListener("click", async () => {
-    await kb.resetLowest(+b.dataset.lpreset); lp = await kb.lowest(); drawLowest(); paintKeys();
+    await kb.resetLowest(+b.dataset.lpreset); lp = await kb.lowest(); lpMore = await readLpMore(); drawLowest(); paintKeys();
     status(`${keyName(+b.dataset.lpreset)} starts learning again.`, "ok");
   }));
 }
@@ -2352,17 +2426,30 @@ $("lpon").addEventListener("change", () => save(async () => {
       : `Lowest point mode is off in profile ${profile + 1}. Keys use their own settings again.`, "ok");
   } catch (e) { $("lpon").checked = lowestOn(); status(e.message, "bad"); }
 }));
+// Soul 2.18: every key adjusts itself in this profile, or not
+$("adjon").addEventListener("change", () => save(async () => {
+  const want = $("adjon").checked;
+  try {
+    adj.bits = (await kb.setAdjust(profile, want)).adjustOn;
+    await loadProfile();
+    status(want ? `Every key adjusts itself in profile ${profile + 1} now. Nothing was switched on or off.`
+      : `The keys in profile ${profile + 1} no longer adjust themselves. They keep what they learned for the next time.`, "ok");
+  } catch (e) { $("adjon").checked = adjustOn(); status(e.message, "bad"); }
+}));
 // The counts follow what you type while this page is open
 let lpBusy = false;
 setInterval(async () => {
-  if (!kb || !gameKeys || liveOn || lpBusy || document.hidden || page !== $("lpfacts").closest("[data-panel]").dataset.panel || !lowestOn()) return;
+  if (!kb || !gameKeys || liveOn || lpBusy || document.hidden || page !== $("lpfacts").closest("[data-panel]").dataset.panel || !(lowestOn() || adjustOn())) return;
   lpBusy = true;
-  try { const x = await kb.lowest(); if (JSON.stringify(x) !== JSON.stringify(lp)) { lp = x; drawLowest(); } } catch { /* unplugged */ } finally { lpBusy = false; }
+  try {
+    const x = await kb.lowest(), m = $("lptable").dataset.open === "1" ? await readLpMore() : lpMore;
+    if (JSON.stringify([x, m]) !== JSON.stringify([lp, lpMore])) { lp = x; lpMore = m; drawLowest(); }
+  } catch { /* unplugged */ } finally { lpBusy = false; }
 }, 3000);
-$("lpshow").addEventListener("click", async () => { lp = await kb.lowest(); drawLowest(); drawLowestTable(); });
+$("lpshow").addEventListener("click", async () => { lp = await kb.lowest(); lpMore = await readLpMore(); drawLowest(); drawLowestTable(); });
 $("lpreset").addEventListener("click", async () => {
   if (!confirm("Forget what Lowest point mode learned on every key? They start again from the defaults.")) return;
-  await kb.resetLowest(); lp = await kb.lowest(); drawLowest(); paintKeys(); status("Lowest point mode starts learning again on every key.", "ok");
+  await kb.resetLowest(); lp = await kb.lowest(); lpMore = await readLpMore(); drawLowest(); paintKeys(); status("Lowest point mode starts learning again on every key.", "ok");
 });
 
 // Game keys
@@ -2621,6 +2708,11 @@ const at32ui = createAt32UI({
   setBusy: (on) => { busy = on; },
   connectSoul: () => connectSoul().catch((e) => status(e.message, "bad")),
   onFound: () => shell.stay(),
+  rescan: () => scan(),
+  part: () => kbPart(),
+  swap: (part, why) => swapSoul(part, why),
+  soulBack: async () => { const d = kb || at32Kb ? null : await waitFor(isSoulDev, 4000); if (d) await attach(d).catch(() => {}); return !!(kb || at32Kb); },
+  moving: (on) => { swapping = on; if (on) return; showUpdate(); if (!kb && !at32Kb) shell.letGo(); },
   onLights: () => at32LightTab(true).catch((e) => status(e.message, "bad")),
 });
 // Soul AT32: the Lights page has the light finder (#lightbox) on it, and the
@@ -2706,9 +2798,10 @@ const ctx208 = {
   get kb() { return kb; }, get N() { return N; }, get profile() { return profile; }, get travelUm() { return travelUm; },
   get ultraPoint() { return ultraPoint; }, get act() { return act; }, get soul() { return soul; }, get sel() { return sel; },
   get lp() { return lp; }, get keymap() { return keymap; }, get gameKeys() { return gameKeys; }, get v207() { return v207; },
-  get v208() { return v208; }, get echoGuard() { return echoGuardOn; }, get proof() { return proofOn; }, get socdAll() { return socdAll; }, get multi() { return multi; }, get aks() { return aks; },
+  get v208() { return v208; }, get adjusts() { return adj.can; }, get echoGuard() { return echoGuardOn; }, get proof() { return proofOn; }, get socdAll() { return socdAll; }, get multi() { return multi; }, get aks() { return aks; },
   get kbId() { return kbId; }, get kbName() { return kbName; }, get pretend() { return pretend; },
-  keyName, label, lowestOn, lpPoint, loadProfile, goPage, undoAll, edits: (k) => ($("savebar").classList.contains("dirty") && targets().includes(k) ? edits(k) : null),
+  get rtPlus() { return rtPlusSlots > 0; }, get rtPlusSlots() { return rtPlusSlots; },   // 4.0: Rapid Trigger +
+  keyName, label, lowestOn, lpPoint, lpSlow, loadProfile, goPage, undoAll, edits: (k) => ($("savebar").classList.contains("dirty") && targets().includes(k) ? edits(k) : null),
   page: () => page, keyEls: () => keyEls, mark: markKeys,
   exampleKey: () => Math.max(0, keyWith("KC_W")),
   // Actuation with this one key picked
@@ -2719,6 +2812,7 @@ const ctx208 = {
     const rgb = await kb.rgb().catch(() => null);
     if (rgb && rgb.count) { await lights.show(rgb); paintRanges(); }
     pairData = await kb.pairs().catch(() => pairData); drawPairs();   // and the pairs
+    await rtPlusUi?.connect();   // and Rapid Trigger +'s option
   },
   // Switch by game: a change you have not saved stays in front of you, on its profile
   async showProfile(p) { if (p !== profile && $("savebar").classList.contains("dirty")) return false; await showProfile(p); return true; },
@@ -2806,6 +2900,15 @@ f208.push(ghost); checks.push(calib, ghost); pageWatchers.push((name) => { calib
 import { createDeskCheck } from "./deskcheck.mjs";
 const desk = createDeskCheck(ctx208, { recalibrated: () => calib.offer("recal") });
 f208.push(desk); checks.push(desk); pageWatchers.push((name) => desk.page(name));
+// 4.0: Rapid Trigger + on Actuation (rtplus.mjs). rtOn: Rapid Trigger as the page has it for a key, saved or not
+import { createRtPlus } from "./rtplus.mjs";
+rtPlusUi = createRtPlus(Object.create(ctx208, { rtOn: { value: (k) => (touched.has("rton") && targets().includes(k) ? $("rton").checked : rtOf(k)) },
+  picked: { value: () => (sel.size ? targets().filter((k) => act[k] && soul[k]) : []) }, unsaved: { value: () => touched.has("rtp") } }));
+f208.push(rtPlusUi); pageWatchers.push(() => rtPlusUi.paint());
+// 4.0: how much the floor under a key gives, reads only (pressurecheck.mjs, Test page)
+import { createPressureCheck } from "./pressurecheck.mjs";
+const pressure = createPressureCheck(ctx208);
+f208.push(pressure); checks.push(pressure); pageWatchers.push((name) => pressure.page(name));
 // 3.0: which switches are in the keyboard, for real mm (switchpick.mjs, Test page)
 import { createSwitchPick } from "./switchpick.mjs";
 f208.push(createSwitchPick(Object.create(ctx208, { useCurve: { value: useCurve }, setTravel: { value: async (s) => {
@@ -2826,7 +2929,7 @@ f208.push(eventLog, ...tools210); pageWatchers.push((name) => eventLog.page(name
 import { testReport, saveText } from "./testreport.mjs";
 $("testreport").addEventListener("click", async () => {
   try {
-    const text = testReport(ctx208, { keyTest: keyTestResult, speed: usbLink.words, calib, ghost, desk, events: eventLog, firmware: $("devfw").textContent, program: document.title, settings: setupName() === "Custom" ? "own setup" : setupName() });
+    const text = testReport(ctx208, { keyTest: keyTestResult, speed: usbLink.words, calib, ghost, desk, pressure, events: eventLog, firmware: $("devfw").textContent, program: document.title, settings: setupName() === "Custom" ? "own setup" : setupName() });
     status(await saveText(ctx208, `keyboard-report-${new Date().toISOString().slice(0, 10)}.txt`, text), "ok");
   } catch (e) { status("The report was not saved: " + e.message, "bad"); }
 });
@@ -2872,17 +2975,52 @@ function forgetKeyboardState() {
   firstRun.stop();
   kpRows = []; lastUnfired = null; $("kpkeys").textContent = "0"; showResults(); $("kpmini").innerHTML = "";
   $("kptable").innerHTML = `<p class="note">Record first: each key's numbers show here.</p>`;
-  lp = { bits: 0, keys: [] }; qs = { mask: 0, ms: 40, count: 0 }; multi = []; aks = []; socdNow = []; socdAll = [];
+  lp = { bits: 0, keys: [] }; adj = { can: false, bits: 0 }; lpMore = null; qs = { mask: 0, ms: 40, count: 0 }; multi = []; aks = []; socdNow = []; socdAll = [];
 }
 
 // A newer Soul on a keyboard that already runs Soul: one press, straight on,
 // never through the stock firmware. soulUpd: what is on it and what this
 // program has, read when the keyboard connects.
 //   { name, from (version, or null when it can't be told), to, state: "older"
-//     | "same" | "newer" | "unknown", go() }
+//     | "same" | "newer" | "unknown" | "setup" (the setup file, and its keys are
+//     set up: the everyday one of the same version is due), go() }
 // null: a pretend keyboard, or a board whose own box installs its Soul
 // (Keychron / Lemokey, NuPhy, Wooting).
-let soulUpd = null, updHidden = "";
+let soulUpd = null, updHidden = "", swapping = false;
+// The Soul AT32 files that go on this keyboard (null: none here)
+const soulFw = async (vendor) => (vendor === 0x69 ? (await import("./w669.mjs")).FIRMWARE_W669 : vendor ? FIRMWARE_CASEFREE[vendor] : FIRMWARE_AT32);
+// Which of the two Soul AT32 files is on it (small.mjs soulPart). Only where
+// there are two: the small images of other chips leave the same things out
+function kbPart() {
+  const vendor = at32ui.info?.vendor || 0;
+  const two = vendor ? vendor === 0x69 || !!FIRMWARE_CASEFREE[vendor]?.setup : soulChipOf(kbDevice?.productName) === "at32";
+  return two ? soulPart(leftBits) : "whole";
+}
+// Puts one of them on the keyboard, in place. why: soulparts.mjs partTitle
+async function putSoul(part, why = "") {
+  const link = kb || at32Kb, vendor = at32ui.info?.vendor || 0;
+  if (vendor === 0x69) return (await import("./w669ui.mjs")).update(link, { part, why, page: { status, flashShow, connectSoul, link: () => kb || at32Kb,
+    keyboard: () => (kbId ? { id: kbId, name: kbName } : null), dropKeyboard: () => { kb = null; kbDevice = null; at32Kb = null; } } });
+  return vendor ? cfui.soulUpdate(link, vendor, { part, why }) : at32ui.update(link, { part, why });
+}
+// The program changes from one to the other by itself (at32ui.mjs), and comes
+// back with the keyboard connected, or throws
+async function swapSoul(part, why) {
+  if (busy || !(kb || at32Kb)) throw new Error("The keyboard is not connected, or still busy.");
+  const was = swapping;
+  busy = swapping = true;
+  $("updbar").classList.add("hidden");
+  try {
+    if ((await hidDevices()).filter(isSoulDev).length > 1) throw new Error("Two Soul keyboards are plugged in. Unplug the other one first, so it is clear which one is meant.");
+    await putSoul(part, why);
+    if (!(kb || at32Kb)) throw new Error("The keyboard has not come back yet. Unplug it and plug it back in.");
+    if (kbPart() !== "whole" && kbPart() !== part) throw new Error("The keyboard still runs the Soul it had.");
+  } finally {
+    busy = false; swapping = was; flashShow(false);
+    await scan();
+    showUpdate();
+  }
+}
 async function readSoulUpdate(info, soulVer) {
   soulUpd = null;
   const link = kb || at32Kb;
@@ -2892,12 +3030,13 @@ async function readSoulUpdate(info, soulVer) {
     const v = await instantVersion(link);
     soulUpd = { name: BOARD.name, from: v.from, to: FIRMWARE_INSTANT.version, state: v.state, keeps: v.state === "newer" ? "check" : undefined, go: () => instantui.update(kb) };
   } else if (info.at32) {
-    const fw = vendor ? FIRMWARE_CASEFREE[vendor] : FIRMWARE_AT32;
+    const fw = await soulFw(vendor), setUp = at32ui.info?.state === 1;
     if (!fw) return;
     const from = buildVersion(await buildOnKeyboard(link, vendor));
     const d = from ? compareVersions(from, fw.version) : 0;
-    soulUpd = { name: "Soul AT32", from, to: fw.version, keeps: from && d <= 0 ? settingsKept(vendor, from) : "check", state: !from ? "unknown" : d < 0 ? "older" : d > 0 ? "newer" : "same",
-      go: () => (vendor ? cfui.soulUpdate(kb || at32Kb, vendor) : at32ui.update(kb || at32Kb)) };
+    if (vendor === 0x69) import("./w669ui.mjs").then((m) => m.soulHere({ id: kbId, version: from || "" })).catch(() => {});   // its box: the way back
+    soulUpd = { name: fw.name || "Soul AT32", from, to: fw.version, keeps: from && d <= 0 ? settingsKept(vendor, from) : "check", state: d < 0 ? "older" : d > 0 ? "newer" : kbPart() === "setup" && setUp ? "setup" : from ? "same" : "unknown",
+      go: () => putSoul(partFor(at32ui.info?.state === 1), soulUpd?.state === "setup" ? "full" : "") };
   } else {
     // Without a board block only the MAD68 HE Limited's own build, by its USB
     // name: Keychron, NuPhy and Wooting builds have none either
@@ -2959,20 +3098,24 @@ async function runSoulUpdate() {
 // keeps: at32version.mjs settingsKept (none: always kept). An older Soul over a
 // newer one starts its settings over when the newer one saves them another way
 const staysWords = (keeps, all) => (keeps === false ? "keys stay set up" : keeps === "check" ? "keys stay set up, but check your settings after" : all);
+const updKey = () => `${kbId} ${soulUpd?.to}${soulUpd?.state === "setup" ? " full" : ""}`;
 function showUpdate() {
-  const on = soulUpd?.state === "older" && !!(kb || at32Kb) && updHidden !== `${kbId} ${soulUpd.to}`;
+  const full = soulUpd?.state === "setup", on = (full || soulUpd?.state === "older") && !swapping && !!(kb || at32Kb) && updHidden !== updKey();
   $("updbar").classList.toggle("hidden", !on);
-  if (on) $("updtext").textContent = `A newer Soul is ready for this keyboard: ${soulUpd.to} (it has ${soulUpd.from}). It goes straight on, and your ${staysWords(soulUpd.keeps, "keys and settings stay")}. Keep it plugged in while it does.`;
+  $("updgo").textContent = full ? "Put it on" : "Update now";
+  if (on && full) $("updtext").textContent = `Your keys are set up, and the full Soul is ready for this keyboard. It adds the gamepad, macros, full press, Quick Stop, Multi-tap and Lowest point mode. It takes about 20 seconds, and your ${staysWords(soulUpd.keeps, "keys and settings stay")}. Keep it plugged in while it goes on.`;
+  else if (on) $("updtext").textContent = `A newer Soul is ready for this keyboard: ${soulUpd.to} (it has ${soulUpd.from}). It goes straight on, and your ${staysWords(soulUpd.keeps, "keys and settings stay")}. Keep it plugged in while it does.`;
 }
 $("updgo").addEventListener("click", runSoulUpdate);
-$("updlater").addEventListener("click", () => { updHidden = `${kbId} ${soulUpd?.to}`; showUpdate(); });
+$("updlater").addEventListener("click", () => { updHidden = updKey(); showUpdate(); });
 // The card's line and button
 const updateLine = () => (!soulUpd ? "" : soulUpd.state === "older" ? ` It has ${soulUpd.name} ${soulUpd.from}; ${soulUpd.to} is ready to go on.`
+  : soulUpd.state === "setup" ? " It still has the setup version of Soul, which finds the keys. The full one is ready to go on."
   : soulUpd.state === "same" ? ` It has the newest one this program has (${soulUpd.to}).`
   : soulUpd.state === "newer" ? ` It has ${soulUpd.name} ${soulUpd.from}, newer than this program's ${soulUpd.to}: get the newest Soul HE.`
   : ` This program can't tell which ${soulUpd.name} it has, maybe a newer one; it comes with ${soulUpd.to}.`);
-const updateAction = () => [soulUpd.state === "older" ? `Update to ${soulUpd.name} ${soulUpd.to}` : `${soulUpd.state === "same" ? "Reinstall" : "Install"} ${soulUpd.name} ${soulUpd.to}`,
-  async () => { if (!soulUpd) return; if (soulUpd.state === "older" || confirm(`Put ${soulUpd.name} ${soulUpd.to} on the keyboard${soulUpd.state === "newer" ? `, over the newer ${soulUpd.from}` : ""}?\n\nYour ${staysWords(soulUpd.keeps, "keys and settings stay on it")}. It takes under a minute; keep it plugged in.`)) await runSoulUpdate(); }];
+const updateAction = () => [soulUpd.state === "setup" ? `Put the full ${soulUpd.name} ${soulUpd.to} on` : soulUpd.state === "older" ? `Update to ${soulUpd.name} ${soulUpd.to}` : `${soulUpd.state === "same" ? "Reinstall" : "Install"} ${soulUpd.name} ${soulUpd.to}`,
+  async () => { if (!soulUpd) return; if (["older", "setup"].includes(soulUpd.state) || confirm(`Put ${soulUpd.name} ${soulUpd.to} on the keyboard${soulUpd.state === "newer" ? `, over the newer ${soulUpd.from}` : ""}?\n\nYour ${staysWords(soulUpd.keeps, "keys and settings stay on it")}. It takes under a minute; keep it plugged in.`)) await runSoulUpdate(); }];
 const isSoulDev = (d) => d.vendorId === SOUL_USB.vendorId && d.productId === SOUL_USB.productId && hasPage(d, SOUL_USB.usagePage);
 // Connect to this Soul keyboard (once: several ways in may ask at the same time)
 let justInstalled = false;
@@ -3072,11 +3215,16 @@ async function loadProfile(to = null, shown = null) {
   for (let l = 0; l < BOARD.numLayers; l++) map.push(await from.keymap(p, l));
   const now = await from.socdState(p), list = await from.socdList(p);
   const g = gameKeys ? [await from.lowest(), await from.quickStop(p), await from.multiTap(p), await from.advancedKeys(p)] : null;
+  // 2.18: where every key adjusts itself (firmware before 2.10 refuses the question, before 2.18 says it can't)
+  const ln = g ? await from.learn().catch((e) => { if (/refused/.test(e.message)) return null; throw e; }) : null;
+  // ... and what else the keys learned, while its table is open (what a key plays with goes by the profile)
+  const more = ln?.adjusts && $("lptable").dataset.open === "1" ? await from.lowestMore().catch(() => null) : null;
   const own = !g && leftOut ? await from.advancedKeys(p) : aks;
   if (from !== kb) throw new Error("The keyboard was unplugged.");
   if (to === null && profile !== was) return;   // another profile was shown meanwhile, and read
   profile = p; act = a; soul = s; map.forEach((m, l) => { keymap[l] = m; }); socdNow = now; socdAll = list;
   if (g) [lp, qs, multi, aks] = g; else aks = own;
+  adj = { can: !!ln?.adjusts, bits: ln?.adjustOn || 0 }; lpMore = more;
   paintKeys(); fillKeyPanel(p === was); drawSocd(); drawLowest(); drawGame();
   shell.profiles();
   if (kpRows.length && dnaProfile !== profile) { dnaProfile = profile; drawDna(lastUnfired); }
@@ -3107,9 +3255,12 @@ async function connected(transport, isPretend, device = null) {
   v207 = !!info.v207; v208 = !!info.v208;
   echoGuardOn = !!info.echoGuard;
   proofOn = !!info.proof;
+  rtPlusSlots = info.rtPlus ? info.rtPlusSlots : 0;
   const minor = info.soul ? +info.soul.split(".")[1] : v207 ? 7 : gameKeys ? 6 : 4;
   if (minor !== soulMinor) { soulMinor = minor; fillKc(); drawPalette(); }
-  leftOut = info.leftOut || 0; showSmall(leftOut);
+  leftBits = info.leftOut || 0;
+  leftOut = leftBits & ~LEFT.FINDER;   // (no key finder: nothing on these pages)
+  showSmall(leftOut);
   let noPicture = false;
   if (info.at32) {
     // Soul AT32: the wiring comes from the key finder; until it has run,
@@ -3153,7 +3304,8 @@ async function connected(transport, isPretend, device = null) {
   travelUm = info.travelUm || 4000; ultraPoint = info.ultraPoint;
   // Tournament mode is gone: off on a keyboard an older program left it on
   $("techsmall")?.remove();
-  if (leftOut) $("techfacts").insertAdjacentHTML("afterend", `<p class="note" id="techsmall">${smallNote}</p>`);
+  if (leftOut) $("techfacts").insertAdjacentHTML("afterend", `<p class="note" id="techsmall">${kbPart() === "setup" ? setupNote : leftOut === LEFT.GAMEPAD ? padNote : smallNote}</p>`);
+  if (kbPart() === "setup" && !gameKeys) showSmall(leftOut | LEFT.EXTRAS);   // Quick Stop and Multi-tap come with the full one
   const tm = await retireTournament(kb, info, BOARD.numLayers);
   if (tm.was || tm.stuck) $("tmgonetext").textContent = tm.stuck ? STUCK_TEXT : GONE_TEXT;
   $("tmgone").classList.toggle("hidden", !(tm.was || tm.stuck));
@@ -3180,6 +3332,12 @@ async function connected(transport, isPretend, device = null) {
   for (const id of ["lpon", "lpshow", "lpreset", "qssave"]) $(id).disabled = !gameKeys;
   $("lpold")?.remove();   // (the last keyboard's, or this one's before its update)
   if (!gameKeys && !leftOut) $("lpbox").insertAdjacentHTML("beforeend", `<p class="note" id="lpold" style="color:var(--warn)">Lowest point mode, Quick Stop and Multi-tap need Soul firmware 2.06 or newer. Update it under Settings, Firmware; your settings stay.</p>`);
+  // 2.18: every key adjusts itself, and Lowest point mode goes lower by itself
+  // (before, it held a key near where it started: "How it learns" says which)
+  $("adjon").disabled = !adj.can; if (!adj.can) { $("adjon").checked = false; $("adjchip").classList.add("hidden"); $("adjbox").classList.remove("on"); }
+  $("lphow").classList.toggle("hidden", gameKeys && !adj.can); $("lphowold").classList.toggle("hidden", !gameKeys || adj.can);
+  $("adjold")?.remove();
+  if (!adj.can && !leftOut) $("adjbox").insertAdjacentHTML("beforeend", `<p class="note" id="adjold" style="color:var(--warn)">Letting every key adjust itself needs Soul firmware 2.18 or newer. Update it under Settings, Firmware; your settings stay.</p>`);
   showImport();
   document.querySelectorAll("[data-tab]").forEach((b) => { b.disabled = false; b.title = b.textContent.trim(); });
   await at32LightTab();
@@ -3219,13 +3377,14 @@ $("profile").addEventListener("change", async () => { const p = +$("profile").va
   status(gone ? `Showing profile ${p + 1}.${gone}` : `Showing profile ${p + 1}. Switch the active profile on the keyboard with your profile key.`); });
 // ?pretend=2.07 starts a pretend keyboard on the older firmware (tests)
 // ?pretend=2.07 etc.: an older pretend firmware; ?ghost=5: the pretend
-// keyboard carries 5% of a key's reading into the next key (ghostcheck.mjs)
+// keyboard carries 5% of a key's reading into the next key (ghostcheck.mjs);
+// ?pretend=4.0: one that has Rapid Trigger +, &rtslots=2: on 2 keys at once
 $("pretend").addEventListener("click", async () => { const q = new URLSearchParams(location.search);
   // ?board=Keychron Q6 HE ANSI (Soul): the pretend keyboard has that keyboard's keys
   const as = q.has("board") ? (await import("./ui/boards.mjs")).UI_BOARDS[q.get("board")] : null;
   pretendAs = as ? q.get("board") + (q.has("nopicture") ? " 2" : "") : "";   // &nopicture: a name this program does not know
   // ?options=0x1044: the pretend keyboard's saved options (tests read them back with window.pretendOptions())
-  pretendKb = fakeKeyboard({ ...(as && { board: { name: pretendAs, numKeys: as.numKeys, keymap: as.defaultKeymap, pairs: as.pairs } }), fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100, tournament: +q.get("tournament") || 0, tourProfiles: +q.get("tourprofiles") || 0, options: q.has("options") ? parseInt(q.get("options")) & 0xffff : undefined });
+  pretendKb = fakeKeyboard({ ...(as && { board: { name: pretendAs, numKeys: as.numKeys, keymap: as.defaultKeymap, pairs: as.pairs } }), fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100, tournament: +q.get("tournament") || 0, tourProfiles: +q.get("tourprofiles") || 0, options: q.has("options") ? parseInt(q.get("options")) & 0xffff : undefined, rtSlots: +q.get("rtslots") || undefined });
   window.pretendKeyboard = pretendKb; // page tests press its keyboard-only keys (fnKey)
   window.pretendOptions = () => pretendKb.options();
   start(pretendKb, true).catch((e) => status(e.message, "bad")); });
@@ -3275,7 +3434,7 @@ const program = createProgram({ $, desktop, status, woke,
       L.push(`Keyboard: ${noSerial(kbId)}, ${N} keys, layout ${layoutOf(BOARD)}, USB name "${kbDevice?.productName || ""}"`, `Soul: ${$("devfw").textContent}, format ${v?.version}, travel ${travelUm} um${v ? `, features ${["at32", "gameKeys", "v208", "echoGuard", "proof"].filter((f) => v[f]).join(" ")}` : ""}`,
         `Options: 0x${(await kb.options().catch(() => 0)).toString(16)}`, `Profile ${profile + 1}: ${setupName()}`);
       if (soulUpd) L.push(`Update: has ${soulUpd.from}, program has ${soulUpd.to} (${soulUpd.state})`);
-      try { L.push("", "Settings now:", toJson(await collectKeyboard(kb, { N, layers: BOARD.numLayers, gameKeys, v208, echoGuard: echoGuardOn, proof: proofOn, numProfiles: ctx208.numProfiles }), kept.meta()).replace(/\n\s*/g, " ")); } catch (e) { L.push("Settings could not be read: " + e.message); }
+      try { L.push("", "Settings now:", toJson(await collectKeyboard(kb, { N, layers: BOARD.numLayers, gameKeys, v208, echoGuard: echoGuardOn, proof: proofOn, rtPlus: rtPlusSlots > 0, numProfiles: ctx208.numProfiles }), kept.meta()).replace(/\n\s*/g, " ")); } catch (e) { L.push("Settings could not be read: " + e.message); }
     }
     const known = keyboards.read(), seenUsb = seenIds();
     L.push("", "Keyboards this program has met:", ...Object.entries(known.boards).map(([id, b]) => `  ${noSerial(id)}  ${b.name}, last ${b.seen}`), "USB IDs seen:", ...Object.entries(seenUsb).map(([id, x]) => `  ${id}  ${x.name} (${x.kind}, last ${x.last})`));
@@ -3284,10 +3443,10 @@ const program = createProgram({ $, desktop, status, woke,
       usb: usb.map((d) => ({ vendorId: d.vendorId, productId: d.productId, productName: d.productName })), notes: L.join("\n") };
   } });
 // "Tell us how it went": the keyboard on the page now (the wizard says its own)
-wireFeedback({ desktop, info: program.info, details: async () => (kb ? testReport(ctx208, { keyTest: keyTestResult, speed: usbLink.words, calib, ghost, events: eventLog, firmware: $("devfw").textContent, program: document.title, settings: setupName() }) : ""),
+wireFeedback({ desktop, info: program.info, details: async () => (kb ? testReport(ctx208, { keyTest: keyTestResult, speed: usbLink.words, calib, ghost, pressure, events: eventLog, firmware: $("devfw").textContent, program: document.title, settings: setupName() }) : ""),
   about: () => ({ keyboard: kb || at32Kb ? `${kbName || kbDevice?.productName || ""}${pretend ? " (pretend)" : ""}` : "", version: kb || at32Kb ? $("devfw").textContent : "", step: ["live", "check", "fired"].includes(page) ? "Test page" : "" }) });
 // The wizard for any other keyboard, when this program has it (app/addkb)
-shell.addKb({ scan, connectSoul, link: () => kb || at32Kb, soul: () => (at32Kb ? { setUp: false } : kb && document.body.classList.contains("connected") ? { setUp: true, finds: !!BOARD.at32 } : null),
+shell.addKb({ scan, connectSoul, link: () => kb || at32Kb, moving: () => swapping, soul: () => (at32Kb ? { setUp: false } : kb && document.body.classList.contains("connected") ? { setUp: true, finds: !!BOARD.at32 } : null),
   // Finished: the old settings first when they wait to be brought across, else the first steps on Actuation
   picture: () => (kb && !pretend ? { layout: BOARD.layout, codes: keymap[0] || BOARD.defaultKeymap[0], name: keyName } : null),
   findAgain: () => at32ui.forget(kb || at32Kb), done: () => { $("nextstep").classList.remove("hidden"); $("caliboffer").innerHTML = "";

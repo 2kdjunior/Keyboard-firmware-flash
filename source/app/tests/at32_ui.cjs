@@ -3,11 +3,16 @@
 // -> install Soul AT32 -> the key finder (the real firmware code in
 // sa_bridge, the pretend RongYuan wiring) -> settings pages -> back to
 // recovery mode -> put the saved copy back.
+// The two files (devices.mjs `setup`): the install puts the setup file on; the
+// everyday one follows by itself once the keys are found, with the keys kept;
+// that step blocked, and that step cut off half way; the key finder wanted
+// again: the setup file goes on first.
 // usage: node at32_ui.cjs   (app served on 127.0.0.1:8768 by app/run.py)
 //   SHOTS=DIR node at32_ui.cjs   also saves the guide's pictures in DIR
 const { chromium } = require("playwright");
 const { spawn, execFileSync } = require("node:child_process");
 const path = require("node:path");
+const S = require("./at32_setup.cjs");
 
 const root = path.resolve(__dirname, "../..");
 const T = path.join(root, "fw/keyboards/soul-at32/tests");
@@ -75,8 +80,14 @@ const mock = () => {
       at32 = { numKeys: blk.numKeys, keymap: [blk.keymap[0], blk.keymap[1], trns, trns], pairs: [[blk.keys.a, blk.keys.d], [blk.keys.w, blk.keys.s]], extra: bridgeTx };
     }
     window.__log.push("boot:" + info.state);
-    const fk = fakeKeyboard({ at32 });
+    // The key setup page, as it is on the chip after the program (86 KB)
+    const page = 86 * 1024;
+    if (info.state === 1) window.__chip.set((await f.readBlock()).slice(0, 2048), page);
+    const fk = fakeKeyboard({ at32, part: () => window.__part(window.__chip, 0, "at32") });
+    window.__soulParts.push(window.__part(window.__chip, 0, "at32"));
     const d = new Hid(async (dd, q) => {
+      if (q[0] === 0xe4) { const a = ((q[1] | (q[2] << 8) | (q[3] << 16) | (q[4] << 24)) >>> 0) - 0x08000000; dd.reply([0xe4, ...window.__chip.subarray(a, a + q[5]), ...new Array(63 - q[5]).fill(0)]); return; }
+      if (q[0] === 0xdf && q[1] === 3) window.__chip.fill(0xff, page, page + 2048);   // forget
       if (q[0] === 1) { window.__log.push("reboot"); await window.__bridge("B"); setTimeout(() => { dropHid(d); setTimeout(soulBoots, 300); }, 50); return; }
       if (q[0] === 2) { window.__log.push("to-recovery"); setTimeout(() => { dropHid(d); setTimeout(recovery, 300); }, 50); return; }
       dd.reply(await fk(q));
@@ -97,8 +108,15 @@ const mock = () => {
       }, 200);
     } });
     window.__dfu = dfuDev = dev;
+    if (window.__cut) {   // the cable comes out half way through the write
+      let n = 0; const out = dev.controlTransferOut.bind(dev);
+      dev.controlTransferOut = async (...a) => { if (window.__cut && ++n > 60) { window.__cut = false; throw new Error("The device was disconnected."); } return out(...a); };
+    }
     addUsb(dev);
   }
+  window.__other = { plug: async () => { const { fakeDfuDevice } = await import("/fake_dfu.mjs"); addUsb(window.__o = fakeDfuDevice({ flash: stock.slice(), xfer: 2048 })); }, pull: () => dropUsb(window.__o) };
+  window.__soulParts = []; window.__said = []; window.__asks = [];
+  addEventListener("DOMContentLoaded", () => { const s = document.querySelector("#status"); new MutationObserver(() => { if (s.textContent && window.__said.at(-1) !== s.textContent) window.__said.push(s.textContent); }).observe(s, { childList: true, characterData: true, subtree: true }); });
   const ready = recovery();
   Object.defineProperty(navigator, "hid", { value: { getDevices: async () => [...hid], requestDevice: async () => [], addEventListener: (t, f) => hidL[t] && hidL[t].push(f) } });
   Object.defineProperty(navigator, "usb", { value: { getDevices: async () => (await ready, [...usb]), requestDevice: async () => usb[0], addEventListener: (t, f) => usbL[t] && usbL[t].push(f) } });
@@ -108,7 +126,7 @@ const mock = () => {
     installRecoveryDriver: async (...ids) => { window.__driver = { ids, said: document.querySelector("#status").textContent }; return { ok: true, code: 0 }; },
     saveInfo: async (name, text) => { window.__report = { name, text }; return "C:\\x"; }, saveSettings: async () => "C:\\x", onCatcher() {}, openCatcher: async () => {},
   };
-  window.confirm = () => true;
+  window.confirm = (t) => { window.__asks.push(t); return true; };
 };
 
 (async () => {
@@ -130,6 +148,8 @@ const mock = () => {
   p.on("pageerror", (e) => errs.push(String(e)));
   p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
   await p.exposeFunction("__bridge", (l) => br.line(l));
+  await S.serve(p);
+  await p.addInitScript(S.mock);
   await p.addInitScript(mock);
   await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/?boxes");
   await p.waitForSelector(".dev.recovery");
@@ -164,15 +184,15 @@ const mock = () => {
   await p.waitForSelector(".dev.recovery button:has-text('2. Install Soul AT32'):not([disabled])");
   await p.click(".dev.recovery >> text=2. Install Soul AT32");
   await p.waitForSelector("#finderbox:not(.hidden)", { timeout: 30000 });
-  const chip = await p.evaluate(async () => {
-    const fw = new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-v1.20.0.bin")).arrayBuffer());
+  const chip = await p.evaluate(async (setup) => {
+    const fw = new Uint8Array(await (await fetch("/firmware/soul-at32/" + setup)).arrayBuffer());
     const m = window.__chip, s = window.__stock;
     let fwOk = true, blank = true, rest = true;
     for (let i = 0; i < 128 * 1024; i++) { if (i < fw.length) { if (m[i] !== fw[i]) fwOk = false; } else if (m[i] !== 0xff) blank = false; }
     for (let i = 128 * 1024; i < s.length; i++) if (m[i] !== s[i]) rest = false;
     return { fwOk, blank, rest, ob: window.__dfu.log.some((l) => l[0] === "option-bytes-write") };
-  });
-  ok(chip.fwOk && chip.blank, "Soul AT32 written at the start of flash, the rest of 128 KB blank (wiring and settings empty)");
+  }, S.file("at32", "setup"));
+  ok(chip.fwOk && chip.blank, "the setup file of Soul AT32 (it has the key finder) written at the start of flash, the rest of 128 KB blank (wiring and settings empty)");
   ok(chip.rest, "nothing past 128 KB was touched");
   ok(!chip.ob, "the option bytes (alt 1) were never written");
   ok((await p.textContent("#devname")) === "Soul AT32 (not set up)", "the keyboard shows as Soul AT32, not set up");
@@ -212,6 +232,9 @@ const mock = () => {
       if (hold > 3000) throw new Error(`key ${s} pressed five times and not seen`);
     }
   };
+  const part = () => p.evaluate(() => window.__part(window.__chip, 0, "at32"));
+  const said = (re, timeout = 60000) => p.waitForFunction((s) => new RegExp(s).test(document.querySelector("#status").textContent), re.source, { timeout })
+    .catch(async () => { throw new Error(`waited for ${re}, status: ${await p.textContent("#status")}; log ${await p.evaluate(() => window.__log.join())}`); });
   const total = 61;
   let found = 0;
   for (let i = 0; i < total; i++) {
@@ -229,6 +252,14 @@ const mock = () => {
   await p.click("#ffinish");
   await p.waitForFunction(() => /^(Test board|My Attack Shark)$/.test(document.querySelector("#devname").textContent), null, { timeout: 30000 });
   ok(await p.evaluate(() => !document.querySelector("#settings").classList.contains("hidden")), "settings shown after setup");
+  // The everyday file follows by itself, and the keys stay
+  await said(/^Done: the full Soul AT32 [\d.]+ is on the keyboard\. Your keys and settings stayed on it\.$/);
+  ok(await p.evaluate(() => window.__said.some((t) => t === "Your keys are set up. Now the full Soul goes on: about 20 seconds, leave the keyboard plugged in.")), "the keys are found: said that the full Soul goes on now");
+  const whole = await p.evaluate(async (f) => { const fw = new Uint8Array(await (await fetch("/firmware/soul-at32/" + f)).arrayBuffer()); return { fw: fw.every((v, i) => window.__chip[i] === v), key: new TextDecoder().decode(window.__chip.subarray(86 * 1024, 86 * 1024 + 8)), rest: window.__chip.subarray(128 * 1024).every((v, i) => v === window.__stock[128 * 1024 + i]) }; }, S.file("at32"));
+  ok(whole.fw && whole.key === "SOULAT32" && whole.rest, "the everyday file is on, byte for byte; the key setup after it and the rest of the chip were not touched");
+  ok(await p.evaluate(() => window.__log.slice(-5).join() === "reboot,boot:1,to-recovery,leave,boot:1" && window.__soulParts.join() === "setup,setup,everyday"), "setup file, keys found, everyday file with the same keys: " + await p.evaluate(() => window.__log.join() + " " + window.__soulParts.join()));
+  ok(await p.isHidden("#updbar") && (await p.textContent("#devname")) !== "Soul AT32 (not set up)", "nothing is left to put on");
+  ok(await p.evaluate(() => localStorage.getItem("soulhe-at32-updating")) === null, "no unfinished update is left over");
   const log = await p.evaluate(() => window.__log);
   ok(log.includes("reboot") && log.includes("boot:1"), "keyboard restarted with its wiring set up: " + log.join(","));
   const caps = await p.$$eval("#kb > div", (els) => els.length);
@@ -240,8 +271,44 @@ const mock = () => {
   await (await p.$("#home")).screenshot({ path: "/tmp/ui-at32-setup.png" });
   await shot("#devs .dev", "28-soul-at32-on.png", "#devs .dev button:nth-of-type(2)");
 
+  // 3b. The key finder again: it is not in the everyday file. Then its last step
+  // is blocked, by another keyboard that waits in recovery mode
+  const again = async (what) => {
+    await p.evaluate(() => { window.__asks = []; });
+    await p.evaluate(() => [...document.querySelectorAll("#devs .dev button")].find((b) => /Forget the wiring/.test(b.textContent)).click());
+    await p.waitForSelector("#finderbox:not(.hidden) #fstart:not([disabled])", { timeout: 60000 });
+    const asked = await p.evaluate(() => window.__asks);
+    ok(asked.length === 1 && /setup version of Soul, so that goes on first/.test(asked[0]) && await part() === "setup", `${what}: asked once, the setup file is on, then the key finder`);
+    ok(await p.evaluate(() => window.__chip.subarray(86 * 1024, 86 * 1024 + 8).every((v) => v === 0xff)), `${what}: the old key setup is forgotten`);
+    await p.click("#fstart");
+    await p.waitForFunction(() => /^Press/.test(document.querySelector("#fask").textContent), null, { timeout: 60000 });
+    for (let i = 0; i < 3; i++) await press(site(i, 0, 0));
+  };
+  await again("find the keys again");
+  await p.evaluate(() => window.__other.plug());
+  await p.click("#ffinish");
+  await said(/^Your keys are set up and they work, but the full Soul is not on yet\. Another keyboard is plugged in and in recovery mode/);
+  ok(await part() === "setup" && await p.evaluate(() => window.__log.at(-1)) === "boot:1", "the full Soul can't go on: the keyboard still works with the setup file, and that is said");
+  await p.waitForSelector("#updbar:not(.hidden)");
+  ok(/full Soul is ready/.test(await p.textContent("#updtext")) && (await p.textContent("#updgo")) === "Put it on", "the bar at the top keeps offering it, with the same version number: " + await p.textContent("#updtext"));
+  await p.evaluate(() => window.__other.pull());
+  await p.click("#updgo");
+  await said(/^Done: the full Soul AT32/);
+  ok(await part() === "everyday" && await p.isHidden("#updbar"), "Put it on: the everyday file is on, and the bar is gone");
+
+  // 3c. and it is cut off half way
+  await again("and again");
+  await p.evaluate(() => { window.__cut = true; });
+  await p.click("#ffinish");
+  await said(/^Your keys are saved on the keyboard, but the full Soul is not on yet, and the keyboard does not type until it is\./);
+  await p.waitForSelector("#at32rec >> text=Finish the update to Soul AT32", { timeout: 15000 });
+  ok(await p.evaluate(() => JSON.parse(localStorage.getItem("soulhe-at32-updating")).part) === "everyday", "cut off half way: the note says which file it is getting");
+  await p.click("#at32rec >> text=Finish the update to Soul AT32");
+  await said(/^Done: the full Soul AT32 .* Your keys and settings stayed on it\./);
+  ok(await part() === "everyday" && await p.evaluate(() => window.__log.at(-1)) === "boot:1", "Finish the update writes the everyday file, and the keys work");
+
   // 4. Back to recovery mode and put the stock firmware back
-  await p.click("text=Restart in recovery mode");
+  await p.evaluate(() => [...document.querySelectorAll("#devs .dev button")].find((b) => /Restart in recovery mode/.test(b.textContent)).click());
   await p.waitForSelector(".dev.recovery", { timeout: 15000 });
   await p.click(".dev.recovery >> text=Put the saved copy back");
   await p.waitForFunction(() => /saved copy is back/.test(document.querySelector("#status").textContent), null, { timeout: 30000 });

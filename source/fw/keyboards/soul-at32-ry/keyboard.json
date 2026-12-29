@@ -845,10 +845,12 @@
   },
   "_soul": {
     "defines": {
-      "SOUL_SPEED_MIN_DT_US": "200u"
+      "SOUL_SPEED_MIN_DT_US": "200u",
+      "SOUL_ROOM": "1"
     },
     "pins_verified": false,
     "at32_universal": true,
+    "size_opt": ["soul_finder", "soul_wiring", "commands", "eeconfig", "migration", "soul_rescue", "soul_bytech", "soul_board", "soul_lanes", "wear_leveling", "crc32", "usb_descriptors", "usbd_control", "flash", "at32f402_405_*", "system_at32f402_405", "soul_events", "soul_live", "xinput"],
     "ldscript": "at32f405-soul-vendor.ld",
     "flash_kb": 198,
     "light_page": true,

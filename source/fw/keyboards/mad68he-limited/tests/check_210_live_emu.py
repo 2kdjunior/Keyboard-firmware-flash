@@ -401,7 +401,19 @@ assert out[2] == 0b100 and struct.unpack("<b", bytes([out[10]]))[0] == -3, list(
 command(LEARN_CMD, 1, 4, 0, 0, expect=False)       # no profile 4
 command(LEARN_CMD, 1, 0, 0, 5, expect=False)       # trim past 4
 command(LEARN_CMD, 1, 0, 2, 0, expect=False)       # unknown flag
-command(LEARN_CMD, 3, expect=False)                # unknown operation
-print("12 0xB5: lock / trim per profile; profile 4, trim 5, unknown flags / operation refused")
+command(LEARN_CMD, 4, expect=False)                # unknown operation
+# 4.0 (2.18), operation 3: every key adjusts itself, per profile; lock and trim leave it alone
+assert command(LEARN_CMD, 0)[7] & 2 and command(LEARN_CMD, 0)[20] == 0
+command(LEARN_CMD, 3, 4, 1, expect=False)          # no profile 4
+command(LEARN_CMD, 3, 0, 2, expect=False)          # on or off, nothing else
+command(LEARN_CMD, 3, 1, 1)
+assert command(LEARN_CMD, 0)[20] == 2, command(LEARN_CMD, 0)[20]
+command(LEARN_CMD, 1, 1, 1, 2)                     # profile 1 locked, trim +2
+assert command(LEARN_CMD, 0)[20] == 2
+command(LEARN_CMD, 1, 1, 0, 0)
+command(LEARN_CMD, 3, 1, 0)
+assert command(LEARN_CMD, 0)[20] == 0
+print("12 0xB5: lock / trim per profile; profile 4, trim 5, unknown flags / operation refused; "
+      "every key adjusts itself: on and off per profile, kept by lock and trim")
 print("LIVE ok: keyboard-only live learning (learn, lock, reset, trim, missed it, noise check, "
       "plain menu / Fn keys, lights)")

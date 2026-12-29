@@ -30,6 +30,7 @@
 #endif
 #include "soul.h"
 #include "soul_live.h"
+#include "soul_plus.h"
 #include "soul_events.h"
 #include "wear_leveling.h"
 
@@ -419,7 +420,8 @@ typedef struct {
   uint32_t us;   // when its last worked-on reading was taken
   int16_t err;   // ... that reading minus the filtered value
   uint8_t fresh; // live readings since its last turn (up to 255)
-  bool moving;
+  bool moving : 1;
+  uint8_t busy : 7; // ms it still counts as moving (LIVE_BUSY_MS)
   track_t track; // where it is and how fast it goes (matrix_track.h)
 #if defined(MATRIX_LIVE_TURN_US)
   uint32_t track_us; // the last reading that went into it
@@ -428,11 +430,50 @@ typedef struct {
   bool fast; // matrix_live_fast
 #endif
 } live_t;
+// A key that moved this long ago still goes before keys that are only held
+#if !defined(LIVE_BUSY_MS)
+#define LIVE_BUSY_MS 30
+#endif
 static live_t live[LIVE_MAX];
 static uint8_t live_key[LIVE_MAX];
+#if !defined(ANALOG_LIVE_FAST)
+static uint8_t live_ms; // when it last counted `busy` down
+#endif
 static uint8_t live_n;
 // The list changed: tell the driver
 static bool live_changed;
+//--------------------------------------------------------------------+
+// How surely each key is pressed (4.0)
+//
+// A press near the top waits a moment until it is no finger that only brushed
+// the key: 0.2 to 1.5 ms, the one long wait left. How long it has to be goes by
+// how often that happens, and that is a matter of the hand, not the keyboard. So
+// each key counts its strokes: one that went on down (TRUST_REAL) is one more, a
+// touch that was nearly as fast as a press and turned back takes TRUST_TOUCH of
+// them away. From TRUST_HALF on the wait is half as long, from TRUST_QUARTER on
+// a quarter (not on a slow scan): only a key that is touched like that less
+// than once in a hundred strokes gets there and stays there. Never longer than
+// before. In RAM only: every key starts careful.
+//--------------------------------------------------------------------+
+#if !defined(MATRIX_NO_TRUST)
+#define MATRIX_TRUST 1
+#define TRUST_REAL 48 // 0.75 mm
+#define TRUST_TOUCH 64
+#if !defined(TRUST_HALF) // (the checks: 0, every key as sure as can be)
+#define TRUST_HALF 48
+#endif
+#if defined(MATRIX_FILTER2) && MATRIX_FILTER2 > 550
+// (A slow scan: 0.3 ms between two readings. A quarter is one reading less, and a
+// press at half of the speed limit went by the early point: sa_guard.py slow)
+#undef TRUST_QUARTER
+#elif !defined(TRUST_QUARTER)
+#define TRUST_QUARTER 96
+#endif
+#define TRUST_MOST 160
+// This stroke went on down / was nearly as fast as a press at its point
+#define TRUST_WENT 1
+#define TRUST_TOUCHED 2
+#endif
 #if defined(MT_ALONE)
 // When the last live reading was worked on
 static uint32_t live_last_us;
@@ -840,7 +881,7 @@ typedef uint16_t matrix_rest_d_t;
  * no sensor) are left out. With more than `MATRIX_BOOT_HELD_MAX_KEYS` such
  * keys the sensors simply rest at different levels and nothing changes.
  */
-MATRIX_COLD static void matrix_find_held_keys(void) {
+MATRIX_COLD ROOM_COLD static void matrix_find_held_keys(void) {
   // Rest values (minus the hint, where there is one), sorted
   matrix_rest_d_t sorted[NUM_KEYS];
   uint32_t n = 0;
@@ -1770,7 +1811,7 @@ void matrix_init(void) { matrix_recalibrate(false); }
  * seen). Only one (deep_now, which has nothing to do yet): what comes again is
  * noise
  */
-MATRIX_COLD static void matrix_calibration_part(void) {
+MATRIX_COLD ROOM_COLD static void matrix_calibration_part(void) {
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
     int32_t lo = WINDOW_MIN(i), hi = WINDOW_MAX(i);
     const int32_t rest = key_matrix[i].adc_rest_value, top = boot_rest[i];
@@ -1796,7 +1837,7 @@ MATRIX_COLD static void matrix_calibration_part(void) {
 }
 #endif
 
-MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
+MATRIX_COLD ROOM_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
 #if defined(ANALOG_HAS_COLUMN_HOOK)
   // The calibration calls analog_task: no column work from its walks
   // (matrix_columns_init below starts it again)
@@ -1994,6 +2035,8 @@ static bool frame_lp_active;
 static int8_t frame_lp_trim;
 #endif
 static bool frame_lp_frozen;
+// 4.0: every setting adjusts itself in the frame's profile (SOUL_LEARN_ALL)
+static bool frame_learn;
 #if SOUL_EVENTS
 // Depth floor (2.11) for the frame's profile, units (0 = off)
 static uint8_t frame_floor;
@@ -2009,11 +2052,14 @@ static void matrix_frame_begin(void) {
   soul_bump_begin(&soul_bump, now_us);
   // Neighbour shadow from the last frame (2.08)
   soul_scan_begin(now_us);
+  // Rapid Trigger +: the keys that have it (looked up four times a second)
+  soul_rtp_frame(now_us);
   frame_lp_active = false;
 #if SOUL_LIVE
   frame_lp_trim = soul_learn_trim(eeconfig->current_profile);
 #endif
   frame_lp_frozen = soul_lp_frozen();
+  frame_learn = soul_learn_all(eeconfig->current_profile);
 #if SOUL_EVENTS
   frame_floor = (soul_settings->floor_on >> eeconfig->current_profile) & 1u
                     ? (soul_settings->floor_units ? soul_settings->floor_units
@@ -2307,7 +2353,8 @@ static void matrix_frame_end(void) {
  */
 MATRIX_COLD static void
 matrix_quiet_set(uint32_t i, int32_t d, uint32_t now_us, const soul_key_t *k,
-                 int32_t firm, bool intent, bool plain, bool lp, bool rt_off) {
+                 const actuation_t *a, int32_t firm, bool intent, bool plain,
+                 bool lp, bool learns, bool rt_off) {
   quiet_t *q = &quiet[i];
   const key_state_t *km = &key_matrix[i];
   const intent_state_t *st = &intent_state[i];
@@ -2340,7 +2387,8 @@ matrix_quiet_set(uint32_t i, int32_t d, uint32_t now_us, const soul_key_t *k,
   }
   if ((intent ? &st->rebound : REBOUND(i))->armed)
     return;
-  const actuation_t *a = &CURRENT_PROFILE.actuation_map[i];
+  // (`a`: the key's actuation and Rapid Trigger distances in use, which a key
+  // that learns has made its own, 4.0)
   uint32_t adc = 0;
   int32_t point = plain ? M_MAX(firm, SOUL_PLAIN_POINT) : firm;
   if (!intent)
@@ -2375,8 +2423,9 @@ matrix_quiet_set(uint32_t i, int32_t d, uint32_t now_us, const soul_key_t *k,
 #if SOUL_EVENTS
   const uint32_t busy = soul_ev_busy[i];
 #endif
-  if (lp) {
-    // Lowest point mode: its stroke starts, ends, goes deeper, sits still
+  if (learns) {
+    // Lowest point mode (4.0: any key that learns): its stroke starts, ends,
+    // goes deeper, sits still
     const lp_key_t *p = &soul_lp_keys[i];
     const int32_t gate = (int32_t)soul_lp_learned[i].rest + 2;
     if (!p->in_stroke) {
@@ -2486,6 +2535,28 @@ static int32_t matrix_over_rest(uint32_t i) {
          16;
 }
 
+#if defined(MATRIX_TRUST)
+/**
+ * @brief Count a key's stroke: once it is far enough down, or once it is back
+ * at the top without. (A slow one can be off the list in between)
+ */
+MATRIX_COLD static void matrix_trust(uint32_t i) {
+  const key_state_t *const km = &key_matrix[i];
+  intent_state_t *const st = &intent_state[i];
+  if (km->distance >= TRUST_REAL) {
+    if (!(st->trust_now & TRUST_WENT) && st->trust < TRUST_MOST)
+      st->trust++;
+    st->trust_now = TRUST_WENT;
+  } else if (km->adc_filtered <= km->adc_rest_value + 1u) {
+    if (st->trust_now == TRUST_TOUCHED)
+      st->trust = (uint8_t)M_MAX(st->trust - TRUST_TOUCH, 0);
+    st->trust_now = 0;
+  }
+}
+#else
+#define matrix_trust(i) ((void)0)
+#endif
+
 /**
  * @brief Live read: after a key's turn in the scan, on or off the list
  *
@@ -2494,6 +2565,7 @@ static int32_t matrix_over_rest(uint32_t i) {
 MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
                                          uint32_t now_us, int32_t err) {
   uint32_t j = matrix_live_index(key);
+  matrix_trust(key);
   if (!want) {
     if (j < live_n) {
       live_n--;
@@ -2536,6 +2608,7 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
     live[j].track_us = now_us;
 #endif
     live[j].moving = !moving;
+    live[j].busy = 0;
 #if defined(SA_USB_LOCK)
     live[j].fast = false;
 #endif
@@ -2544,6 +2617,8 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
     live[j].moving = moving;
     live_changed = true;
   }
+  if (moving)
+    live[j].busy = LIVE_BUSY_MS;
   live[j].us = now_us;
   live[j].err = (int16_t)err;
 }
@@ -2698,6 +2773,18 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
     return f->trend < MT_MOVING ? UINT32_MAX : us * MT_OTHERS;
   }
   const int32_t speed = t->w * steep;
+#if defined(MATRIX_TRUST)
+  if (speed >= limit - limit / 4 && x > 0 &&
+      matrix_distance(i, (uint16_t)(km->adc_rest_value + x)) >=
+          soul_intent_point(k))
+    intent_state[i].trust_now |= TRUST_TOUCHED;
+  if (intent_state[i].trust >= TRUST_HALF)
+    us /= 2;
+#if defined(TRUST_QUARTER)
+  if (intent_state[i].trust >= TRUST_QUARTER)
+    us /= 2;
+#endif
+#endif
   // The floor is the noise and as much again for a finger that brushes the
   // key. One that is really fast is hardly that: half (all of the noise). From
   // 8 units/ms on (125 mm/s) with the default limit of 6, later with a lower
@@ -2812,6 +2899,38 @@ static void matrix_live_shift(const uint8_t *keys, uint32_t n) {
 #define MATRIX_LIVE_PASS false
 #endif
 
+#if defined(SOUL_SETTINGS_OFFSET)
+/**
+ * @brief A key that learns changed what it learned in this scan: it is saved
+ * later and its light shows it, or, in a locked profile, it is put back
+ *
+ * @param i The key
+ * @param before Its learned values before the scan
+ * @param more What else it had learned before the scan
+ */
+static void matrix_lp_changed(uint32_t i, const lp_learned_t *before,
+                              const lp_more_t *more) {
+  lp_learned_t *const l = &soul_lp_learned[i];
+  lp_key_t *const k = &soul_lp_keys[i];
+  if (frame_lp_frozen) {
+    // Locked: the counts go on, nothing changes (4.0: nor what it has seen,
+    // which the values in use follow)
+    *l = *before;
+    k->more = *more;
+    return;
+  }
+  soul_lp_dirty = true;
+  // Its light flashes red when it gets stricter, green when looser (4.0:
+  // the let-go distance too)
+  if (l->speed > before->speed || l->firm > before->firm ||
+      k->more.rt > more->rt)
+    soul_live_changed((uint8_t)i, 1);
+  else if (l->speed < before->speed || l->firm < before->firm ||
+           k->more.rt < more->rt)
+    soul_live_changed((uint8_t)i, -1);
+}
+#endif
+
 /**
  * @brief Work on one key's new reading
  *
@@ -2919,24 +3038,44 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
   // must not open the Fn layer
   plain = soul_plain_key(i);
 #if defined(SOUL_NO_LOWEST)
-  const bool lp = false;
+  const bool lp = false, learns = false;
 #else
-  const bool lp = lowest && !plain;
+  // 4.0: where every setting adjusts itself, a key with early presses plays
+  // and learns as in Lowest point mode, and any other key learns its
+  // actuation point and its Rapid Trigger distances
+  const bool learn_all = frame_learn && !plain;
+  const bool lp = !plain && (lowest || (learn_all && soul_intent_on(soul)));
+  const bool learns = lp || learn_all;
 #endif
+  // The key's own actuation point (a plain key that learns starts from it)
+  const uint8_t own_point = actuation->actuation_point;
+  (void)own_point;
+  (void)learns;
   // What the key learned, with the profile's stricter / looser trim (2.10)
   lp_learned_t lp_l = soul_lp_learned[i];
-  if (lp) {
+  // The actuation and Rapid Trigger distances it plays with
+  actuation_t act;
+  if (learns) {
+    const lp_key_t *const lk = &soul_lp_keys[i];
+    act = *actuation;
+    act.rt_down = lp_rt(lk, act.rt_down);
+    act.rt_up = lp_rt(lk, act.rt_up);
+    if (lp) {
 #if SOUL_LIVE
-    lp_l.speed = lp_trim_step(lp_l.speed, frame_lp_trim);
+      lp_l.speed = lp_trim_step(lp_l.speed, frame_lp_trim);
 #endif
-    lp_effective(soul, &lp_l, actuation->actuation_point, &lp_key, &firm);
+      lp_effective_key(soul, &lp_l, lk, &lp_key, &firm);
 #if SOUL_EVENTS
-    // Depth floor (2.11): no early fire shallower than the floor, in the
-    // profiles where it is on (the Proof Recorder showed it pays)
-    if (frame_floor)
-      lp_key.it_point = soul_floor_point(lp_key.it_point, firm, frame_floor);
+      // Depth floor (2.11): no early fire shallower than the floor, in the
+      // profiles where it is on (the Proof Recorder showed it pays)
+      if (frame_floor)
+        lp_key.it_point = soul_floor_point(lp_key.it_point, firm, frame_floor);
 #endif
+    } else {
+      firm = act.actuation_point = lp_plain(soul, &lp_l, lk, own_point, &lp_key);
+    }
     soul = &lp_key;
+    actuation = &act;
   }
   // How long a fast press must stay fast: Lowest point mode's strict steps
   // confirm it for longer
@@ -3061,22 +3200,17 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
     if (!shadowed && !MATRIX_LIVE_PASS)
       soul_bump_note(&soul_bump, &intent_state[i]);
     if (lp) {
-      lp_learned_t *l = &soul_lp_learned[i];
-      const lp_learned_t before = *l;
-      if (lp_feed(&soul_lp_keys[i], l, raw_distance,
-                  actuation->actuation_point, &intent_state[i], now_us)) {
-        if (frame_lp_frozen) {
-          // Locked: the counts go on, nothing changes
-          *l = before;
-        } else {
-          soul_lp_dirty = true;
-          // Its light flashes red when it gets stricter, green when looser
-          if (l->speed > before.speed || l->firm > before.firm)
-            soul_live_changed((uint8_t)i, 1);
-          else if (l->speed < before.speed || l->firm < before.firm)
-            soul_live_changed((uint8_t)i, -1);
-        }
-      }
+      const lp_learned_t before = soul_lp_learned[i];
+      const lp_more_t more = soul_lp_keys[i].more;
+      // (4.0: with the let-go distance it plays with: Rapid Trigger's, or
+      // the lift, which lets go a unit sooner)
+      lp_lock(&soul_lp_keys[i], frame_lp_frozen);
+      if (lp_feed(&soul_lp_keys[i], &soul_lp_learned[i], raw_distance,
+                  rt_off || !actuation->rt_down
+                      ? (uint8_t)(soul->it_lift - 1)
+                      : actuation->rt_up ? actuation->rt_up : actuation->rt_down,
+                  &intent_state[i], now_us))
+        matrix_lp_changed(i, &before, &more);
       // Playing: a key down or moving down fast (a key at rest with a
       // stroke left open does not hold back the save)
       frame_lp_active |= intent_state[i].pressed || intent_state[i].run > 0;
@@ -3233,6 +3367,53 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
     }
   }
 #if defined(SOUL_SETTINGS_OFFSET)
+#if !defined(SOUL_NO_LOWEST)
+  if (learns && !lp) {
+    // 4.0: a key without early presses that learns: its actuation point and,
+    // with Rapid Trigger on, its distances
+    const lp_learned_t before = soul_lp_learned[i];
+    const lp_more_t more = soul_lp_keys[i].more;
+    const bool rt_on = !rt_off && actuation->rt_down;
+#if SOUL_RTP_ON
+    // (Rapid Trigger +, below, may have let the key go early in the scan
+    // before: the learner goes by the usual rules' own answer)
+    const bool usual = rt_on ? key_matrix[i].key_dir == KEY_DIR_DOWN
+                             : key_matrix[i].is_pressed;
+#else
+    const bool usual = key_matrix[i].is_pressed;
+#endif
+    lp_lock(&soul_lp_keys[i], frame_lp_frozen);
+    if (lp_feed_plain(&soul_lp_keys[i], &soul_lp_learned[i], raw_distance,
+                      own_point,
+                      !rt_on             ? 0
+                      : actuation->rt_up ? actuation->rt_up
+                                         : actuation->rt_down,
+                      usual, intent_state[i].speed.last,
+                      now_us - rt_down_us[i], now_us))
+      matrix_lp_changed(i, &before, &more);
+    frame_lp_active |= key_matrix[i].is_pressed;
+  }
+#endif
+#if SOUL_RTP_ON
+  // Rapid Trigger + (4.0): a key held on the floor may let go before the
+  // rules above do, when the finger eases off it. They keep their own state
+  // (intent_state, key_dir), so it is never later than them; what is reported
+  // is its answer. Keys with Rapid Trigger on only.
+  rtp_slot_t *const rtp = soul_rtp_key(i);
+  if (rtp) {
+    const bool rtp_can = !plain && !rt_off && actuation->rt_down != 0;
+    // (the reading before the filter = filtered + err)
+    const int32_t rtp_raw = (int32_t)key_matrix[i].adc_filtered + err;
+    const bool rtp_out = rtp_step(
+        rtp, (uint16_t)(rtp_raw < 0 ? 0 : rtp_raw),
+        rtp_can && (intent ? key_matrix[i].is_pressed
+                           : key_matrix[i].key_dir == KEY_DIR_DOWN),
+        raw_distance >= 255 - 2 * SOUL_HOLD_BOTTOM, soul_rtp_live,
+        soul_bump.active, now_us);
+    if (rtp_can)
+      key_matrix[i].is_pressed = rtp_out;
+  }
+#endif
   if (soul_kp.running && key_matrix[i].is_pressed != was_pressed)
     kp_logical(&soul_kp, (uint8_t)i, key_matrix[i].is_pressed,
                intent && soul_early_fire(&intent_state[i]), now_us);
@@ -3287,8 +3468,8 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
       st->speed.last <= -SOUL_ECHO_STRIKE_SPEED)
     quiet[i].adc = QUIET_AWAKE;
   else
-    matrix_quiet_set(i, raw_distance, now_us, soul, firm, intent, plain, lp,
-                     rt_off);
+    matrix_quiet_set(i, raw_distance, now_us, soul, actuation, firm, intent,
+                     plain, lp, learns, rt_off);
 #if defined(MATRIX_LIVE)
   matrix_live_note(i, quiet[i].adc == QUIET_AWAKE &&
                           (key_matrix[i].is_pressed || raw_distance),
@@ -3465,7 +3646,7 @@ static bool col_live;
  * @brief Set up the work by column (if the ADC driver can tell columns
  * apart), starting from the readings there are now
  */
-MATRIX_COLD static void matrix_columns_init(void) {
+MATRIX_COLD ROOM_COLD static void matrix_columns_init(void) {
 #if defined(ANALOG_HAS_COLUMN_SEQ)
   col_count = 0;
   col_live = false;
@@ -3669,41 +3850,72 @@ matrix_scan_turn(const uint8_t *keys, uint32_t n, uint32_t now_us,
   matrix_live_shift(keys, n);
 }
 
+// Rapid Trigger + looks for a held key that is let go before it rises: while
+// nothing moves it reads such a key as often as one that does
+// (SOUL_RTP_WANTS(key), soul_rtp.h)
+#if !defined(SOUL_RTP_WANTS)
+#define SOUL_RTP_WANTS(key) false
+#endif
+
 /**
  * @brief Live read: tell the driver which keys, and how often
+ *
+ * While a key moves, or did a moment ago, the ones that are only held leave the
+ * readings to it: with W and shift down the X68 HE read a key that moves every
+ * third time only, and let it go 1 ms later. They are read with their column
+ * meanwhile, and one that starts to rise is back at once. A key that is up and
+ * on the list may just be starting: it stays. (ANALOG_LIVE_FAST: the driver
+ * itself does that)
  */
 MATRIX_COLD static void matrix_live_send(void) {
   live_changed = false;
-  bool moving = false;
+  uint8_t keys[LIVE_MAX];
+  uint32_t n = 0;
+  bool any = false, moving = false;
+#if !defined(ANALOG_LIVE_FAST)
+  uint32_t busy = 0;
+  const uint8_t passed = (uint8_t)((uint8_t)timer_read() - live_ms);
+  live_ms += passed;
+#endif
+  for (uint32_t j = 0; j < live_n; j++) {
+    any |= live[j].moving;
+    moving |= live[j].moving || SOUL_RTP_WANTS(live_key[j]);
+#if !defined(ANALOG_LIVE_FAST)
+    const uint32_t left = live[j].busy;
+    live[j].busy = left > passed ? (left - passed) & 0x7Fu : 0;
+    busy |= live[j].busy;
+#endif
+  }
+#if defined(ANALOG_LIVE_FAST)
+  // The moving ones first, and how many: the driver reads those more often
+  for (uint32_t pass = 0; pass < 2; pass++) {
+    for (uint32_t j = 0; j < live_n; j++)
+      if ((any ? live[j].moving : SOUL_RTP_WANTS(live_key[j])) == !pass)
+        keys[n++] = live_key[j];
+    if (!pass)
+      analog_live_fast(n);
+  }
+#else
+  (void)any;
 #if defined(SA_USB_LOCK)
   // The fast ones, a bit each from bit 8 on: the driver reads them in step with
   // the PC. None with another one on its way, which would be read less often
   uint32_t fast = 0;
   bool slow = false;
-  for (uint32_t j = 0; j < live_n; j++) {
-    moving |= live[j].moving;
-    slow |= live[j].moving && !live[j].fast;
-    fast |= (uint32_t)live[j].fast << (8 + j);
-  }
-  analog_live_set(live_key, live_n, (moving ? 1u : 2u) | (slow ? 0 : fast));
-#else
-  for (uint32_t j = 0; j < live_n; j++)
-    moving |= live[j].moving;
-#if defined(ANALOG_LIVE_FAST)
-  // The moving ones first, and how many: the driver reads those more often
-  uint8_t keys[LIVE_MAX];
-  uint32_t n = 0;
-  for (uint32_t j = 0; j < live_n; j++)
-    if (live[j].moving)
-      keys[n++] = live_key[j];
-  analog_live_fast(n);
-  for (uint32_t j = 0; j < live_n; j++)
-    if (!live[j].moving)
-      keys[n++] = live_key[j];
-#else
-  const uint8_t *const keys = live_key;
-  const uint32_t n = live_n;
 #endif
+  for (uint32_t j = 0; j < live_n; j++) {
+    if (busy && !live[j].busy && key_matrix[live_key[j]].is_pressed)
+      continue;
+#if defined(SA_USB_LOCK)
+    slow |= live[j].moving && !live[j].fast;
+    fast |= (uint32_t)live[j].fast << (8 + n);
+#endif
+    keys[n++] = live_key[j];
+  }
+#endif
+#if defined(SA_USB_LOCK)
+  analog_live_set(keys, n, (moving ? 1u : 2u) | (slow ? 0 : fast));
+#else
 #if defined(SA_LIVE_EVEN)
   // (More keys down than fingers: a hand or the desk. The main loop of the
   // slower chips has enough to do with them)
@@ -4034,7 +4246,7 @@ bool matrix_scan(void) {
 }
 
 #if defined(BOOTMAGIC_KEY)
-MATRIX_COLD void matrix_bootmagic(void) {
+MATRIX_COLD ROOM_COLD void matrix_bootmagic(void) {
   // (On a board-block build the key comes from the block)
   if (BOOTMAGIC_KEY >= NUM_KEYS)
     return;
@@ -4091,7 +4303,8 @@ static uint8_t matrix_travel_map(const uint8_t *map, uint8_t v) {
  * depths where the finger knows them (their numbers change), 0 = keep the
  * numbers. Answer: [1] curve [2] travel [3] 1 = [4] is known here
  */
-MATRIX_COLD bool matrix_travel_command(const uint8_t *in, uint8_t *out) {
+MATRIX_COLD ROOM_COLD bool matrix_travel_command(const uint8_t *in,
+                                                 uint8_t *out) {
   const uint8_t to[2] = {in[2], in[3]};
   if (in[1] > 1 || (in[1] && ((to[0] && to[0] < 8) ||
                               (to[1] && (to[1] < 100 || to[1] > 250)))))

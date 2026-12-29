@@ -36,7 +36,7 @@ export function tooMany(names, n = 6) {
 
 // The settings in it. What the keyboard learns by itself is not in a backup;
 // the learning lock and trim are yours
-const plain = (o) => JSON.stringify({ p: o.profiles.map(({ qs, ...p }) => ({ ...p, qs: qs && { mask: qs.mask, ms: qs.ms } })), l: o.light && { ...o.light }, o: o.options, q: o.pairs });
+const plain = (o) => JSON.stringify({ p: o.profiles.map(({ qs, ...p }) => ({ ...p, qs: qs && { mask: qs.mask, ms: qs.ms } })), l: o.light && { ...o.light }, o: o.options, q: o.pairs, r: o.rtPlusOptions || 0 });
 export const sameSettings = (a, b) => a.profiles.length === b.profiles.length && plain(a) === plain(b);
 // As it comes: the same in every profile, every key where it was made to be
 export function untouched(o, caps) {
@@ -49,7 +49,9 @@ export function untouched(o, caps) {
 const WRITES = new Set([CMD.SET_OPTIONS, CMD.RESET_PROFILE, CMD.DUPLICATE_PROFILE, CMD.SET_KEYMAP, CMD.SET_ACTUATION_MAP, CMD.SET_ADVANCED_KEYS, CMD.SET_TICK_RATE, CMD.SET_GAMEPAD_BUTTONS,
   CMD.SET_GAMEPAD_OPTIONS, CMD.SET_MACROS, CMD.SET_RGB, CMD.SET_RGB_KEY_COLORS, CMD.SET_RGB_CAPS, CMD.SET_RGB_LAYER, CMD.SET_RGB_IDLE, CMD.SOUL_SET_KEYS, CMD.SOUL_RESET, CMD.KP_APPLY, CMD.APPLY_SOCD, CMD.SOCD_SET, CMD.LP_SET, CMD.FACTORY_RESET]);
 const BOTH = new Set([CMD.QSTOP, CMD.MULTI, CMD.NEIGHBOUR, CMD.ECHO]), FIRST_ARG = new Set([CMD.LEARN, CMD.PAIRS, CMD_TRAVEL]);
-export const isWrite = (id, args) => WRITES.has(id) || (BOTH.has(id) && args[1] === 1) || (FIRST_ARG.has(id) && args[0] === 1) || (id === CMD.PROOF && args[0] === 3);
+// (0xB5 with 3, firmware 2.18: every key adjusts itself in a profile, or not)
+export const isWrite = (id, args) => WRITES.has(id) || (BOTH.has(id) && args[1] === 1) || (FIRST_ARG.has(id) && args[0] === 1) || (id === CMD.PROOF && args[0] === 3) || (id === CMD.LEARN && args[0] === 3)
+  || (id === CMD.RTP && args[0] === 2);   // 4.0: Rapid Trigger +'s option (not its forget: what a key learns is not in a backup)
 
 const LOCAL = "soulhe-kept-";
 function localFiles(storage) {   // no program around the page
@@ -65,7 +67,7 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
   const page = localFiles((() => { try { return window.localStorage; } catch { return { length: 0, key: () => "", getItem: () => null, setItem() { throw new Error("no storage"); }, removeItem() {} }; } })());
   const files = () => (disk && !ctx.pretend ? disk : page);   // a pretend keyboard leaves nothing in Documents
   let list = [], timer = null, last = null, lastId = null, failed = 0;   // failed: copies in a row that could not be made
-  const caps = () => ({ N: ctx.N, layers: ctx.BOARD.numLayers, gameKeys: ctx.gameKeys, v208: ctx.v208, echoGuard: ctx.echoGuard, proof: ctx.proof, numProfiles: ctx.numProfiles || 1 });
+  const caps = () => ({ N: ctx.N, layers: ctx.BOARD.numLayers, gameKeys: ctx.gameKeys, v208: ctx.v208, echoGuard: ctx.echoGuard, proof: ctx.proof, rtPlus: !!ctx.rtPlus, numProfiles: ctx.numProfiles || 1 });
   const can = () => !!(ctx.kb && ctx.kbId);
   const mine = () => list.filter((f) => f.tag === fnv(ctx.kbId || ""));
   async function look() {

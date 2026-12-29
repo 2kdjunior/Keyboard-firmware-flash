@@ -18,7 +18,7 @@ done
 for lit in 0 1; do
   D=""
   [ $lit = 1 ] && D="-DHOLDS_LIT"
-  for f in fw/src/matrix.c fw/src/soul.c core/soul_core.c fw/src/eeconfig.c \
+  for f in fw/src/matrix.c fw/src/soul.c fw/src/soul_plus.c core/soul_core.c core/soul_rtp.c fw/src/eeconfig.c \
            fw/src/soul_live.c fw/src/soul_events.c \
            $T/sa_holds_test.c; do
     cc ${CFLAGS:-} -O1 -g -std=gnu17 $D -include $T/sa_holds_config.h \

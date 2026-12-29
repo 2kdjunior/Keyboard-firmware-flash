@@ -98,7 +98,8 @@ export function createLive(ctx) {
         <p class="note f8-old">This needs Soul firmware 2.10 or newer. Update it under Settings, Firmware; your settings stay.</p></div>`;
       return;
     }
-    const p = ctx.profile, on = !!(st.on >> p & 1), locked = !!(st.locked >> p & 1), trim = st.trim[p] ?? 0;
+    // (learning: Lowest point mode is on, or from Soul 2.18 every key adjusts itself)
+    const p = ctx.profile, on = !!((st.on | st.adjustOn) >> p & 1), locked = !!(st.locked >> p & 1), trim = st.trim[p] ?? 0;
     const layers = await readLayers().catch(() => []);
     const rows = CONTROLS.filter(([code]) => st.onboard || !ONBOARD.has(code)).map(([code, name, what]) => {
       const w = layers.length ? where(layers, code) : null;

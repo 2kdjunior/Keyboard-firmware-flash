@@ -1,7 +1,7 @@
 // A pretend Soul 68 HE, so the app can be tried (and tested) without the
 // keyboard. It answers the same 64-byte commands as the firmware. Its numbers
 // are made up: they only show what the pages look like.
-import { CMD, FLAG, SOCD, AK } from "./protocol.mjs";
+import { CMD, FLAG, SOCD, AK, encodeLearned, RTP_ROW, RTP_ROWS, RTP_OPT } from "./protocol.mjs";
 import { BOARD } from "./board.js";
 import { parseBlock } from "./boardpatch.mjs";
 import { RATES, optionsWithRate, rateFromOptions } from "./polling.mjs";
@@ -14,6 +14,9 @@ import { fake210 } from "./fake210.mjs";
 // opts.instant: { extra(out) } -> a pretend Soul Instant 68 (INFO byte 25 = 5;
 // commands it does not know, 0xBA and READ_MEMORY among them, go to extra)
 // opts.fw: "2.07" -> a keyboard on 2.07 (no 2.08 commands, INFO byte 24 = 0)
+// opts.part: "setup" | "everyday" -> one of the two Soul AT32 files of a chip
+// with no room for everything (small.mjs soulPart), or a function that says
+// which one is on it now: a pretend install changes it
 // opts.options: its saved libhmk options (16 bits; .options() reads them back,
 // the Windows key lock is bit 4)
 // opts.serial: the chip ID it answers GET_SERIAL with (24 hex digits; null =
@@ -21,17 +24,57 @@ import { fake210 } from "./fake210.mjs";
 // opts.ghost: ADC carry-over, 0..1 (Ghost Check, ghostcheck.mjs): this share
 // of a key's change also shows on the next key in key order (the order the
 // pretend scan reads them), as on a scan whose sample time is too short.
-// The returned function has .hand { hold(k), release(k) }: a pretend finger
-// for the sensor readings (ANALOG_INFO); without it every key sits still.
+// opts.fw: "4.0" -> Soul 4.0: all of the newest, and Rapid Trigger + (INFO
+// byte 30 = 1 and 31 = opts.rtSlots, 8 unless given; the per-key flag bit 3 is
+// kept; command 0xBF). Every other level answers as older firmware does: 0 in
+// both INFO bytes, bit 3 dropped, 0xBF refused. .rtp (4.0 only): what tests
+// may put into a key's slot.
+// opts.fw: "3.3" -> the newest without Rapid Trigger +, whatever
+// FAKE_DEFAULT_FW says: for tests that need a keyboard without it. It answers
+// as a Soul 2.18 file that leaves Rapid Trigger + out does (INFO byte 24 = 11,
+// 0 in bytes 30 and 31), so the page offers it no update.
+// opts.floor (or window.pretendFloor): how much the floor under a held key
+// gives, for the Pressure check (pressurecheck.mjs): { give, noise, keys: {
+// 33: { give, noise } } }, in counts per unit of the hand's force.
+// The returned function has .hand { hold(k, how), release(k) }: a pretend
+// finger for the sensor readings (ANALOG_INFO); without it every key sits
+// still. how: { force } (0 = the lightest hold that keeps the key down, 1 =
+// a normal hold, more = harder; the floor's give times this is how far the
+// reading goes past the seat), or { push } in counts, and { noise } in
+// counts on top of the key's own.
 // .typed(k, down): a key typed in the page's window (pretend mode), so A/D
 // and W/S switch timing (PAIRS) follows the real presses while recording.
+
+// THE ONE PLACE that says which firmware a pretend keyboard has when none is
+// asked for. "4.0" = with Rapid Trigger +, what the bundled firmware is
+// (Soul 2.18). "" = the newest before 4.0.
+export const FAKE_DEFAULT_FW = "4.0";
+// The floor of a pretend key when nothing else is said (counts per unit of force)
+export const FAKE_FLOOR_GIVE = 14;
+
+// One Rapid Trigger + row (18 bytes, docs/RAPID-TRIGGER-PLUS.md) from its
+// fields; what is left out is 0. key: the key it belongs to (none: a free slot)
+export function encodeRtpRow(f = {}) {
+  const b = new Uint8Array(RTP_ROW), seat = f.seat || 0;
+  b.set([seat & 255, seat >> 8, f.spread, f.squash, f.noise, f.lead, f.score, f.step, f.seats, f.flags, f.clean, f.odd, f.wrongs, f.trim,
+    f.key == null ? 0 : f.key + 1, 0, f.state, f.bits].map((v) => (v || 0) & 255));
+  return b;
+}
+
 export function fakeKeyboard(opts = {}) {
+  // 4.0: Rapid Trigger +, on top of everything the newest has
+  const rtp = (opts.fw || FAKE_DEFAULT_FW) === "4.0";
+  if (opts.fw === "4.0" || opts.fw === "3.3") opts = { ...opts, fw: "" };
   const v208 = opts.fw !== "2.07";
   const v209 = v208 && opts.fw !== "2.08";
   const v210 = v209 && opts.fw !== "2.09"; // 2.10: 0xB5 live learning, 0xB7 USB speed
   const v211 = v210 && opts.fw !== "2.10"; // 2.11: 0xB8 Echo Guard
   const newest = !opts.fw || opts.fw === "newest" || (opts.fw !== "2.28" && +opts.fw.split(".")[1] >= 16);
   const stops = newest && !(+opts.fw?.split(".")[1] < 17); // 0xD6 [1] = 2 ends the bottom capture: Soul 2.17
+  // Every key adjusts itself (0xB5 [1] = 3, byte 7 bit 1 and byte 20) and what
+  // else the keys learned (0xBB): Soul 2.18 (INFO byte 24 = 11). opts.fw "2.17"
+  // = a build from before
+  const adjusts = stops && !(+opts.fw?.split(".")[1] < 18);
   // Counter-strafe practice: PAIRS also tells the last switch per pair
   // (opts.fw "2.11" = a 2.11 build from before it)
   const strafe = v211 && opts.fw !== "2.11";
@@ -67,12 +110,18 @@ export function fakeKeyboard(opts = {}) {
     echoOff: 0, echoCaught: 12, echoPassed: 3, echoChanged: 1,
     // Proof Recorder (2.11): fires, refused, marked, marked and refused
     trialFloor: 26, proof: [1840, 18, 34, 15], floorOn: 0, floorUnits: 0, // Echo Guard (2.11)
-    learn: [...Array(P)].fill(0), // 2.10: per profile, bit 0 locked, bits 4-7 trim (signed)
+    learn: [...Array(P)].fill(0), // 2.10: per profile, bit 0 locked, bits 4-7 trim (signed); 2.18: bit 1 every key adjusts itself
     lastNear: 19, // the last key that should have fired (made up: R)
     lastEarly: 18, // the last key that fired early (made up: E)
     statsT0: -1e9, // when the idle measurement started (0xD6 reset)
     learned: [...Array(N)].map((_, k) => ({ speed: 6 + (k % 5 === 0 ? 3 : 0), firm: 38 + (k % 9 === 0 ? 8 : 0), rest: k % 4 })),
     presses: [...Array(N)].map((_, k) => (k * 13) % 120), misclicks: [...Array(N)].map((_, k) => (k % 9 === 0 ? 3 : 0)),
+    // 2.18, what else each key learned (0xBB): rt = its let-go distance
+    // (signed, on top of the key's own), depth = how deep it is usually
+    // pressed, back = how careful per kind (speed, slow press, let-go), ev =
+    // what it did that was no press (fastest, deepest, bounce), trial = bit
+    // per kind on trial after a step lower
+    more: [...Array(N)].map(() => ({ rt: 0, depth: 0, back: [0, 0, 0], ev: [0, 0, 0], trial: 0 })),
     qstop: [...Array(P)].map(() => ({ mask: 0, ms: 40 })), qcount: 0,
     multi: [...Array(P)].map(() => []),
     // advanced keys, 32 x 12 bytes per profile; SOCD pairs are Null Binds
@@ -89,8 +138,47 @@ export function fakeKeyboard(opts = {}) {
     // 2.10 USB speed (usbspeed.mjs): setting, link high speed now, the last
     // try fell back, this start on the high-speed port. opts.usb overrides.
     usb: { setting: 0, high: 0, fell: 0, hsPort: 0, ...(opts.usb || {}) },
+    // 4.0 Rapid Trigger +: the options byte and a row per slot (key + 1 at 14: 0 = free)
+    rtp: { opts: 0, rows: [...Array(rtp ? Math.max(1, Math.min(8, opts.rtSlots ?? 8)) : 0)].map(() => new Uint8Array(RTP_ROW)) },
   };
   const now = () => Date.now() - st.t0;
+  // 2.18: a learner that tends lower has made-up keys to show (MAD68 numbers):
+  // W lower and finer with nothing in its way, A on trial after a step lower,
+  // D careful after a misclick, Q held up by a resting finger that sinks, E by
+  // a brush, Space by the finger's bounce, S as low as it goes
+  if (adjusts) for (const [k, learned, more] of [
+    [17, { speed: 5, firm: 26 }, { rt: -4, depth: 180 }],
+    [31, { firm: 32 }, { rt: -2, depth: 170, trial: 2 }],
+    [33, {}, { depth: 176, back: [2, 0, 0] }],
+    [16, {}, { depth: 150, ev: [0, 29, 0] }],
+    [18, {}, { depth: 140, ev: [6, 0, 0], back: [0, 1, 0] }],
+    [61, {}, { rt: 1, depth: 230, ev: [0, 0, 9] }],
+    [32, { speed: 4, firm: 13 }, { rt: -8, depth: 185 }],
+  ]) if (k < N) { Object.assign(st.learned[k], learned); Object.assign(st.more[k], more); }
+  // What a key plays with (core/soul_core.c lp_firm, lp_rt, lp_plain,
+  // lp_effective_key), and the 9 bytes of 0xBB
+  const lpFirm = (firm, m, point) => {
+    let f = Math.max(13, Math.min(51, firm));
+    if (m.ev[1]) f = Math.max(f, Math.min(m.ev[1] + 8, 38));
+    return Math.min(255, Math.max(f, point + 2));
+  };
+  const lpRt = (m, own) => (own ? Math.max(3, Math.min(255, Math.max(own + m.rt, m.ev[2] ? m.ev[2] + Math.min(3, Math.max(1, Math.floor(m.ev[2] / 3))) : 0))) : 0);
+  const learnedKey = (k) => {
+    const p = st.profile, m = st.more[k], l = st.learned[k], [point, rtDown, rtUp] = st.act[p][k], u = st.soul[p][k];
+    const all = !!(st.learn[p] & 2), menu = st.keymap[p][0][k] >= 0xa0;   // (layer, profile and menu keys never learn)
+    const lp = !menu && (!!(st.lowest >> p & 1) || (all && !!(u[0] & (FLAG.INTENT | FLAG.ULTRA))));
+    // (over: stricter, or a deeper slow press, than where a key starts: 6 units/ms, 0.6 mm and a step)
+    const out = { letGoLearned: m.rt, depth: m.depth, careful: { speed: m.back[0], slow: m.back[1], letGo: m.back[2] },
+      seen: { speed: m.ev[0], deep: m.ev[1], bounce: m.ev[2] }, trial: { speed: m.trial & 1, slow: m.trial & 2, letGo: m.trial & 4 },
+      over: { speed: l.speed > 6, slow: l.firm >= 41 } };
+    if (!lp && !(all && !menu)) return out;
+    const rest = Math.min(l.rest, 20), early = Math.max(6, rest + 2), top = Math.max(Math.min(rest, early - 1), u[1]);
+    if (lp) out.slow = lpFirm(l.firm, m, Math.max(early, top + 1));
+    else { out.slow = Math.min(point, lpFirm(l.firm, m, top)); out.plain = true; }   // (never deeper than its own point)
+    out.letGo = rtDown ? lpRt(m, rtUp || rtDown) : lp ? lpRt(m, (u[5] || 8) - 1) + 1 : 0;
+    out.lift = lp && !rtDown;   // (its let-go is the lift: it has no Rapid Trigger)
+    return out;
+  };
   // 2.10 tools (fake210.mjs): event log, traces, Tournament per profile, USB
   // link; opts.fw "2.09" -> without them
   const setRate = (slower) => { st.options = optionsWithRate(st.options, RATES[slower]); opts.onOptions?.(st.options); };
@@ -125,6 +213,23 @@ export function fakeKeyboard(opts = {}) {
     for (const i of remove) aks[i] = new Uint8Array(12);
     if (idx >= 0) { const x = new Uint8Array(12); if (mode !== 0) x.set([0, a, AK.NULL_BIND, b, NB_OF[mode], 0]); aks[idx] = x; }
     return [0, [255, 255]];
+  };
+  // Rapid Trigger + as the firmware keeps it (fw/src/soul_plus.c, core/soul_rtp.c):
+  // a key forgets everything but which key it is and its trim
+  const rtpForget = (row) => { const key1 = row[14], trim = row[13]; row.fill(0); row[14] = key1; row[13] = trim; row[7] = 2; row[4] = 16; };
+  // The keys that have it: a slot whose key lost the flag (in the profile that
+  // is on) is given back, then the flagged keys, lowest first, each take a free
+  // one. A key that has a slot keeps it. (The firmware does this four times a
+  // second; here before each 0xBF answer.)
+  const rtpRefresh = () => {
+    const soul = st.soul[st.profile], rows = st.rtp.rows;
+    for (const row of rows) { const k = row[14] - 1; if (k < 0 || k >= N || !(soul[k][0] & FLAG.RTP)) row[14] = 0; }
+    for (let k = 0; k < N; k++) {
+      if (!(soul[k][0] & FLAG.RTP) || rows.some((row) => row[14] === k + 1)) continue;
+      const free = rows.find((row) => !row[14]);
+      if (!free) break;
+      free[13] = 0; free[14] = k + 1; rtpForget(free);
+    }
   };
   const recSeconds = () => (st.rec ? (now() - st.recStart) / 1000 : st.recMs / 1000);
   // Made-up typing: the movement keys get the most strokes
@@ -249,7 +354,12 @@ export function fakeKeyboard(opts = {}) {
   // a little noise (its peak-to-peak), keys the pretend hand holds at the
   // bottom, and the carry-over of opts.ghost onto the next key
   const ghost = Math.max(0, Math.min(1, +opts.ghost || 0));
-  const hand = new Set();
+  const hand = new Map();   // key -> { force, push, noise } of the finger holding it down
+  // How far past its seat a held key reads: the hand's push, through a floor that gives
+  const squash = (k) => {
+    const h = hand.get(k), fl = opts.floor || globalThis.pretendFloor, give = fl?.keys?.[k]?.give ?? fl?.give ?? FAKE_FLOOR_GIVE;
+    return h ? [h.push ?? (h.force || 0) * give, (h.noise || 0) + (fl?.keys?.[k]?.noise ?? fl?.noise ?? 0)] : [0, 0];
+  };
   let seed = 0x50f1;
   const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32;
   const restSpan = (k) => { const s = keyStat(k), rest = s[0] | (s[1] << 8); return [rest, rest - (s[2] | (s[3] << 8)), s[4]]; };
@@ -259,7 +369,8 @@ export function fakeKeyboard(opts = {}) {
     // (tests: a stuck key, a desk or a finger as counts toward "pressed" on
     // key k, extra noise, or the cable pulled; deskcheck.mjs)
     const d = opts.desk || globalThis.pretendDesk;
-    const adc = Math.round(rest - (hand.has(k) ? span : 0) - carry - (d?.shift?.[k] || 0) + (rnd() - 0.5) * (pp + (d?.noise?.[k] || 0)));
+    const [push, wobble] = squash(k);
+    const adc = Math.round(rest - (hand.has(k) ? span + push : 0) - carry - (d?.shift?.[k] || 0) + (rnd() - 0.5) * (pp + wobble + (d?.noise?.[k] || 0)));
     const f = (rest - adc) / span;
     return [adc & 255, adc >> 8, f < 0.02 ? 0 : Math.min(255, Math.round(f * 255))];
   };
@@ -271,6 +382,8 @@ export function fakeKeyboard(opts = {}) {
     const id = out[0];
     r[0] = id;
     const refuse = () => { r[0] = 0xff; return r; };
+    const part = typeof opts.part === "function" ? opts.part() : opts.part;
+    if (part === "setup" && ((id >= 0xcf && id <= 0xd1) || (id >= 136 && id <= 141))) return refuse();
     if (opts.fw === "small" && ([0xcf, 0xd0, 0xd1, 0xd2, 0xd3, 0xd4, 0xb1, 0xb9].includes(id) || (id >= 136 && id <= 141))) return refuse();
     switch (id) {
       case CMD.FIRMWARE_VERSION: r[1] = 0x01; r[2] = 0x02; break;
@@ -285,6 +398,7 @@ export function fakeKeyboard(opts = {}) {
       case CMD.SET_OPTIONS: st.options = out[1] | (out[2] << 8); opts.onOptions?.(st.options); break;
       case CMD.BOOTLOADER: case CMD.REBOOT: case CMD.RECALIBRATE: break;
       case CMD.FACTORY_RESET:
+        st.rtp.opts = 0;
         for (let p = 0; p < P; p++) for (let k = 0; k < N; k++) {
           st.act[p][k] = [116, 11, 11, 0];
           st.soul[p][k] = [FLAG.INTENT | FLAG.PRINT, 0, 0, 6, 8, 8];
@@ -320,13 +434,17 @@ export function fakeKeyboard(opts = {}) {
       case CMD.SOUL_INFO: {
         r.set([83, 79, 85, 76, 3, a32 ? 110 : N, P, 4, st.rec ? 1 : 0], 1);   // (Soul AT32 has room for 110 keys, whatever its wiring says)
         const s = Math.floor(recSeconds());
-        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, onboard ? (stops ? 10 : newest ? 9 : opts.fw < "2.15" ? 7 : 8) : strafe ? 5 : v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
+        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, onboard ? (adjusts ? 11 : stops ? 10 : newest ? 9 : opts.fw < "2.15" ? 7 : 8) : strafe ? 5 : v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
         if (v211) { r[27] = 1; r[28] = 1; }
         // 3.0: the switches can be picked (0xBD, fake210.mjs)
         if (onboard && fx) { r[29] = 1; const um = (st.sw.t20 || 200) * 20; r[18] = um & 255; r[19] = um >> 8; }
         // ?pretend=small: a small Soul image (small.mjs), which refuses what it leaves out
         if (opts.fw === "small") { r[21] = 0; r[28] = 0; r[58] = 0x53; r[59] = 0x4c; r[60] = 63; }
+        if (part === "setup" || part === "everyday") { r[58] = 0x53; r[59] = 0x4c; r[60] = part === "setup" ? 7 : 64; }
+        if (part === "setup") r[21] = 0;   // (as fw/ does without Lowest point mode)
         if (opts.instant) r[25] = 5;
+        // 4.0: Rapid Trigger +, and how many keys can have it at once
+        if (rtp) { r[30] = 1; r[31] = st.rtp.rows.length; }
         break;
       }
       case 0xce: { // board block
@@ -349,7 +467,7 @@ export function fakeKeyboard(opts = {}) {
         for (let i = 0; i < len; i++) {
           const k = [...out.slice(4 + i * 6, 10 + i * 6)];
           if (k[1] + k[2] > 200) return refuse();
-          k[0] &= 7;
+          k[0] &= rtp ? 15 : 7;   // (unknown flag bits are dropped: bit 3 is Rapid Trigger +, 4.0)
           st.soul[p][off + i] = k;
         }
         break;
@@ -442,6 +560,19 @@ export function fakeKeyboard(opts = {}) {
         }
         break;
       }
+      case CMD.RTP: { // Rapid Trigger + (4.0): 0 read from slot [2], 1 forget key [2] (255: all), 2 set the options
+        if (!rtp) return refuse();
+        rtpRefresh();
+        const rows = st.rtp.rows, v = out[2];
+        let slot = 0;
+        if (out[1] === 0) slot = v;
+        else if (out[1] === 1) { for (const row of rows) if (v === 255 || v + 1 === row[14]) rtpForget(row); }
+        else if (out[1] === 2 && !(v & ~RTP_OPT.FLOOR_ONLY)) st.rtp.opts = v;
+        else return refuse();
+        r.set([rows.length, st.rtp.opts, RTP_ROW], 1);
+        for (let n = 0; n < RTP_ROWS && slot < rows.length; n++, slot++) r.set(rows[slot], 4 + n * RTP_ROW);
+        break;
+      }
       case CMD.LP_SET:
         if (out[1] >= P || out[2] > 1) return refuse();
         st.lowest = out[2] ? st.lowest | (1 << out[1]) : st.lowest & ~(1 << out[1]);
@@ -451,8 +582,16 @@ export function fakeKeyboard(opts = {}) {
         if (out[1] !== 255 && out[1] >= N) return refuse();
         for (let k = 0; k < N; k++) if (out[1] === 255 || out[1] === k) {
           st.learned[k] = { speed: 6, firm: 38, rest: 0 }; st.presses[k] = 0; st.misclicks[k] = 0;
+          st.more[k] = { rt: 0, depth: 0, back: [0, 0, 0], ev: [0, 0, 0], trial: 0 };
         }
         break;
+      case CMD.LP_MORE: { // 2.18: what else the keys learned
+        const off = out[1];
+        if (!adjusts || off >= N) return refuse();
+        let bits = 0;
+        st.learn.forEach((v, p) => { if (v & 2) bits |= 1 << p; });
+        return encodeLearned({ bits, current: st.profile, keys: [...Array(Math.min(6, N - off))].map((_, i) => learnedKey(off + i)) });
+      }
       case CMD.QSTOP: {
         const p = out[1];
         if (p >= P || out[2] > 1) return refuse();
@@ -496,13 +635,17 @@ export function fakeKeyboard(opts = {}) {
         const l = st.learned[k];
         st.learned[k] = { ...l, speed: Math.min(12, l.speed + 1), firm: Math.min(80, l.firm + 4) };
         st.misclicks[k]++;
+        // (2.18: the step back makes the key more careful, and ends its trial:
+        // how strict it is, or the one point of a key without early presses)
+        const kind = learnedKey(k).plain ? 1 : 0;
+        st.more[k].back[kind] = Math.min(3, st.more[k].back[kind] + 1); st.more[k].trial &= ~(1 << kind);
         if (out[1] === 255) st.lastEarly = 255;
         fx?.mark(k, st.learned[k].speed);
         r[1] = k;
         break;
       }
       case CMD.LEARN: {
-        if (!v210 || out[1] > 2) return refuse();
+        if (!v210 || out[1] > (adjusts ? 3 : 2)) return refuse();
         if (out[1] === 2) {
           const k = st.lastNear;
           if (k === 255 || !(st.lowest >> st.profile & 1) || st.learn[st.profile] & 1 || st.tournament & 1) { r[1] = 255; break; }
@@ -515,11 +658,17 @@ export function fakeKeyboard(opts = {}) {
         const trim = (out[4] << 24) >> 24;
         if (out[1] === 1) {
           if (out[2] >= P || out[3] & ~1 || trim < -4 || trim > 4) return refuse();
-          st.learn[out[2]] = ((trim & 15) << 4) | out[3];
+          st.learn[out[2]] = ((trim & 15) << 4) | out[3] | (st.learn[out[2]] & 2);   // (the 2.18 switch is not this call's to change)
         }
-        let locked = 0;
-        st.learn.forEach((v, p) => { if (v & 1) locked |= 1 << p; r[8 + p] = ((v << 24) >> 28) & 255; });
-        r.set([st.lowest, locked, st.profile, (locked >> st.profile & 1) | (st.tournament & 1), 1, P, onboard ? 1 : 0], 1);
+        // 2.18: every key adjusts itself in profile [2], or not; answers as a read
+        if (out[1] === 3) {
+          if (out[2] >= P || out[3] > 1) return refuse();
+          st.learn[out[2]] = (st.learn[out[2]] & ~2) | (out[3] ? 2 : 0);
+        }
+        let locked = 0, all = 0;
+        st.learn.forEach((v, p) => { if (v & 1) locked |= 1 << p; if (v & 2) all |= 1 << p; r[8 + p] = ((v << 24) >> 28) & 255; });
+        r.set([st.lowest, locked, st.profile, (locked >> st.profile & 1) | (st.tournament & 1), 1, P, (onboard ? 1 : 0) | (adjusts ? 2 : 0)], 1);
+        if (adjusts) r[20] = all;
         break;
       }
       case CMD.NEIGHBOUR:
@@ -716,6 +865,15 @@ export function fakeKeyboard(opts = {}) {
   transport.st = st;
   // its saved options as they are now (the Windows key lock is bit 4, OPT.GUI_LOCK)
   transport.options = () => st.options;
-  transport.hand = { hold: (k) => { hand.add(k); }, release: (k) => { if (k == null) hand.clear(); else hand.delete(k); } };
+  transport.hand = { hold: (k, how = {}) => { hand.set(k, how); }, release: (k) => { if (k == null) hand.clear(); else hand.delete(k); } };
+  // 4.0, for tests: what a key has learned. set(key, fields) writes the
+  // fields of encodeRtpRow into the key's slot (false: the key has none),
+  // row(key) is its 18 bytes, keys() the keys that have a slot, in slot order
+  if (rtp) transport.rtp = {
+    get slots() { return st.rtp.rows.length; }, get options() { return st.rtp.opts; },
+    keys() { rtpRefresh(); return st.rtp.rows.map((row) => row[14] - 1); },
+    row(key) { rtpRefresh(); return st.rtp.rows.find((row) => row[14] === key + 1) || null; },
+    set(key, fields) { const row = this.row(key); if (!row) return false; row.set(encodeRtpRow({ ...fields, key })); return true; },
+  };
   return transport;
 }

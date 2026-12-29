@@ -89,9 +89,11 @@ export function createShell({ $, goPage }) {
     by.setAttribute("aria-expanded", String(open));
     if (!open) return;
     const b = by.getBoundingClientRect(), w = p.offsetWidth, h = p.offsetHeight;
-    const x = p.classList.contains("menu") ? b.left : b.left + b.width / 2 - w / 2, below = b.bottom + 8;
+    const x = p.classList.contains("menu") ? b.left : b.left + b.width / 2 - w / 2, below = b.bottom + 8, above = b.top - h - 8;
     p.style.left = `${Math.max(12, Math.min(x, innerWidth - w - 12))}px`;
-    p.style.top = `${below + h <= innerHeight - 12 ? below : b.top - h - 8 > 0 ? b.top - h - 8 : Math.max(12, innerHeight - h - 12)}px`;
+    // (above with less than 12 px to the window's top: at 12, as on every other
+    // side; it slides in from 4 px higher, so nearer than that it started outside)
+    p.style.top = `${below + h <= innerHeight - 12 ? below : above >= 12 ? above : above > 0 ? 12 : Math.max(12, innerHeight - h - 12)}px`;
   }, true);
   document.querySelectorAll("[popovertarget]").forEach((b) => b.setAttribute("aria-expanded", "false"));
   const closeAll = () => document.querySelectorAll(":popover-open").forEach((p) => p.hidePopover());
@@ -137,6 +139,9 @@ export function createShell({ $, goPage }) {
   // The key finder just ended in the wizard: its last step, press every key, comes
   // next, also when Soul was put on another day
   function stay() { if ($("addkb").offsetParent) busy = true; }
+  // The keyboard waits for its firmware: its card on the page says how to go on,
+  // so the wizard lets go of it
+  function letGo() { if (wiz?.leave) wiz.leave(); else leave(); }
   // A Soul keyboard connected: true when the wizard put it there and still has steps to show
   function wizardStays() { document.body.classList.toggle("adding", busy); return busy; }
   $("addother").addEventListener("click", async () => {
@@ -148,5 +153,5 @@ export function createShell({ $, goPage }) {
     el.scrollIntoView({ block: "start" });
   });
 
-  return { status, profiles, addKb, stay, wizardStays, guiding };
+  return { status, profiles, addKb, stay, letGo, wizardStays, guiding };
 }

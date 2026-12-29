@@ -238,7 +238,7 @@ void sa_hw_chain_resume(void) {
   sa_port_irq_go();
 }
 
-void sa_hw_chain_start(sa_chain_t *h) {
+ROOM_COLD void sa_hw_chain_start(sa_chain_t *h) {
   sa_hw_chain_stop();
   sa_ch = h;
   if (!sa_port_setup(h)) {

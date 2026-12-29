@@ -202,6 +202,9 @@ don't: their own boxes install them. Checks: `app/tests/soul_update_ui.cjs`.
 
 ## The firmware builds
 
+ML2, the recovery-mode build and W669 have a setup file too, with the key finder in it (`AT32-KEY-FINDER.md`,
+"Two files"). It starts at the same place, with the same cap and port.
+
 | Build | Keyboard folder | Starts at | Size cap | USB port |
 | --- | --- | --- | --- | --- |
 | Soul-AT32-ML2 | `fw/keyboards/soul-at32-ml2` | 0x08010000 | 176 KB (stock app slot) | high-speed core (PB14/PB15) |

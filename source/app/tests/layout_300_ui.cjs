@@ -44,7 +44,7 @@ const WITH_PICTURE = ["keys", "keymap", "socd", "extras", "bygame", "light", "li
   ok(await page.$$eval(".tabs button", (b) => b.every((x) => x.tabIndex === 0 && x.getBoundingClientRect().height >= 44)), "rail buttons: big enough, and Tab reaches them");
   const fits = await page.evaluate(() => ["bothall", "gamebtn", "modes", "itp", "ap", "rton", "rtd"].map((id) => document.getElementById(id).getBoundingClientRect()).every((r) => r.height > 0 && r.bottom <= innerHeight));
   ok(fits, "Actuation: quick setups, press mode, sliders and Rapid Trigger fit 1280x860 without scrolling");
-  ok(!(await page.$$eval('[data-panel="keys"] :is(button, input)', (e) => e.filter((x) => x.offsetParent && x.disabled).map((x) => x.id))).filter((x) => !["bothall", "savekeys"].includes(x)).length, "nothing on Actuation is greyed out with no key picked");
+  ok(!(await page.$$eval('[data-panel="keys"] :is(button, input)', (e) => e.filter((x) => x.offsetParent && x.disabled).map((x) => x.id))).filter((x) => !["bothall", "savekeys", "rtp"].includes(x)).length, "nothing on Actuation is greyed out with no key picked");   // (Rapid Trigger + is for up to 8 keys, never for all: its line says "Pick a key first", rtplus_ui)
 
   // The picture stays where it is
   const at = [], odd = [], wide = [];

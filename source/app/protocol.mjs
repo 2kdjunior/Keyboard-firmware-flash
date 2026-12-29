@@ -1,6 +1,6 @@
 // Soul 68 HE control app: the keyboard's raw HID protocol (64-byte reports
 // on usage page 0xFFAB). libhmk commands 0-0xF0 plus the Soul commands
-// 0xC0-0xD6, 0xB0-0xB2 and 0xB5 (docs/PROTOCOL.md). No browser APIs here, so the tests can run it
+// 0xC0-0xD6, 0xB0-0xB2, 0xB5 and 0xBB (docs/PROTOCOL.md). No browser APIs here, so the tests can run it
 // in Node against the pretend keyboard.
 
 export const KP_APPLY_INTENT = 1, KP_APPLY_DEAD_ZONES = 2, KP_APPLY_ULTRA = 4;
@@ -30,6 +30,10 @@ export const CMD = {
   PROOF: 0xB9,
   // 3.0
   KEYS: 0xBE,
+  // Firmware 2.18 (Soul HE 4.0): what else the keys learned
+  LP_MORE: 0xBB,
+  // 4.0: Rapid Trigger + (what each key has learned, forget, the options)
+  RTP: 0xBF,
 };
 // libhmk advanced keys (12 bytes each: layer, key, type, then the type's data)
 export const AK = { NONE: 0, NULL_BIND: 1, DKS: 2, TAP_HOLD: 3, TOGGLE: 4, MACRO: 5, TAP_DANCE: 6 };
@@ -89,7 +93,8 @@ export function decodeAk(b) {
 // from bottom-out / release)
 export const DKS = { NONE: 0, PRESS: 1, RELEASE: 2, TAP: 3 };
 export const dksBits = (press, bottom, fromBottom, release) => press | (bottom << 2) | (fromBottom << 4) | (release << 6);
-export const FLAG = { INTENT: 1, PRINT: 2, ULTRA: 4 };
+// (RTP: Rapid Trigger +, Soul 4.0; older firmware drops the bit)
+export const FLAG = { INTENT: 1, PRINT: 2, ULTRA: 4, RTP: 8 };
 export const SOCD = { NONE: 0, LAST: 1, DEEPER: 2, FIRST: 3, SECOND: 4, NEUTRAL: 5, OTHER: 6, UNKNOWN: 255 };
 // Results of socdSet
 export const SOCD_RESULT = { OK: 0, IN_OTHER_PAIR: 1, IN_OTHER_AK: 2, NO_SLOT: 3, BAD: 4 };
@@ -110,11 +115,75 @@ export const toUnits = (mm, travelUm) =>
   Math.max(0, Math.min(255, Math.round((mm * 1000 * 255) / travelUm)));
 
 // 0xB5 read / set reply (2.10)
-function learnReply(r) {
+export function learnReply(r) {
   const n = Math.min(r[6], 8), trim = [];
   for (let p = 0; p < n; p++) trim.push((r[8 + p] << 24) >> 24);
-  // onboard (2.25): this build has the actuation and Rapid Trigger keys
-  return { on: r[1], locked: r[2], current: r[3], frozen: !!r[4], menu: !!r[5], profiles: n, trim, onboard: !!(r[7] & 1) };
+  // onboard (2.25): this build has the actuation and Rapid Trigger keys.
+  // adjusts (firmware 2.18): this build can let every key adjust itself, and
+  // adjustOn is the bit per profile where it does. Byte 20 is only read from
+  // a build that says so: older firmware leaves there what its last answer had.
+  const adjusts = !!(r[7] & 2);
+  return { on: r[1], locked: r[2], current: r[3], frozen: !!r[4], menu: !!r[5], profiles: n, trim, onboard: !!(r[7] & 1),
+    adjusts, adjustOn: adjusts ? r[20] : 0 };
+}
+
+// 0xBB (firmware 2.18): what else each key learned, and what it plays with in
+// the current profile. 9 bytes a key, up to 6 keys an answer.
+export const LP_MORE_SIZE = 9, LP_MORE_KEYS = 6;
+// One key, in the words the page uses. Distances are travel units (255 = the
+// full travel), speeds units/ms.
+//   letGoLearned: added to the key's own let-go distance (negative: finer)
+//   letGo: the let-go distance it plays with now (Rapid Trigger's, or its
+//     lift; 0 = it has none)
+//   slow: where a slow press fires now (0 = the key does not learn in this profile)
+//   depth: how deep a clean press usually goes (0 = not known yet)
+//   careful: per kind 0-3, a step lower after 32 / 128 / 512 / 2048 clean presses
+//   seen: what the key did that was no press: the fastest movement that did
+//     not fire, the deepest one, the most a pressed key rose and came back
+//   trial: that kind is on trial after a step lower
+//   plain: it learns as a key without early presses (its one point, its let-go)
+//   lift: letGo is the key's lift (it has no Rapid Trigger), which lets go one
+//     unit sooner than what it learned
+//   over: how strict it is (speed) or its slow press point is over where the
+//     key starts, and comes back a step every 256 clean presses
+// letGo, slow, plain and lift are for the profile the keyboard is on
+// (decodeLearned's current); the rest is the key's, whatever the profile.
+export function decodeLearnedKey(b, o = 0) {
+  const c = b[o + 4], f = b[o + 8];
+  return {
+    letGoLearned: (b[o] << 24) >> 24, letGo: b[o + 1], slow: b[o + 2], depth: b[o + 3],
+    careful: { speed: c & 3, slow: (c >> 2) & 3, letGo: (c >> 4) & 3 },
+    seen: { speed: b[o + 5], deep: b[o + 6], bounce: b[o + 7] },
+    trial: { speed: !!(f & 1), slow: !!(f & 2), letGo: !!(f & 4) },
+    plain: !!(f & 8), lift: !!(f & 16),
+    over: { speed: !!(f & 32), slow: !!(f & 64) },
+  };
+}
+export function encodeLearnedKey(k) {
+  const c = k.careful || {}, s = k.seen || {}, t = k.trial || {}, v = k.over || {};
+  return [(k.letGoLearned || 0) & 255, k.letGo || 0, k.slow || 0, k.depth || 0,
+    ((c.speed || 0) & 3) | (((c.slow || 0) & 3) << 2) | (((c.letGo || 0) & 3) << 4),
+    s.speed || 0, s.deep || 0, s.bounce || 0,
+    (t.speed ? 1 : 0) | (t.slow ? 2 : 0) | (t.letGo ? 4 : 0) | (k.plain ? 8 : 0) | (k.lift ? 16 : 0) | (v.speed ? 32 : 0) | (v.slow ? 64 : 0)];
+}
+// One answer: { layout (1 = the one above), bits (per profile: every key
+// adjusts itself), current (the profile the keyboard is on: byte 58), kept
+// (byte 59: these values survive unplugging; false on the two keyboards whose
+// settings space has no room for them), keys }
+export const LP_MORE_CURRENT = 58, LP_MORE_KEPT = 59;
+export function decodeLearned(r) {
+  const keys = [];
+  for (let i = 0; i < Math.min(r[3], LP_MORE_KEYS); i++) keys.push(decodeLearnedKey(r, 4 + i * LP_MORE_SIZE));
+  return { layout: r[1], bits: r[2], current: r[LP_MORE_CURRENT], kept: r[LP_MORE_KEPT] === 1, keys };
+}
+// The answer itself (the pretend keyboards and the tests): up to 6 keys
+export function encodeLearned({ bits = 0, current = 0, kept = true, keys = [] }) {
+  const r = new Uint8Array(64), list = keys.slice(0, LP_MORE_KEYS);
+  r.set([CMD.LP_MORE, 1, bits & 255, list.length]);
+  list.forEach((k, i) => r.set(encodeLearnedKey(k), 4 + i * LP_MORE_SIZE));
+  r[LP_MORE_CURRENT] = current;
+  r[LP_MORE_KEPT] = kept ? 1 : 0;
+  return r;
 }
 
 // 0xB8 reply (2.11)
@@ -244,6 +313,11 @@ export class Keyboard {
       // 3.0: the small images say what they leave out (small.mjs LEFT), after
       // the letters "SL" (older firmware leaves old bytes there)
       leftOut: r[24] >= 7 && r[58] === 0x53 && r[59] === 0x4c ? r[60] : 0,
+      // 4.0: Rapid Trigger + in this build (0xBF), and how many keys of a
+      // profile can have it at once (8, or 2 where the chip has little memory).
+      // Older firmware has 0 in both (the chip ID asked for above leaves 0 or
+      // text there, never 1)
+      rtPlus: r[30] === 1, rtPlusSlots: r[30] === 1 ? r[31] : 0,
       // a board with its own build: which one (5 = Soul Instant 68, instant.mjs)
       boardId: r[25],
     };
@@ -319,6 +393,29 @@ export class Keyboard {
     const r = await this.cmd(CMD.LEARN, 2);
     return r[1] === 255 ? null : { key: r[1], step: r[2] };
   }
+  // Firmware 2.18: every key adjusts itself in that profile, or not. Answers
+  // as learn(). Lock and trim stay as they are (and setLearn leaves this
+  // switch as it is). Refused by older firmware.
+  async setAdjust(profile, on) { return learnReply(await this.cmd(CMD.LEARN, 3, profile, on ? 1 : 0)); }
+  // Firmware 2.18: what else every key learned (decodeLearnedKey), the bit
+  // per profile where every key adjusts itself, and the profile the keyboard
+  // is on (what a key plays with is for that one). Older firmware, and a
+  // build without Lowest point mode, refuses 0xBB. null: an answer laid out
+  // another way than this program knows.
+  async lowestMore() {
+    const keys = [];
+    let bits = 0, current = 0, kept = true;
+    for (let off = 0; off < this.n;) {
+      const a = decodeLearned(await this.cmd(CMD.LP_MORE, off));
+      if (a.layout !== 1) return null;
+      bits = a.bits; current = a.current; kept = a.kept;
+      const part = a.keys.slice(0, this.n - off);
+      if (!part.length) break;
+      keys.push(...part);
+      off += part.length;
+    }
+    return { bits, current, kept, keys };
+  }
 
   // 2.08: neighbour guard (a key can't fire early while a neighbour is going
   // down hard), per profile. Returns the bit per profile where it is on.
@@ -368,11 +465,13 @@ export class Keyboard {
 
   // libhmk ANALOG_INFO (command 5, every Soul build): each key's filtered
   // ADC reading now and its travel 0-255, 21 keys a reply. Reads only.
-  async analogInfo() {
-    const all = [];
-    for (let off = 0; off < this.n; off += 21) {
+  // first, count: only these keys (one answer for up to 21; pressurecheck.mjs
+  // reads one key many times a second)
+  async analogInfo(first = 0, count = this.n - first) {
+    const all = [], end = Math.min(this.n, first + count);
+    for (let off = first; off < end; off += 21) {
       const r = await this.cmd(CMD.ANALOG_INFO, off);
-      for (let i = 0; i < Math.min(21, this.n - off); i++) {
+      for (let i = 0; i < Math.min(21, end - off); i++) {
         const b = 1 + i * 3;
         all.push({ adc: r[b] | (r[b + 1] << 8), distance: r[b + 2] });
       }
@@ -510,6 +609,31 @@ export class Keyboard {
       await this.cmd(CMD.SOUL_SET_KEYS, profile, offset + i, part.length, part.flatMap(encodeSoulKey));
     }
   }
+
+  // Rapid Trigger + (4.0, command 0xBF; older firmware refuses it). One
+  // answer: how many keys can have it at once, the options (RTP_OPT), and up
+  // to 3 rows from slot `first` on, each what one key has learned
+  // (decodeRtpRow). Free slots are left out.
+  async rtPlus(first = 0) { return rtpReply(await this.cmd(CMD.RTP, 0, first), first); }
+  // Every slot (3 an answer)
+  async rtPlusAll() {
+    let a = await this.rtPlus(0);
+    const rows = [...a.rows];
+    for (let s = a.perPage; s < a.slots; s += a.perPage) { a = await this.rtPlus(s); rows.push(...a.rows); }
+    return { slots: a.slots, options: a.options, floorOnly: a.floorOnly, rows };
+  }
+  // One key: { slots, options, floorOnly, row } with row null when the key has
+  // no slot (not flagged, no Rapid Trigger + yet, or no room). slot: where it
+  // was last time, so one answer is enough when it is still there
+  async rtPlusKey(key, slot = -1) {
+    let a = slot >= 0 ? await this.rtPlus(slot) : null, row = a?.rows.find((r) => r.key === key);
+    if (!row) { a = await this.rtPlusAll(); row = a.rows.find((r) => r.key === key); }
+    return { slots: a.slots, options: a.options, floorOnly: a.floorOnly, row: row || null };
+  }
+  // Forget what a key has learned (no key: every key). It starts learning again.
+  async rtPlusForget(key = 255) { return rtpReply(await this.cmd(CMD.RTP, 1, key), 0); }
+  // The options byte, saved on the keyboard (RTP_OPT; any other bit is refused)
+  async setRtPlusOptions(options) { return rtpReply(await this.cmd(CMD.RTP, 2, options), 0); }
 
   async keymap(profile, layer) {
     const all = [];
@@ -703,12 +827,59 @@ export function decodeSoulKey(b) {
   return {
     intent: !!(b[0] & FLAG.INTENT), keyPrint: !!(b[0] & FLAG.PRINT), ultra: !!(b[0] & FLAG.ULTRA),
     topDz: b[1], bottomDz: b[2], itSpeed: b[3], itPoint: b[4], itLift: b[5],
+    rtPlus: !!(b[0] & FLAG.RTP),   // Rapid Trigger + (4.0)
   };
 }
 
 export function encodeSoulKey(k) {
-  const flags = (k.intent ? FLAG.INTENT : 0) | (k.keyPrint ? FLAG.PRINT : 0) | (k.ultra ? FLAG.ULTRA : 0);
+  const flags = (k.intent ? FLAG.INTENT : 0) | (k.keyPrint ? FLAG.PRINT : 0) | (k.ultra ? FLAG.ULTRA : 0) | (k.rtPlus ? FLAG.RTP : 0);
   return [flags, k.topDz, k.bottomDz, k.itSpeed, k.itPoint, k.itLift];
+}
+
+// Rapid Trigger + (4.0, command 0xBF). The numbers are the firmware's
+// (core/soul_rtp.h); a change there must be made here too.
+export const RTP_ROW = 18, RTP_ROWS = 3;
+export const RTP_OPT = { FLOOR_ONLY: 1 };          // bit 0: off the floor only (the pressure part never lets go)
+export const RTP_SEATS_MIN = 4, RTP_SPREAD_MAX = 12; // the off-the-floor part works from here
+export const RTP_SCORE_ON = 12, RTP_SCORE_MAX = 24;  // the pressure part switches itself on at this score
+export const RTP_SEATS_STIFF = 16, RTP_SQUASH_MIN = 6, RTP_NOISE_MIN = 8, RTP_NOISE_MAX = 32;
+export const RTP_STEP_SHARE = [50, 56, 62, 69, 75, 81]; // % of the squash that must be gone, by step
+export const RTP_STATE = { IDLE: 0, LANDING: 1, HELD: 2, CHECKING: 3, OFF_FLOOR: 4 };
+// One 18-byte row: the start of the firmware's rtp_slot_t as it is, little
+// endian. null: the slot is free. The units are the firmware's:
+//   seat    level = counts x16 (0: not learned yet); seatCounts in counts
+//   spread  half counts          squash  counts
+//   noise   sixteenths of a count  lead  quarter ms (leadMs in ms)
+export function decodeRtpRow(b, slot = 0) {
+  if (!b || b.length < RTP_ROW || !b[14]) return null;
+  const seat = b[0] | (b[1] << 8);
+  const row = {
+    slot, key: b[14] - 1, seat, seatCounts: seat / 16, spread: b[2], squash: b[3], noise: b[4], lead: b[5], leadMs: b[5] / 4,
+    score: b[6], step: b[7], seats: b[8], flags: b[9], on: !!(b[9] & 1), clean: b[10], odd: b[11], wrongs: b[12],
+    trim: (b[13] << 24) >> 24, state: b[16], bits: b[17],
+    // now: pressed by the usual rules, let go by Rapid Trigger + at this moment
+    pressed: !!(b[17] & 1), letGo: !!(b[17] & 16),
+  };
+  row.floorWorks = rtpFloorWorks(row); row.stiff = rtpStiff(row);
+  return row;
+}
+// The off-the-floor part is at work: enough seats, and they agree
+export const rtpFloorWorks = (r) => r.seats >= RTP_SEATS_MIN && r.spread <= RTP_SPREAD_MAX;
+// The floor gives too little for the pressure part (rtp_stiff() in core/soul_rtp.h)
+export function rtpStiff(r) {
+  const q = Math.max(RTP_NOISE_MIN, Math.min(RTP_NOISE_MAX, r.noise));
+  return r.seats >= RTP_SEATS_STIFF && r.squash * 16 < RTP_SQUASH_MIN * q + r.spread * 16;
+}
+// A whole 0xBF answer. first: the slot its first row is (0 after forget / set)
+export function rtpReply(r, first = 0) {
+  const slots = r[1], len = r[3];
+  if (len < RTP_ROW || 4 + len > r.length) throw new Error("The keyboard's Rapid Trigger + answer is not one this program knows. Update the program.");
+  const perPage = Math.min(RTP_ROWS, Math.floor((r.length - 4) / len)), rows = [];
+  for (let n = 0; n < perPage && first + n < slots; n++) {
+    const row = decodeRtpRow(r.subarray(4 + n * len, 4 + n * len + RTP_ROW), first + n);
+    if (row) rows.push(row);
+  }
+  return { slots, options: r[2], floorOnly: !!(r[2] & RTP_OPT.FLOOR_ONLY), perPage, rows };
 }
 
 // WebHID transport (browser only)

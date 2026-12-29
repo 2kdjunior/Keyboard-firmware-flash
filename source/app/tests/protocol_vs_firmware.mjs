@@ -166,6 +166,51 @@ else {
   let badTrim = false; try { await kb.setLearn(1, false, 5); } catch { badTrim = true; }
   ok(badTrim && (await kb.learn()).trim[1] === -3, "learn: trim 5 refused, nothing changed");
   ok((await kb.setLearn(1, false, 0)).locked === 0, "learn: back to unlocked, no trim");
+  // 2.18: every key adjusts itself (0xB5 with 3) and what else the keys learned (0xBB); byte 7 bit 1 says the build can
+  if (!ln.adjusts) console.log("skip 2.18 checks: this build can't let every key adjust itself (0xB5 byte 7 bit 1 is 0)");
+  else {
+    ok(ln.adjustOn === 0, "adjust: off in every profile (0xB5 byte 20)");
+    const a1 = await kb.setAdjust(1, true);
+    ok(a1.adjustOn === 2 && a1.locked === 0 && a1.trim[1] === 0, "adjust: on in profile 2, answered as a read; lock and trim as they were");
+    const a2 = await kb.setLearn(1, true, 2);
+    ok(a2.adjustOn === 2 && a2.locked === 2 && a2.trim[1] === 2, "adjust: a lock and a trim leave it on");
+    const more = await kb.lowestMore();
+    ok(more !== null && more.bits === 2 && more.keys.length === 68, "learned: 68 keys, six an answer, and the bit per profile (0xBB)");
+    ok((await kb.setLearn(1, false, 0)).adjustOn === 2, "adjust: and so does taking them off");
+    ok((await kb.setAdjust(1, false)).adjustOn === 0 && (await kb.lowestMore()).bits === 0, "adjust: off again (0xB5 and 0xBB)");
+    // 0xBB byte 58 (the profile the values in use are for) and the flag bits 3 to 6, against what 0xCF and the
+    // actuation map say: bit 4 the let-go in use is the lift (a key that learns as with early presses, no Rapid
+    // Trigger), bit 5 the speed step is over where the key starts, bit 6 the firm point is (0.6 mm and a step: 41)
+    const { stepOf } = await import("../whylower.mjs");
+    const told = async (what) => {
+      const cf = await kb.lowest(), more = await kb.lowestMore(), act = await kb.actuations(cf.current), bad = [];
+      more.keys.forEach((k, i) => {
+        const c = cf.keys[i];
+        if (k.over.slow !== (c.firm >= 41)) bad.push(`key ${i} bit 6`);
+        if (k.over.speed !== (stepOf(c.speed, c.confirmMs) > (c.reach ? 4 : 2))) bad.push(`key ${i} bit 5`);
+        if (k.lift !== (k.slow > 0 && !k.plain && !act[i].rtDown)) bad.push(`key ${i} bit 4`);
+        if (k.lift && !k.letGo) bad.push(`key ${i} lift 0`);
+        if (!k.slow && (k.plain || k.letGo)) bad.push(`key ${i} learns or not`);
+      });
+      ok(more.current === ln.current && more.current === cf.current && !bad.length, `learned, ${what}: byte 58 is the profile it is on, the flag bits fit 0xCF and the actuation map ${bad.slice(0, 4).join(", ")}`);
+      return more;
+    };
+    const here = ln.current;
+    ok((await told("both switches off")).keys.every((k) => !k.slow), "learned: no key learns in the profile it is on");
+    await kb.setLowest(here, true);
+    const inLp = await told("Lowest point mode");
+    ok(inLp.keys.every((k) => !k.plain) && inLp.keys.filter((k) => k.slow > 0).length > 60, "learned: in Lowest point mode the keys learn, none as a plain key");
+    // a marked misclick takes the key a step stricter, over where it starts: bit 5, until it is reset
+    await kb.misclick(5);
+    ok((await told("after a marked misclick")).keys[5].over.speed, "learned: key 6 is over its start after a marked misclick (bit 5)");
+    await kb.resetLowest(5);
+    ok(!(await told("after its reset")).keys[5].over.speed, "learned: and not after its reset");
+    await kb.setLowest(here, false);
+    await kb.setAdjust(here, true);
+    ok((await told("every key adjusts itself")).keys.filter((k) => k.slow > 0).length > 60, "learned: with the switch on in the profile it is on, the keys learn there");
+    await kb.setAdjust(here, false);
+    ok((await told("both off again")).keys.every((k) => !k.slow), "learned: and none with it off again");
+  }
   ok((await kb.missed()) === null, "missed it: no key to loosen yet");
 }
 // 2.10 tools (proto210.mjs): event log, traces, the profile switch answer (skipped on firmware without the event log)

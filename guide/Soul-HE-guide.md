@@ -190,6 +190,7 @@ Nothing picked means every key changes. To change some keys, click them on the p
 
 - **Press:** *Normal* fires at one depth. *Intent Trigger* fires a fast press early, and a slow or resting finger has to go deeper. *Ultra Click* is the same with the early point at 0.10 mm.
 - **Rapid Trigger:** the key lets go the moment it rises. A smaller number is quicker. Too small and it can double press.
+- **Rapid Trigger +** (Soul 4.0, under Rapid Trigger, when your keyboard has it): a held key lets go when your finger starts to ease off it, before the key has risen. It is never later than Rapid Trigger alone. Pick a movement key such as A or D, turn it on and save. Up to 8 keys at once (2 on some keyboards). Each key learns by itself in about 13 let-gos, and the line under the switch says how far it is. Not for jump or fire. It has not been tried by a person on a real keyboard yet.
 
 - **Try it:** press a key. It says in words what happened, such as *fast press, fired at 0.13 mm* or *slow press, fired at 1.82 mm*, and asks for the next kind of press.
 
@@ -238,6 +239,7 @@ The keyboard learns how you press. It never keeps what you type.
 ![Your print](images/37-your-print.webp)
 
 - **Lowest point mode:** fires at 0.10 mm and learns while you play. On the same page, **Neighbour guard** and **Echo Guard** stop a dragged finger from pressing the key next to it. After a misclick, press the **Misclick key** and the key that just fired gets stricter.
+- **Let every key adjust itself** (Soul 4.0, on the Lowest point mode page, one switch per profile, off until you turn it on): every key keeps tuning the numbers of the features you switched on for it while you play. A key with Intent Trigger or Ultra Click plays as a Lowest point key. A key with Rapid Trigger learns how far it must rise before it lets go. Any other key learns where it fires: it starts at 0.6 mm and never fires deeper than the point you set. Nothing gets switched on or off for you. **Show what each key learned** lists every key and why it is not lower yet.
 
 ![Lowest point mode](images/38-lowest-point.webp)
 
@@ -260,6 +262,7 @@ Pick an effect and watch it on the picture before you save. You can also give ev
   - A key gets no number? It moved while your hands were off, or it could not be measured. It stays as it is. Check again.
 - **Keys feel off?** (in Check keys): hands off, then **Recalibrate the keys**. Pick your switches there too, so every depth in mm is the real one.
 - **A key presses by itself?** (in Check keys): hands off for 5 seconds, then slide the keyboard over your desk. It says if a key or your desk looks like the cause. Metal and magnets in a desk can move the readings.
+- **How much does the floor under a key give?** (in Check keys, the **Pressure check**, for Rapid Trigger +): hold A, then D, three ways for 3 seconds each: as lightly as will keep it down, the way you hold it in a game, and hard. It says if the pressure part of Rapid Trigger + should work on that key, and shows its numbers. It only reads, so it works before your keyboard has Soul 4.0 too. It is an estimate.
 - **What fired:** says why each press fired.
 
 ![Watch keys](images/40-watch-keys.webp)

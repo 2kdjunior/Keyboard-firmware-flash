@@ -83,17 +83,19 @@ ARGS = {
 # Checks that also read a build. "also": they pass without it (and say so),
 # so they run once in their group and once more, in "emu", with the build.
 NEEDS = {
-    "casefree_check": ["soul-at32", "soul-at32-ml2", "soul-at32-ry"],
+    "casefree_check": ["soul-at32", "soul-at32-ml2", "soul-at32-ml2-setup", "soul-at32-ry"],
     "at32_keyprint_ui": ["soul-at32-ry"],
 }
 ALSO = {
     "bytech_check": ["soul-bytech"], "hpmisp_check": ["soul-hpm"], "mchose_check": ["soul-n32g"],
     "nations_check": ["soul-n32h"], "nuvoton_check": ["soul-m480"], "ry6602_check": ["soul-ch58x"],
-    "w669_check": ["w669-at32"], "wooting60_check": ["wooting-60he-plus"], "wooting80_check": ["wooting-80he"],
+    "w669_check": ["w669-at32", "w669-at32-setup"], "wooting60_check": ["wooting-60he-plus"], "wooting80_check": ["wooting-80he"],
     "sparklink_check": ["soul-hpm-sparklink"],
 }
 # One file, several runs: name -> [(suffix, environment)]
 RUNS = {
+    "casefree_ui": [("", {"ONLY": "A-H"}), ("twofiles", {"ONLY": "I"})],
+    "soul_update_ui": [("", {"ONLY": "A,B,C,D,E,F,G,H,I,J,K"}), ("twofiles", {"ONLY": "L,M,N,O"})],
     "at32_wire_ui": [(b, {"BOARD": b}) for b in ("keychron", "rypower", "rydrive", "rydriveadc", "ryrows")],
     "at32_lights_ui": [("bridge", {}), ("js", {"MOCK": "js"})],
 }
@@ -101,7 +103,7 @@ RUNS = {
 # rest get their own folder's build and its firmware.elf
 E = "{b:%s}/firmware.elf"
 EMU = {
-    "soul-at32/tests/check_vendor_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"]), ("soul-at32-ry", [E % "soul-at32-ry"])],
+    "soul-at32/tests/check_vendor_emu.py": [(k, [E % k]) for k in ("soul-at32-ml2", "soul-at32-ml2-setup", "soul-at32-ry")],
     "soul-at32/tests/kp_emu.py": [("soul-at32-ry", [E % "soul-at32-ry"])],
     "soul-at32/tests/chain_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"]),
                                      ("soul-at32", [E % "soul-at32", "--only", "faults,timing,live,behind"], "_plain")],
@@ -109,10 +111,14 @@ EMU = {
                                             ("soul-at32-ry", [E % "soul-at32-ry", "--early"], "_early"),
                                             ("soul-at32-ry", [E % "soul-at32-ry", "--learn", "--boards", "shift,direct"], "_learn")],
     "soul-at32/tests/lanes_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"])],
+    # Rapid Trigger + (4.0). _scan: a key read once a scan only ("Always reading" off)
+    "soul-at32/tests/check_40_rtplus_emu.py": [("soul-at32-ry", [E % "soul-at32-ry"]),
+                                               ("soul-at32-ry", [E % "soul-at32-ry", "dt=1200"], "_scan")],
     "soul-at32/tests/usb_chain_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2", "--check"]),
                                          ("soul-at32-ml2", [E % "soul-at32-ml2", "hold=1", "--check"], "_held"),
                                          ("soul-at32-ry", [E % "soul-at32-ry", "--check"]),
                                          ("w669-at32", [E % "w669-at32", "--check"])],
+    "w669-at32/tests/check_w669_emu.py": [(k, [E % k]) for k in ("w669-at32", "w669-at32-setup")],
     "mad68he-limited/tests/check_31_live_emu.py": [("mad68he-limited", [E % "mad68he-limited", "--short"]),
                                                    ("mad68he-limited", [E % "mad68he-limited"], "_long")],
     "soul-ch32v/tests/check_ch32v_emu.py": [(k, ["{b:%s}" % k]) for k in
@@ -138,12 +144,22 @@ EMU_FILES = ("check_*.py", "kp_emu.py", "chain_emu.py", "chain_wiring_emu.py", "
 BOARDS = [("mad68he-limited", 296, 68, 15), ("keychron-q1he-ansi", 444, 81, 16), ("soul-hpm", 215, 64, 8),
           ("soul-ch32v", 252, 64, 8), ("wooting-80he", 218, 84, 14), ("wooting-60he-plus", 310, 61, 14)]
 KEYCHRON_ONE = "keychron-q1he-ansi"
+# Rapid Trigger + on the compiled image, in the chip's own emulator (fw/tests/rtp/check_rtp_emu.py BUILD):
+# a finger taps for 20 s of keyboard, which takes 5 to 60 minutes. (mad68he-limited and the soul-at32
+# boards have tests of their own; soul-any-at32f405: no emulator runs its scan, commands only.
+# Not here: soul-any-n32g43x and soul-any-at32f405-small, which have no room for it ("SOUL_RTP": 0 in
+# their keyboard.json, INFO [30] = 0))
+RTP = ("soul-any-at32f405", "soul-any-stm32f405", "soul-any-stm32f401", "soul-any-gd32f303",
+       "soul-any-stm32f405-small", "soul-any-stm32f401-small", "soul-any-gd32f303-small",
+       "soul-any-n32g43x-small", KEYCHRON_ONE, "soul-at32-nuphy", "soul-ch32v", "soul-ch32v-96k", "soul-ch58x",
+       "soul-hpm", "soul-m480", "soul-n32h", "wooting-80he", "wooting-60he-plus")
 # sa_guard.py: round 9's delays and touches that were not meant, with limits.
 # (arguments, in --quick too)
 GUARDS = [("delay ml2", True), ("delay x68l", False), ("delay mad68", False), ("delay " + KEYCHRON_ONE, False),
           ("brush", False), ("brush x68l", True), ("brush mad68", False), ("off ml2", False), ("off mad68", True), ("two x68l", False), ("two mad68", False), ("slow x68l", True), ("slow mad68", False), ("slow ml2", False), ("slow " + KEYCHRON_ONE, False), ("noise mad68", False), ("noise " + KEYCHRON_ONE, False),
           ("fuzz ml2", False), ("fuzz x68l", False), ("fuzz mad68", False), ("fuzz " + KEYCHRON_ONE, False),
-          ("live mad68", False), ("live " + KEYCHRON_ONE, False)]
+          ("live mad68", False), ("live " + KEYCHRON_ONE, False),
+          ("trust ml2", False), ("trust x68l", False), ("trust mad68", True), ("sure ml2", False), ("sure x68l", False), ("sure mad68", False)]
 # Names (whole, or their start) that go in the group "slow"
 SLOW: tuple[str, ...] = ("host/sa_holds", "host/sa_live", "host/sa_learn", "host/sa_shift", "soul-at32-ml2/chain", "soul-at32/chain", "soul-at32-ry/chain_wiring",
                          "soul-ch32v/ch32v_chain", "mad68he-limited/31_live_long")
@@ -250,7 +266,7 @@ def find_tests() -> list[Test]:
     known = {"core/test_soul.c", "core/test_speed_window.c", "core/test_matrix_filter2.c", "core/test_travel.c"}
     for f in sorted((ROOT / "core").glob("test_*.c")):       # a new one: built on its own, with the core
         if rel(f) not in known:
-            add(Test("core/" + f.stem, "core", ["sh", "-c", f'cc -std=gnu11 -O1 -g -Icore -Ifw/include -o "$TMPDIR/t" {rel(f)} core/soul_core.c -lm && "$TMPDIR/t"'], rel(f), quick=True))
+            add(Test("core/" + f.stem, "core", ["sh", "-c", f'cc -std=gnu11 -O1 -g -Icore -Ifw/include -o "$TMPDIR/t" {rel(f)} core/soul_core.c core/soul_rtp.c -lm && "$TMPDIR/t"'], rel(f), quick=True))
     for f in sorted((ROOT / "tools/tests").glob("test_*.py")):
         add(Test("tools/" + f.stem, "core", ["python3", rel(f)], rel(f), needs=["py:unicorn"] if "unicorn" in f.read_text() else [], quick=True))
 
@@ -341,6 +357,16 @@ def find_tests() -> list[Test]:
             t = Test(f"{kb}/{'quick' if 'quick' in f else 'scan'}", "emu" if kb == KEYCHRON_ONE else "slow",
                      ["python3", f"tools/{f}.py", E % kb], f"tools/{f}.py", builds=[kb], needs=["py:unicorn"], tree=True, timeout=600)
             add(t)
+    for kb in RTP:
+        add(Test(f"{kb}/rtp", "slow", ["python3", "fw/tests/rtp/check_rtp_emu.py", kb], "fw/tests/rtp/check_rtp_emu.py",
+                 builds=[kb], needs=["py:unicorn"], tree=True, timeout=7200))
+    # (Soul V1: its emulator has no clock, so the commands only; its images need a board's block first)
+    add(Test("soul-v1/rtp", "emu", ["sh", "-c",
+             'node app/tests/autobuild_prep.mjs "$TMPDIR/cases" build "$0" "$1" && '
+             'python3 fw/tests/rtp/check_rtp_emu.py soul-v1-k68 cases="$TMPDIR/cases" && '
+             'python3 fw/tests/rtp/check_rtp_emu.py soul-v1-k66 cases="$TMPDIR/cases"',
+             "{stock}", "{fake}"], "fw/tests/rtp/check_rtp_emu.py", builds=["soul-v1-k66", "soul-v1-k68"],
+             needs=["py:unicorn", "stock", "fake"], tree=True, timeout=600))
 
     # Every build a test needs, as a test of its own (and boards nobody tests)
     used = {b for t in tests for b in t.builds}
@@ -581,8 +607,10 @@ class Runner:
         name = ["-k", kb]
         if m := re.fullmatch(r"(soul-v1)-k(\d+)", kb):
             name = ["-k", m.group(1), "--keys", m.group(2)]
+        # (SOUL_ANY_DEST set outside would send a movable image elsewhere, and the
+        # tests would run the file that was in app/firmware/any before)
         code, out = self.spawn([sys.executable, "build.py", *name, "--deps", str(self.deps), "-j", str(self.a.build_jobs)],
-                               own, self.environ, t.timeout)
+                               own, {**self.environ, "SOUL_ANY_DEST": str(own / "app/firmware/any")}, t.timeout)
         src = own / "build" / kb
         if code == 0:
             shutil.rmtree(src / "obj", ignore_errors=True)

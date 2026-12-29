@@ -15,10 +15,10 @@ export const VERSIONS = {
   "2.19": { sv: 6, last: 29, rev: 12 },
 };
 // The version each command came with (0xD5, Tournament mode: gone in 2.14, but answered)
-const SINCE = [[[0xce], 5], [[0xcf, 0xd0, 0xd1, 0xd2, 0xd3, 0xd4], 6], [[0xd5], 7], [[0xb0, 0xb1, 0xb2, 0xd6], 8], [[0xb3, 0xb4, 0xb5, 0xb6, 0xb7], 10], [[0xb8, 0xb9], 11], [[0xbc, 0xbd, 0xbe], 15]];
+const SINCE = [[[0xce], 5], [[0xcf, 0xd0, 0xd1, 0xd2, 0xd3, 0xd4], 6], [[0xd5], 7], [[0xb0, 0xb1, 0xb2, 0xd6], 8], [[0xb3, 0xb4, 0xb5, 0xb6, 0xb7], 10], [[0xb8, 0xb9], 11], [[0xbc, 0xbd, 0xbe], 15], [[0xbb], 18]];
 const since = new Map(SINCE.flatMap(([ids, v]) => ids.map((id) => [id, v])));
 // Bytes 1 to here are written by the answer (the rest of them write all, or what they leave is not read)
-const written = (id, minor, v) => ({ 0: 2, 8: 1, 9: 2, 14: 32, 0xc0: v.last, 0xc7: minor >= 11 ? 58 : 44, 0xcf: minor >= 8 ? 62 : 59, 0xb0: 1, 0xb2: 4, 0xb5: 7 + 4 })[id] ?? 63;
+const written = (id, minor, v) => ({ 0: 2, 8: 1, 9: 2, 14: 32, 0xc0: v.last, 0xc7: minor >= 11 ? 58 : 44, 0xcf: minor >= 8 ? 62 : 59, 0xb0: 1, 0xb2: 4, 0xb5: minor >= 18 ? 20 : 7 + 4 })[id] ?? 63;
 
 export function oldSoul(version, opts = {}) {
   const v = VERSIONS[version], minor = +version.split(".")[1];
@@ -29,12 +29,12 @@ export function oldSoul(version, opts = {}) {
   const answer = async (q) => {
     const id = q[0], no = () => { buf[0] = 0xff; return buf.slice(); };
     log.push([...q]);
-    if ((since.get(id) ?? 0) > minor || (id === 0xd6 && q[1] === 2 && minor < 16)) { log.at(-1).refused = true; return no(); }
+    if ((since.get(id) ?? 0) > minor || (id === 0xd6 && q[1] === 2 && minor < 16) || (id === 0xb5 && q[1] === 3 && minor < 18)) { log.at(-1).refused = true; return no(); }
     const r = await fk(q);
     if (r[0] === 0xff) { log.at(-1).refused = true; return no(); }
     if (id === 0xc0) { r[5] = v.sv; r[24] = v.rev || 0; if (minor >= 14) r[23] = 0; if (minor < 15) { r[18] = 4000 & 255; r[19] = 4000 >> 8; } if (opts.instant) r[25] = 5; }
     if (id === 0xd5 && minor >= 14) r[1] = r[2] = r[3] = 0;
-    if (id === 0xb5) r[7] = minor >= 13 ? 1 : 0;
+    if (id === 0xb5) r[7] = (minor >= 13 ? 1 : 0) | (minor >= 18 ? 2 : 0);   // bit 1 (2.18): every key can adjust itself, and byte 20 says where
     // 2.03: seven suggestions of 8 bytes, without the dead zones
     if (id === 0xc5 && minor === 3) { const o = q.slice(); r.fill(0, 1); for (let i = 0; i < 7; i++) { o[1] = q[1] + i; if (o[1] >= fk.st.act[0].length) break; r.set((await fk(o)).subarray(1, 9), 1 + i * 8); } }
     const left = fk.st.act[0].length - q[1];

@@ -41,6 +41,12 @@
 
 // settings learn[p]: bit 0 locked, bits 4-7 trim (signed, -4..+4)
 #define SOUL_LEARN_LOCKED 0x01
+// 4.0, bit 1: every setting adjusts itself in that profile. A key with
+// early presses (Intent Trigger, Ultra Click) plays and learns as in Lowest
+// point mode; any other key learns its actuation point and its Rapid Trigger
+// distances (src/matrix.c matrix_scan_key). Nothing is switched on by it: a
+// key without Rapid Trigger stays without. Layer and menu keys never learn.
+#define SOUL_LEARN_ALL 0x02
 // The shallowest point of a plain layer / menu key (1.0 mm, see below)
 #define SOUL_PLAIN_POINT ((255 * 1000 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
 
@@ -56,6 +62,9 @@ int8_t soul_learn_trim(uint8_t profile);
 // Refused (false) for a profile that does not exist or a trim past
 // LP_TRIM_MAX
 bool soul_learn_set(uint8_t profile, bool locked, int32_t trim);
+// 4.0: every setting adjusts itself in that profile (SOUL_LEARN_ALL)
+bool soul_learn_all(uint8_t profile);
+bool soul_learn_all_set(uint8_t profile, bool on);
 // Nothing is learned now: the current profile is locked (what was learned is
 // still used)
 bool soul_lp_frozen(void);
@@ -97,6 +106,10 @@ static inline int8_t soul_learn_trim(uint8_t profile) {
   return 0;
 }
 static inline bool soul_lp_frozen(void) { return false; }
+static inline bool soul_learn_all(uint8_t profile) {
+  (void)profile;
+  return false;
+}
 static inline bool soul_plain_key(uint32_t key) {
   (void)key;
   return false;
@@ -118,6 +131,11 @@ static inline bool soul_live_command(const uint8_t *in, uint8_t *out) {
 }
 
 #endif
+
+// 4.0: the keys of the current profile learn: Lowest point mode is on, or
+// every key adjusts itself there
+#define SOUL_KEYS_LEARN()                                                      \
+  (soul_lowest_on() || soul_learn_all(eeconfig->current_profile))
 
 #if SOUL_LIVE_MENU
 // A menu key (SP_LEARN .. SP_NOISE_CHECK, SP_MISCLICK, SP_MISSED, and with

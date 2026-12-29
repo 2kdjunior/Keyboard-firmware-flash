@@ -14,7 +14,7 @@ unless noted.
 
 | ID | Name | In | Out |
 |---|---|---|---|
-| C0 | Info | - | "SOUL", settings version, keys, profiles, pairs, recording, record seconds (u32), bump trips (u16), bump active, Ultra point, travel um (u16). 3.0, small images: [58] 0x53 "S" [59] 0x4C "L" [60] what this build leaves out, a bit each: 1 gamepad, 2 Dynamic Keystroke, macros and Tap Dance, 4 Lowest point mode, 8 neighbour shadow, 16 Quick Stop, Multi-tap, the misclick key and D3, 32 the first key finder (D9 to DD, DE ops 10 and 11). Their commands are refused. Without the two letters [60] means nothing (before 2.17 it could be an old byte) |
+| C0 | Info | - | "SOUL", settings version, keys, profiles, pairs, recording, record seconds (u32), bump trips (u16), bump active, Ultra point, travel um (u16). 3.0, small images: [58] 0x53 "S" [59] 0x4C "L" [60] what this build leaves out, a bit each: 1 gamepad, 2 Dynamic Keystroke, macros and Tap Dance, 4 Lowest point mode, 8 neighbour shadow, 16 Quick Stop, Multi-tap, the misclick key and D3, 32 the first key finder (D9 to DD, DE ops 10 and 11), 64 (2.18, Soul AT32) the universal finder (DE op 5): the everyday file of a keyboard that has a setup file too. Their commands are refused. A setup file is one with 1, 2 and 4 set and 64 clear. Without the two letters [60] means nothing (before 2.17 it could be an old byte) |
 | C1 | Get keys | profile, offset | up to 10 x key (6 bytes) |
 | C2 | Set keys | profile, offset, len <= 10, keys | - (refused if top + bottom dead zone > 200; intent speed and point clamped, see Value checks) |
 | C3 | Key Print | 0 stop / 1 start new | recording |
@@ -39,19 +39,22 @@ unless noted.
 | D5 | Was Tournament mode (2.07 to 2.13; removed) | [1] 0..3 as before | [1..3] 0 (off), whatever was asked; nothing is stored. Kept so older programs see it as off. Firmware 2.07 to 2.13 answered its flags (bit 0 on, bit 1 SOCD kept) |
 | B0 | Set profile (2.08) | [1] profile 0..3, [2] 1 = quietly (2.17): the new profile's number key does not light up for its second. Older firmware takes the byte and lights it | [1] the current profile, [2] 1 = it waits (2.10): a key is down, and the switch comes when every key is up, after 2 s at the latest ([1] is still the old profile). Switches the active profile exactly like the profile keys (every held key let go first). Refused for 4 or more, or a profile not in use. For the app's game watcher and its Blind test, which sends the quiet byte |
 | D6 | Per-key noise (2.08) | 0 read + key offset, 1 = start a new measurement, 2 = stop "Check my keys" (2.17; refused before) | read: keys in packet (up to 7), then per key 8 bytes: rest ADC (u16 LE), bottom-out ADC (u16 LE), idle peak-to-peak in ADC counts (cap 255), idle standard deviation x10 (cap 255), deepest travel of a movement that went back up without pressing, 0. Start and stop: out[1] = 0. See "Check my keys" below |
-| B1 | Misclick (2.08) | key, or 255 = the last key that fired early (Intent Trigger, Ultra Click, Lowest point) in the last 2 s | key changed (255 = none), what (0 nothing, 1 Lowest point ladder step, 2 the key's own Intent speed), its new value |
+| B1 | Misclick (2.08) | key, or 255 = the last key that fired early (Intent Trigger, Ultra Click, Lowest point) in the last 2 s; 4.0, in a profile where every key adjusts itself: or the last key without an early press that fired after it | key changed (255 = none), what (0 nothing, 1 Lowest point ladder step, 2 the key's own Intent speed), its new value |
 | B2 | Neighbour shadow (2.08) | profile, 0 get / 1 set, 0 off / 1 on | bit per profile where it is on, early fires held back since power-up (u16 LE), 1 = this build knows its key positions (0 = the shadow never acts) |
 | B3 | Stats (2.10), read only | - | the last whole 1 s window (all 0 until the first ends), little-endian: [1..4] main-loop passes per second (u32), [5..8] full matrix scans per second (u32), [9..10] columns worked on per pass, average x10 (u16; a whole frame counts all its columns, 1 on a driver without columns), [11..12] host wait, average us (keyboard report in the endpoint until the host took it; u16: timed in the USB interrupt when [23] bit 0 is set, else when the main loop sees it, up to one main-loop pass late), [13..14] host wait, most us (u16), [15..16] reports that waited more than 1.5 poll intervals of the rate in effect ([22]; before r6 125 us on any high-speed link) (u16), [17..18] scan to report, average us (the column read that saw a key change until its report went into the endpoint; u16), [19] 1 = high-speed USB (r6: Soul AT32 too; before, 0 on Soul AT32 at any speed), [20..21] times the key scan stopped and was started again since power-up (u16; 0 on boards without the check), [22] r6: the polling rate in effect, in thousands of reports a second (1, 2, 4 or 8; 0 on older firmware: then 8 on a high-speed link, 1 on full speed, and on Soul AT32 the INFO 0xD8 bytes [40] link and [41] rate), [23] r6 flags: bit 0 = the host wait is timed in the USB interrupt (Soul AT32; older Soul AT32 timed it a whole blocking key scan late, so [11..16] read as the scan time and every report as late: the app shows no wait or verdict for it), bit 1 (r7) = [24..27] are there, [24..25] scan to report, most us (u16), [26..27] key changes [17..18] and [24..25] are from (u16; 0 = no key changed in that second, and every time is 0), bit 2 (Soul AT32 1.17; 2.17: every build with the live read, SCAN 22) = [28..31] are there, [28..29] live read: time between two readings of a key that moves or is held, average us (u16; 0 = none was), [30..31] such readings in that second (u16), bit 3 (3.0: the MAD68 HE Limited, soul-v1 and Keychron / Lemokey builds; 2.17: `soul-at32-nuphy`) = [32..39] are there, how the keys are read: [32] now, [33] the fastest way this build has (1 = one reading after the other, 2 = three ADCs at once, 3 = the scan runs by itself, 4 = one ADC with shorter times than the maker's), [34] why it is not the fastest (0 it is, 1 the check at the start said no, 2 it stopped or failed while playing, 3 the check while playing said no, 4 the start before did not get through it, 5 not possible with this board's wiring), [35] times the check while playing has gone all the way round without a fault, [36] the largest difference it saw, quarter counts, [37] settle time in use, us, [38] ADCs in use, [39] 2.17: 3 = the live readings (SCAN 22) differed from the normal ones and are off until the keyboard is plugged in again, else 0. Key readings a second = [5..8] x the board's keys |
-| B5 | Live learning (2.10) | [1] 0 read, 1 set: [2] profile [3] flags (bit 0 locked; other bits refused) [4] trim, signed -4 (looser) .. +4 (stricter), 2 missed it (as SP_MISSED) | read and set: [1] bit per profile where Lowest point mode is on [2] bit per profile where it is locked [3] current profile [4] 1 = nothing is learned now (locked) [5] 1 = this build has the keyboard-only keys (SOUL_LIVE_MENU) [6] profiles [7] bit 0: this build has the actuation and Rapid Trigger keys 0xE2-0xE5 (2.25, SOUL_ONBOARD; 0 before 2.25) [8..] trim per profile (signed). Missed it: [1] the key made looser (255 = none) [2] its new ladder step. Lock and trim are the settings v5 byte learn[p] (bit 0, bits 4-7); saved at once. Locked: the keys keep what they learned (Lowest point mode stays on); the misclick key, missed it and B1 change nothing. Trim moves every key's ladder step (0-8, past 8 = firm only) by that much on top of what it learned, clamped |
+| B5 | Live learning (2.10) | [1] 0 read, 1 set: [2] profile [3] flags (bit 0 locked; other bits refused) [4] trim, signed -4 (looser) .. +4 (stricter), 2 missed it (as SP_MISSED) | read and set: [1] bit per profile where Lowest point mode is on [2] bit per profile where it is locked [3] current profile [4] 1 = nothing is learned now (locked) [5] 1 = this build has the keyboard-only keys (SOUL_LIVE_MENU) [6] profiles [7] bit 0: this build has the actuation and Rapid Trigger keys 0xE2-0xE5 (2.25, SOUL_ONBOARD; 0 before 2.25) [8..] trim per profile (signed). Missed it: [1] the key made looser (255 = none) [2] its new ladder step. Lock and trim are the settings v5 byte learn[p] (bit 0, bits 4-7); saved at once. Locked: the keys keep what they learned (Lowest point mode stays on); the misclick key, missed it and B1 change nothing. Trim moves every key's ladder step (0-8, past 8 = firm only) by that much on top of what it learned, clamped 4.0 (firmware 2.18): in [1] 3 = set "every setting adjusts itself" for profile [2] to [3] (0 / 1), answers as a read; a set with [1] 1 leaves that switch as it is. Out [7] bit 1: this build can do it, [20] bit per profile where it is on (settings `learn[p]` bit 1). |
 | B8 | Echo Guard (2.11) | [1] profile 0..3, [2] 0 get / 1 set / 2 forget learned depths, [3] (set) 0 off / 1 on | [1] bit per profile where it is on (settings v5 byte `echo_off` holds the off bits, 0 = on everywhere), [2..5] echoes held back since power-up (u32 LE), [6..9] of those, strokes that pressed on and fired (u32 LE), [10..11] held strokes that went back up and were pressed again within 250 ms (u16 LE), [12] 1 = this build knows its key positions (0 = Echo Guard never acts), [13] the starting echo depth (64 = 1.0 mm), [14] keys whose depth the misclick or missed-it keys changed, [15] window ms, [16] lag ms. Refused for profile 4 or more, sub-op 3 or more, or on/off above 1. Learned depths are in RAM only |
 | B9 | Proof Recorder (2.11) | [1] 0 get, 1 set the trial floor [2] (units, 0 = no trial, at most 128; also starts the counts again), 2 start the counts again, 3 the depth floor switch: [2] profile [3] 0 off / 1 on [4] units (0 = the default, at most 128; saved) | [1] trial floor [2..5] fires [6..9] of those, refused by the trial [10..13] fires marked with the misclick key [14..17] of those, refused by the trial (u32 LE, since power-up or the last start again) [18] depth floor units in the settings (0 = default) [19] bit per profile where the depth floor is on [20] the default floor (26 = 0.41 mm). The trial never changes what the keyboard sends: a press is refused when it fired early and never got to the floor while still moving fast (and never reached the firm point). The depth floor raises Lowest point mode's early point to the floor (never past the firm point) in the profiles where it is on. Builds with the event log only (INFO byte 28) |
+| BB | What else the keys learned (4.0, firmware 2.18; refused by builds without Lowest point mode) | offset | [1] 1 (this layout) [2] bit per profile: every setting adjusts itself [3] keys in this packet, then up to 6 x 9 bytes: let-go distance learned (signed: travel units added to the key's own Rapid Trigger distances, or to its Intent lift), let-go distance in use in the current profile (Rapid Trigger's, or the lift; 0 = none), the point a slow press fires at in the current profile (firm point, or a plain key's actuation point; 0 = the key does not learn in this profile), usual depth of a clean press (0 = not known yet), how careful (2 bits each: speed step, firm point, let-go distance; 0-3 = a step lower after 32 / 128 / 512 / 2048 clean presses), fastest movement that did not fire (units/ms), deepest (travel), most a pressed key rose and came back (travel), flags (bit 0-2: that kind is on trial after a step lower; bit 3: learns as a plain key, no early press; bit 4: the let-go distance in use is the lift, the key has no Rapid Trigger; bit 5: the speed step is over where the key starts; bit 6: the firm point is over where it starts). [58] the current profile, which the values in use and bits 3-4 are for [59] 1: the let-go distance, the depth, how careful and what the key has seen are kept when the keyboard is unplugged (the trial bits never are: a key is off trial after power-up), 0: this keyboard has no room for them |
 | BC | Two keyboard lanes, "16,000 Hz" (`soul-at32-ml2` only, fw/include/soul_lanes.h; refused elsewhere) | [1] 0 read; 1 set: [2] 0 / 1 two lanes, [3] halvings below 8000 Hz 0..3 (0 with two lanes); 2 start the 2 s try-out (not while USB is not set up). Anything else is refused | see "Soul AT32: two keyboard lanes" below |
 | BD | Switch type (3.0; INFO byte 29 = 1) | [1] 0 read; 1 set: [2] curve, k in eighths (8..255, 0 = the standard curve) [3] full travel in 20 um (100..250, 0 = 4.0 mm) [4] 1 = keep every key firing at the same place (its numbers change), 0 = keep the numbers. Anything else is refused | [1] curve [2] full travel [3] 1. See "Travel curve" below |
+| BF | Rapid Trigger + (4.0; INFO byte 30 = 1, refused elsewhere) | [1] 0 read: [2] the first slot wanted; 1 forget: [2] key, 255 = every key; 2 set: [2] the options byte (bit 0 = off the floor only; any other bit is refused), saved. Anything else is refused | [1] slots: the keys of a profile that can have it at once (as INFO byte 31) [2] the options byte [3] the length of a row (18), then from [4] up to 3 rows, one per slot, from the slot asked for (after a forget or a set: from slot 0). See "Rapid Trigger +" below |
 
-INFO (C0) byte 5 is the settings version (3 from 2.07, 4 from 2.08); byte 22 = 1 on 2.07 or newer, byte 23 = 0 (was the Tournament mode flags up to 2.13); byte 24 = 1 on 2.08 (B1, B2, D6, the speed ladder in CF), 2 on 2.09 (the hold guard; no new commands), 3 on 2.10 (B3, B4, B5, B6, B7), 4 on 2.11 or newer (B8), 5 on 2.12 or newer (PAIRS bytes 45-58, Auto optimise keeps the Intent speed at the default or stricter), 6 on 2.13 or newer (B5 reply byte [7], B3 bytes [22] and [23]), 7 on 2.14 or newer (no Tournament mode), 8 on 2.15, 9 on 2.16, 10 on 2.17 (D6 with 2, B0 with 1 in [2]): always the version's last part minus 7, set by `build.py` from `tools/fwversions.py`. Byte 27 = 1 when the build has Echo Guard (2.11; 0 on lean builds). Byte 28 = 1 when it has the Proof Recorder and the depth floor (B9; builds with the event log). Bytes 18-19 = the full travel in um (4000 until a switch is picked with BD). Byte 29 = 1 on 3.0 or newer: BD works. 0xB4 events, 2.11: byte [2] bit 7 = the Proof Recorder's trial would have refused this fire. B1 reply kind 3 = an Echo Guard depth changed, 4 = a firm-point fire marked in the event log only (nothing learned).
+INFO (C0) byte 5 is the settings version (3 from 2.07, 4 from 2.08); byte 22 = 1 on 2.07 or newer, byte 23 = 0 (was the Tournament mode flags up to 2.13); byte 24 = 1 on 2.08 (B1, B2, D6, the speed ladder in CF), 2 on 2.09 (the hold guard; no new commands), 3 on 2.10 (B3, B4, B5, B6, B7), 4 on 2.11 or newer (B8), 5 on 2.12 or newer (PAIRS bytes 45-58, Auto optimise keeps the Intent speed at the default or stricter), 6 on 2.13 or newer (B5 reply byte [7], B3 bytes [22] and [23]), 7 on 2.14 or newer (no Tournament mode), 8 on 2.15, 9 on 2.16, 10 on 2.17 (D6 with 2, B0 with 1 in [2]): always the version's last part minus 7, set by `build.py` from `tools/fwversions.py`. Byte 27 = 1 when the build has Echo Guard (2.11; 0 on lean builds). Byte 28 = 1 when it has the Proof Recorder and the depth floor (B9; builds with the event log). Bytes 18-19 = the full travel in um (4000 until a switch is picked with BD). Byte 29 = 1 on 3.0 or newer: BD works. Byte 30 = 1 when the build has Rapid Trigger + (4.0): BF works and bit 3 of a key's flags is kept; byte 31 = the keys of a profile that can have it at once (8, or 2 on a chip with little memory). Both are 0 on older firmware and on builds without it. 0xB4 events, 2.11: byte [2] bit 7 = the Proof Recorder's trial would have refused this fire. B1 reply kind 3 = an Echo Guard depth changed, 4 = a firm-point fire marked in the event log only (nothing learned).
 Keycode 0xF8 was the Tournament mode key (2.07 to 2.13). It is reserved (SP_RESERVED_F8): it may still be on a saved keymap, and sends and does nothing.
 
-The misclick key is keycode 0xF9 (SP_MISCLICK, 2.08): it marks the last key that fired early
+The misclick key is keycode 0xF9 (SP_MISCLICK, 2.08; 4.0: in a profile where every key adjusts itself it also
+reaches the last key without an early press, and its own press and Fn's no longer take that key's place): it marks the last key that fired early
 in the last 2 s (never itself) one step stricter, like B1 with 255, and sends nothing.
 
 "Check my keys" (D6; MAD68 HE Limited, Soul Instant 68, `soul-at32-ml2`, `soul-at32-ry`, `w669-at32`,
@@ -108,7 +111,7 @@ same Fn keys.
 Settings version 2 (2.06) adds, after the version 1 table: Lowest point on per profile,
 Quick Stop bits and tap ms per profile, 4 Multi-tap entries per profile, then 3 learned
 bytes per key. A version 1 table (2.05 and older) is kept and these are added with
-everything off. Learned values are written only after the keys have been still for 3 s,
+everything off. Learned values are written only after the keys that learn have been still for 3 s (other keys, such as Fn, do not hold the save back),
 and at most every 2 minutes.
 
 Settings version 3 (2.07) adds one byte after the version 2 table: it was Tournament
@@ -140,6 +143,37 @@ step after 2 misclicks of a kind in 20 presses (the misclick key: one step at on
 back after 256 presses with no misclick, and loosens 2 steps when a fast stroke reached
 the firm point without firing (a dropped press). Intent Trigger keys outside Lowest point
 mode also confirm for 480 us (2.07: 2 scans).
+
+Every setting adjusts itself (4.0, firmware 2.18). The learner of Lowest point mode tends
+lower: every 32 clean presses take the speed step, the firm point (down to 0.2 mm) and the
+let-go distance (down to 3 units) one step lower each, unless something the key did that was
+no press is in the way: the fastest movement that did not fire, the deepest one, and how far
+a pressed key rose and came back (kept on the keyboard, read with BB; they fade a unit every
+512 presses, the deepest one every 4096). The firm point in use stays 8 units clear of the
+deepest one (up to 0.6 mm), the let-go distance a third of the rise over it (1 to 3 units),
+before any of it fires the key. A
+misclick under the value a key started with, or within 32 presses of a step lower, takes the
+step back at once and makes the next one take four times as long (32, 128, 512, 2048); over
+the start it takes two within 20 presses, and the key comes back a step after 256 clean
+presses, as before. The let-go distance is the key's own Rapid Trigger distance, or without
+Rapid Trigger its Intent lift, plus what was learned; a let-go and re-press within 15 ms
+(the finger's bounce) widens it past the bounce, unless the key rose more than 0.45 mm
+before it (then it was one more press: no distance the learner may pick would have held it). In a profile with `learn[p]` bit 1 (B5),
+a key with Intent Trigger or Ultra Click plays and learns as in Lowest point mode, and any
+other key (not a layer or menu key) learns its actuation point (from 0.6 mm) and its Rapid
+Trigger distances. Such a key never fires deeper than its own actuation point: it plays at
+the lower of the two, a key set under 0.2 mm plays at its own point, its step lower starts
+from the point it plays at, and misclicks never take what it learned past its own point.
+Rapid Trigger, SOCD and the other switches are never
+turned on or off by it. A locked profile (B5 bit 0) changes nothing: presses are counted,
+but no value moves, nothing is noted about what the key did, and no run of clean presses or
+trial is carried out of the lock. The learned values are
+one set per key for all profiles; what BB adds is kept in a block of its own at the end of
+the settings space (2 bytes 0x4D 0x34, then 7 bytes a key: let-go, depth, how careful,
+3 x seen, and always reading's "how surely the key is pressed", 0-160), so the settings
+keep version 5. Where the settings space has no room for that block (2 KB: soul-n32g and the
+movable N32G43x file) it is not kept, BB byte 59 is 0, and the keys learn it again after
+every power-up.
 
 CF (2.08): the speed byte of each key is the step's limit in units/ms (as before); out[60]
 bit per key in the packet whose step confirms for 1 ms or more, out[61] for 1.5 ms,
@@ -175,7 +209,8 @@ near the top (Continuous is ignored for such keys).
 Out of the box (first start and factory reset) every key has Rapid Trigger 11/11 (about
 0.17 mm), Intent Trigger and Key Print on, actuation 116 (about 1.8 mm).
 
-Key (6 bytes): flags (1 Intent Trigger, 2 Key Print, 4 Ultra Click), top dead zone,
+Key (6 bytes): flags (1 Intent Trigger, 2 Key Print, 4 Ultra Click, 8 Rapid Trigger + (4.0;
+firmware without it drops the bit)), top dead zone,
 bottom dead zone, intent speed (units/ms), intent point, intent lift.
 
 Settings are stored in the wear-levelled settings block at offset 12288: magic "SOUL",
@@ -202,6 +237,26 @@ none was measured on a keyboard.
 
 Backups carry the curve they were made on (`sw`); the program moves their points when the keyboard is on
 another one (`onCurve`). Share codes are always on the standard curve.
+
+## Rapid Trigger + (0xBF, 4.0)
+
+A held key lets go when the finger starts to ease off it, before the key has risen
+(`core/soul_rtp.h`, `fw/include/soul_plus.h`; for people: `RAPID-TRIGGER-PLUS.md`). INFO byte 30 = 1
+says the build has it, byte 31 how many keys of a profile can have it at once.
+
+- **Per key:** bit 3 (8) of the key's flags (C1 / C2). The keys of the current profile with the bit
+  get a slot each, at most INFO byte 31 of them. A key keeps its slot while it has the bit. The rule
+  acts only on a key with Rapid Trigger on that is not a layer or menu key.
+- **Options byte** (BF with 2 in [1]; saved, for the whole keyboard): bit 0 = off the floor only,
+  the pressure part never lets go. A byte with another bit set is refused.
+- **A row** (BF reply from [4], 18 bytes per slot, the start of `rtp_slot_t`): [0..1] seat (u16 LE,
+  a level: 16 x counts, 0 = not known) [2] spread, half counts [3] squash, counts [4] noise,
+  sixteenths of a count [5] lead, quarter ms [6] score, 0..24, the pressure part switches on at 12
+  [7] step 0..5 [8] seats [9] flags, bit 0 = the pressure part is on [10] clean [11] odd
+  [12] let-gos taken back (stops at 255) [13] trim, signed -2..+2 [14] key + 1, 0 = the slot is free
+  [15] 0 [16] state and [17] bits of this press (bit 0 pressed, bit 4 let go by Rapid Trigger +).
+- What a key has learned is in RAM only: it is gone when the power goes, and with BF 1.
+- A read past the last slot answers with no rows. A program steps through the rows by [3].
 
 ## Value checks (2.07)
 
@@ -304,6 +359,8 @@ speak this.
 | DF | 5 read | [2..3] offset | the SOULWIRE page, as op 0 |
 | DF | 3 erase | - | erases the wiring block page and, if not blank, the SOULWIRE page |
 
+- 2.18: a build with INFO (C0) [60] bit 64 set has no finder. Op 5 answers 0xFF and op 6 job 0; ops 7 to 12,
+  BOARD and the rest work as before. The program puts the setup file on first (`AT32-KEY-FINDER.md`, "Two files").
 - The finder runs from the main loop. While it runs, USB is served from its poll
   (about every 1 ms) and only INFO and SCAN op 6 are answered; everything else in
   0xD7-0xDF is refused with reason 21 (busy).

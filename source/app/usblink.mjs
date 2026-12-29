@@ -36,6 +36,7 @@ export function createUsbLink(ctx) {
   }
   let lanes = null;   // 0xBC (lanes.mjs): null where the keyboard can't do 16,000 Hz
   let live = null;    // "Always reading" (reading.mjs readLive): null where the keyboard can't
+  let learns = false;  // Soul 2.18: each key learns how surely it is pressed (docs/ALWAYS-READING.md)
   let extras = {};     // the learnt settle and the USB speed setting (speedinfo.mjs)
   let testing = false;
   let stats = null, supported = false, busy = false, measured = false, numsOpen = false;
@@ -64,7 +65,7 @@ export function createUsbLink(ctx) {
       else if (busy) body += `<p class="usb-v" id="usbtype">Type for ${SECONDS} seconds…</p>`;
       const two = !busy && lanesVerdict(lanes);
       if (two) body += `<p class="usb-v ${two.ok ? "ok" : "bad"}" id="lanesres">${esc(two.text)}</p>`;
-      if (live !== null) body += `<label class="mode swrow" id="liverow"><b>Always reading</b><small>A key you press is read again and again instead of once a round. The other keys are read less often meanwhile.</small><input type="checkbox" id="liveon" class="sw" ${live.on ? "checked" : ""} ${busy ? "disabled" : ""}></label>`;
+      if (live !== null) body += `<label class="mode swrow" id="liverow"><b>Always reading</b><small>A key you press is read again and again instead of once a round. The other keys are read less often meanwhile.${learns ? " With early presses on, each key also learns how surely you press it, and stops waiting." : ""}</small><input type="checkbox" id="liveon" class="sw" ${live.on ? "checked" : ""} ${busy ? "disabled" : ""}></label>`;
       const link = usbVerdict(stats), how = scanWords(stats, extras.settle), wait = settleWords(extras.settle), own = liveWords(live);
       const facts = [
         stats.scansPerS && fact(num(Math.round(f.readings / 100) * 100), `Key readings a second (${ctx.N} keys, each read ${num(stats.scansPerS)} times)`),
@@ -189,18 +190,19 @@ export function createUsbLink(ctx) {
     async connect() {
       const kb = ctx.kb;
       turn++; report = "";
-      stats = null; measured = false; lanes = null; live = null; extras = {};
-      const got = { stats: null, lanes: null, live: null, extras: {} };
+      stats = null; measured = false; lanes = null; live = null; learns = false; extras = {};
+      const got = { stats: null, lanes: null, live: null, learns: false, extras: {} };
       if (kb) {
         try { got.stats = await usbStats(kb); } catch { /* older firmware */ }
         if (got.stats) {
           got.lanes = await readLanes(kb);
           got.extras = await readSpeedExtras(kb);
           if (got.stats.liveUs !== null) got.live = await readLive(kb, got.stats);
+          try { got.learns = +((await kb.soulInfo()).soul || "").split(".")[1] >= 18; } catch { /* unplugged */ }
         }
       }
       if (ctx.kb !== kb) return;   // another keyboard meanwhile: its own connect() draws it
-      ({ stats, lanes, live, extras } = got);
+      ({ stats, lanes, live, learns, extras } = got);
       supported = !!stats;
       render();
     },

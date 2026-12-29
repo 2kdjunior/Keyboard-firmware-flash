@@ -1083,5 +1083,28 @@ ok(set_options(n, opts(n) & ~0x3004) and n.rd(SYMS["command_reconnect"], 1)[0] =
 set_speed(n, SPEED_HIGH)
 ok(set(intervals(n, "tud_descriptor_configuration_cb")) == {4}, "polling: ... and the descriptors ask for 1 ms")
 
+# Two files (SOUL_NO_FINDER): the everyday one says that it has no key finder and
+# refuses to start it, the setup one starts it, and so does a build with both
+n = start(PC_ON_FS)
+
+
+def soul(*data):
+    n.uc.mem_write(SYMS["in_buf"], bytes(data).ljust(64, b"\0"))
+    n.call("command_process")
+    return n.rd(SYMS["out_buf"], 64)
+
+
+info = soul(0xC0)
+ok(info[58:60] == b"SL", "two files: INFO says what is left out")
+began = soul(0xDE, 5)
+if "sw_find" in SYMS:
+    ok(not info[60] & 0x40 and began[0] == 0xDE and began[1] == 0, f"two files: the key finder is in, and starts ({list(began[:2])})")
+    ok(soul(0xDE, 6)[1] == 1, "two files: ... waiting for the main loop")
+else:
+    ok(info[60] & 0x47 == 0x40, f"two files: no key finder, and all else is in ({info[60]:#04x})")
+    ok(began[0] == 0xFF and soul(0xDE, 6)[1] == 0, "two files: the key finder is refused, nothing waits")
+if ELF.parent.name.endswith("-setup"):
+    ok(info[60] & 0x47 == 0x07, f"two files: the setup file, by what it leaves out ({info[60]:#04x})")
+
 print(f"{name}: {checks} checks, {fails} failed")
 sys.exit(1 if fails else 0)

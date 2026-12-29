@@ -68,6 +68,9 @@
 #define MATRIX_QUIET_KEYS 1
 #endif
 #define MATRIX_CHANGE_HOOK 1
+// (Short of RAM: the default profile, only needed while one is reset, is made
+// in the memory of the measured noise, src/eeconfig.c)
+#define EECONFIG_SCRATCH_NOISE 1
 // "Always reading" (3.1): a key that moves or is held is read again between
 // the columns, with the whole settle time (analog_quick.h), as on the MAD68 HE
 // Limited (its config.h says why these numbers)

@@ -7,6 +7,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { deflateRawSync } from "node:zlib";
 import * as cf from "../casefree.mjs";
+import { FIRMWARE_CASEFREE } from "../devices.mjs";
 import { flashPackets, writeImage, hidExchange, updaterReply, eraseWaitMs, frame, V2 } from "../flasher.mjs";
 import { ryModel, RY_MODELS } from "../ry_models.mjs";
 
@@ -96,9 +97,19 @@ const { RY_NOT_HALL } = await import("../ry_platforms.mjs");
 ok(cf.checkSoulVendorImage(ML2, cf.VENDOR.madlions).length === ML2.length, "Soul ML2 file passes (CRC as the build)");
 ok(cf.checkSoulVendorImage(RY, cf.VENDOR.rongyuan).length === RY.length - 0x200, "Soul RY file passes (CRC as the build)");
 ok(throws(() => cf.checkSoulVendorImage(ML2, cf.VENDOR.rongyuan)), "ML2 file refused for RongYuan");
+// The setup file (the one with the key finder) goes through the same updater
+{
+  const f = `${root}app/${FIRMWARE_CASEFREE[1].setup}`;
+  if (existsSync(f)) {
+    const s = new Uint8Array(readFileSync(f));
+    ok(cf.checkSoulVendorImage(s, cf.VENDOR.madlions).length === s.length && s.length <= 0x1f800, "Soul ML2 setup file passes too, and ends before the key setup page (0x0802F800)");
+    ok(throws(() => cf.checkSoulVendorImage(s, cf.VENDOR.rongyuan)), "ML2 setup file refused for RongYuan");
+  } else console.log("note  the ML2 setup file is not bundled yet, so it was not checked");
+  ok(!FIRMWARE_CASEFREE[2].setup, "RongYuan has one file");
+}
 // The start-up test build and what its timing says
 {
-  const T = new Uint8Array(readFileSync(`${root}app/firmware/soul-at32/Soul-AT32-ML2-test-v1.20.0.bin`));
+  const T = new Uint8Array(readFileSync(`${root}app/firmware/soul-at32/Soul-AT32-ML2-test-v1.21.0.bin`));
   ok(cf.checkSoulVendorImage(T, cf.VENDOR.madlions).length === T.length, "start-up test file passes the same checks");
   const w = (o) => (T[o] | (T[o + 1] << 8) | (T[o + 2] << 16) | (T[o + 3] << 24)) >>> 0;
   ok(w(0) === 0x20000400 && w(4) < 0x08010800, "start-up test file: stack word and Reset_Handler where the stock firmware has them");
