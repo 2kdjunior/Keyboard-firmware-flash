@@ -33,6 +33,9 @@ static int failed, checked;
 
 static uint32_t now_us = 5000000u;
 static uint32_t seed = 12345u;
+// A whole tap reads this many counts off (a seat moves a little from one
+// press to the next)
+static double seat_off;
 // -1..1
 static double noise(void) {
   seed = seed * 1664525u + 1013904223u;
@@ -107,7 +110,7 @@ static tap_t tap(rtp_slot_t *s, const finger_t *f) {
   double out_at = 0.0, drain = 0.0, deepest = 0.0;
   for (;;) {
     const double ms = (double)(now_us - t0) / 1000.0;
-    const double x = reading(f, ms, &drain) + f->sd * noise();
+    const double x = reading(f, ms, &drain) + f->sd * noise() + seat_off;
     if (ms > drain + f->drain_ms + 10.0 + 60.0)
       break;
     // The usual rules: the travel stops at the floor, and a key that has
@@ -138,6 +141,9 @@ static tap_t tap(rtp_slot_t *s, const finger_t *f) {
   }
   return r;
 }
+
+// 0..1
+static double uni(void) { return (noise() + 1.0) / 2.0; }
 
 // Taps until rule 2 is on (0: not within `most`)
 static int learn(rtp_slot_t *s, const finger_t *f, int most) {
@@ -420,6 +426,44 @@ int main(void) {
          "nothing taken back: %.2f ms)\n", soon, soon_n, plain);
   CHECK("taken back, then let go: the off-the-floor part is still there",
         n > 0 && soon_n >= 1 && soon == soon_n);
+
+  // --- a floor that gives a lot, and taps of every kind ---
+  // (a seat that moves by a count from tap to tap, pushes of different
+  // strength, holds from 30 ms, a push that goes in 2 to 27 ms. Some of these
+  // holds are not known well, so their call is made the stiff floor's way and
+  // comes early in the let-go. With the stiff floor's short check such a call
+  // was taken back while the push was still going (4 of these taps): the long
+  // check is for every key that has not learned a stiff floor. One is left,
+  // where the push takes 27 ms to go and the long check is over first)
+  int deep_back = 0, deep_n = 0;
+  for (int k = 0; k < 24; k++) {
+    static const double sds[] = {0.5, 1.0, 1.5, 2.0};
+    static const uint32_t reads[] = {125, 150, 300, 500, 1200};
+    memset(rtp_slots, 0, sizeof(rtp_slots));
+    s = rtp_take(1);
+    for (int i = 0; i < 300; i++) {
+      seat_off = noise();
+      const finger_t f = {.squash = 40.0 * (0.8 + 0.4 * uni()),
+                          .drain_ms = 2.0 + 25.0 * uni(),
+                          .sd = sds[k % 4],
+                          .hold_ms = 30.0 + 250.0 * uni() * uni(),
+                          .lift_ms = 6.0 + 20.0 * uni(),
+                          .read_us = reads[k % 5],
+                          .live = both};
+      t = tap(s, &f);
+      CHECK("a floor that gives a lot: never later",
+            !t.later && t.plus_ms <= t.usual_ms + 1e-9);
+      if (i >= 60) {
+        deep_back += t.back;
+        deep_n++;
+      }
+    }
+  }
+  seat_off = 0;
+  printf("a floor that gives 40 counts, taps of every kind: %d of %d taken back\n",
+         deep_back, deep_n);
+  CHECK("a floor that gives a lot: a let-go is hardly ever taken back",
+        deep_back <= 1);
 
   printf("%d of %d checks passed\n", checked - failed, checked);
   return failed ? 1 : 0;

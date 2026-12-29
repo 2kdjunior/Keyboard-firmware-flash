@@ -155,7 +155,7 @@ static RTP_COLD void rtp_end(rtp_slot_t *s, uint32_t in, uint16_t now) {
         !(in & RTP_LIVE_LOCKED)) {
       uint32_t won = (uint16_t)(
           (s->state == RTP_OFF_FLOOR ? s->off_at : now) - s->fire);
-      if (won >= RTP_LEAD_MIN) {
+      if (won >= (s->bits & RTP_B_STIFF ? RTP_LEAD_STIFF : RTP_LEAD_MIN)) {
         if (won > 255)
           won = 255;
         s->lead = (uint8_t)(s->lead ? (3u * s->lead + won + 2u) / 4u : won);
@@ -256,14 +256,15 @@ static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
   step = step < 0 ? 0 : step >= RTP_STEPS ? RTP_STEPS - 1 : step;
   int32_t need = squash * (8 + step) / 16, patient = 0;
   int32_t mean = (int16_t)s->low, d4 = 0;
+  // (what this key's own sway allows, by step as the share)
+  const int32_t sw =
+      (s->sway < RTP_SWAY_MIN ? RTP_SWAY_MIN : s->sway) * (8 + step);
   if (stiff) {
     // A stiff floor, or a seat that is not known well: the squash is too
     // small to take a share of. The share of all it can be (the squash and
     // how far the seats lie apart), and no less than what this key's own
     // sway allows: in the patient mean, or in one level (a step makes these
     // stricter, as it does the share)
-    const int32_t sw =
-        (s->sway < RTP_SWAY_MIN ? RTP_SWAY_MIN : s->sway) * (8 + step);
     need = patient = (squash + 8 * (int32_t)s->spread) * (8 + step) / 16;
     // (>> 5: of 32. Nothing here is under zero)
     if (patient < (RTP_STIFF_MEAN * sw) >> 5)
@@ -282,16 +283,28 @@ static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
         int32_t a = mean < 0 ? -mean : mean;
         a = a > 2 * patient ? 2 * patient : a;
         int32_t far = (int32_t)s->sway << 8 | s->sway_lo;
-        // (gcc shifts a number under zero as it divides, rounding down: the
-        // mean then comes all the way down, where a division would stop
-        // half a step short)
-        far += (((a > 255 ? 255 : a) << 8) - far) >> 7;
+        // It comes down half as fast as it goes up: a measure that followed
+        // every lull of the reading would let a held key go in the next
+        // unrest. (gcc shifts a number under zero as it divides, rounding
+        // down: the mean then comes all the way down, where a division would
+        // stop half a step short)
+        const int32_t to = ((a > 255 ? 255 : a) << 8) - far;
+        far += to >> (to < 0 ? 8 : 7);
         s->sway = (uint8_t)(far >> 8);
         s->sway_lo = (uint8_t)far;
       }
     }
-  } else if (s->state == RTP_HOLD) {
-    s->low = 0;
+  } else {
+    if (s->state == RTP_HOLD)
+      s->low = 0;
+    // One hold of a key that has learned its floor is stiff reads a little
+    // more: a share of that is still no less than what the key sways by.
+    // (Only where the floor is stiff on any key: one that gives more and is
+    // only small beside its noise keeps the share, as it always had)
+    if (SOUL_RTP_STIFF && s->squash < RTP_STIFF_SURE &&
+        (int32_t)s->squash * 16 < squash_min &&
+        need < (RTP_STIFF_MEAN * sw) >> 5)
+      need = (RTP_STIFF_MEAN * sw) >> 5;
   }
 
   switch (s->state) {
@@ -343,8 +356,12 @@ static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
     if (!stiff && level < s->low)
       s->low = level;
     // (ticks: a quarter ms)
-    const uint32_t least = 4u * (stiff ? RTP_CHECK_STIFF_MS : RTP_CHECK_MIN_MS);
-    uint32_t check = 2u * s->lead + (stiff ? 16u : 32u);
+    // (the short check is for a key that has learned its floor is stiff.
+    // On one whose floor gives, the stiff floor's way is taken while a hold
+    // is not known well yet, and that call comes early in the let-go)
+    const bool quick = stiff && s->squash < RTP_STIFF_SURE;
+    const uint32_t least = 4u * (quick ? RTP_CHECK_STIFF_MS : RTP_CHECK_MIN_MS);
+    uint32_t check = 2u * s->lead + (quick ? 16u : 32u);
     check = !s->lead || check > 4u * RTP_CHECK_MAX_MS ? 4u * RTP_CHECK_MAX_MS
             : check < least                           ? least
                                                       : check;

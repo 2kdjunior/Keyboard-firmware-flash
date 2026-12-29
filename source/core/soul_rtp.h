@@ -107,6 +107,11 @@
 // about half a count, whatever the noise. And what a key starts with
 #define RTP_SWAY_MIN 15
 #define RTP_SWAY_FIRST 64
+// A key that has learned a squash under this (counts) has a stiff floor
+// however quiet it is. There one hold that reads enough for the share still
+// lets go on no less than RTP_STIFF_MEAN sways, and only there a call made
+// the stiff floor's way has the short check (RTP_CHECK_STIFF_MS)
+#define RTP_STIFF_SURE 4
 // After a pressure let-go: the push is back when the reading has come back by
 // this share of the squash (sixteenths), at least RTP_BACK_MIN
 #define RTP_BACK 6
@@ -124,6 +129,9 @@
 #define RTP_WRONG 4
 // A pressure let-go only counts as seen early when it led by this (ticks)
 #define RTP_LEAD_MIN 8u
+// ... and one made the stiff floor's way by this: there is less to lead by
+// there, above all where a held key is read all the time
+#define RTP_LEAD_STIFF 4u
 // Rule 1 needs this many seats, all within RTP_SPREAD_MAX (half counts)
 #define RTP_SEATS_MIN 4
 #define RTP_SPREAD_MAX 12

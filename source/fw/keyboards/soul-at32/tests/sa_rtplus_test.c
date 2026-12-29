@@ -552,8 +552,8 @@ static void stiff_pair(const settings_t *s, bool live, uint32_t seed, int n, sru
       // The pressure part comes on within the learning taps and then lets go
       // sooner than the off-the-floor part alone, by the stiff way
       const part_t *y = &b->part[S_ON];
-      CHECK(b->on_after >= 1 && b->on_after <= 30 && (y->row[9] & 1) && y->row[6] >= RTP_SCORE_ON &&
-                b->on_again >= 1 && b->on_again <= 30,
+      CHECK(b->on_after >= 1 && b->on_after <= S_LEARN_N && (y->row[9] & 1) && y->row[6] >= RTP_SCORE_ON &&
+                b->on_again >= 1 && b->on_again <= S_LEARN_N,
             "Q %g: on after %d taps, flags %#x, score %d; after a forget on after %d", q, b->on_after, y->row[9],
             y->row[6], b->on_again);
       CHECK(gain[S_ON] - gain[S_FLOOR] >= fmax(0.5, 2 * tol) && b->calls[1] > 0 && b->calls[2] > 0,
