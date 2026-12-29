@@ -230,7 +230,8 @@ static void both(const settings_t *s, uint32_t seed, int n, bool with, run_t *r)
     run_to(t_now + 25e3 + UP_MS * 1e3);
   }
   flag(keys[0], false);
-  taps(&r->part[P_OFF], "flag off", 6, 16, 15);
+  // (as many taps as the other parts: the means of 6 differ too much)
+  taps(&r->part[P_OFF], "flag off", n, 16, 15);
 }
 
 int main(int argc, char **argv) {
@@ -291,10 +292,17 @@ int main(int argc, char **argv) {
       // What two runs of the same taps may differ by, ms: when in a scan a
       // tap falls is not the same once a let-go has differed
       const double tol = fmax(0.15, 1.5 * on.scan_us / 1e3 / sqrt(a->n));
-      // The presses are the usual rules' own; A, without the flag, as ever
-      CHECK(fabs(bp.mean - ap.mean) <= tol && !bp.odd == !ap.odd,
+      // The presses are the usual rules' own; A, without the flag, as ever.
+      // (Presses within 0.3 ms: with early presses a key waits half as long
+      // after 48 strokes and a quarter after 96 (matrix_trust), the two runs
+      // get there a stroke apart, and the part in which that falls then
+      // differs by up to a quarter of a millisecond, on A as well, which
+      // never has the flag. That presses fall in the very same scan with
+      // and without the flag is the emulator tests' to say)
+      const double tolp = fmax(tol, 0.3);
+      CHECK(fabs(bp.mean - ap.mean) <= tolp && !bp.odd == !ap.odd,
             "%s: D pressed +%.2f ms with the flag, +%.2f without", a->name, bp.mean, ap.mean);
-      CHECK(!ao.odd && !bo.odd && fabs(bo.mean - ao.mean) <= tol && fabs(bop.mean - aop.mean) <= tol,
+      CHECK(!ao.odd && !bo.odd && fabs(bo.mean - ao.mean) <= tol && fabs(bop.mean - aop.mean) <= tolp,
             "%s: A (no flag) up %+.2f / %+.2f ms, down +%.2f / +%.2f, %d / %d odd taps", a->name, ao.mean, bo.mean,
             aop.mean, bop.mean, ao.odd, bo.odd);
       CHECK(!al.odd, "%s: %d odd taps without the flag", a->name, al.odd);
