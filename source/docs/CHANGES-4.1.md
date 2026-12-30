@@ -120,7 +120,8 @@ The rest is as in 4.0, with three things that a stiff floor needs:
   counts, 1.2 to 1.7 ms after 13 to 20 let-gos.
 - **A reading shaken by something else can let such a key go for a moment.** A neighbouring key pressed hard,
   or a finger rolling on the cap, can move the reading as much as a finger that leaves. On the PC a shift of
-  4 counts let the key go and put it down again within 9 ms. Each one is counted ("taken back") and the
+  4 counts let the key go and put it down again within 9 ms; the firmware files in the emulators took
+  6 to 17 ms, and the rule allows 40 at the very most. Each one is counted ("taken back") and the
   key gets stricter. And because the key measures how far its reading sways, shifts that keep coming stop
   being let-gos after the first one or two (8 more shifts on the PC: none let go; in the key pipeline 0 or 1
   of 8, and 3 in one run of 48). If they do not stop, the pressure part switches itself off for that key.
@@ -243,7 +244,54 @@ Nothing on a real keyboard. On the PC:
   either firmware goes onto the other; and on 4.0 the line under the switch is the same as before (27,648
   made-up rows of every kind, compared with the 4.0 program's own wording).
 
-**The firmware files in the emulators: to be added here.**
+**The firmware files themselves, each in its chip's emulator** (made-up keys, 1 count of noise a reading, a
+stem that comes up from rest in 30 ms):
+
+- **The MAD68 HE file and the X68 HE file** (`check_40_rtplus_emu.py`; the X68 with always reading, and
+  read once a scan):
+  - A floor that gives 2 counts: the pressure part is on after 13 to 16 let-gos and lets go 1.76 ms (MAD68),
+    1.89 ms (X68, always reading) and 2.48 ms (X68, once a scan) sooner than "off the floor only" does,
+    0.9 ms at least. A floor that gives 0 counts: on after 13 to 18 let-gos, 1.52, 1.89 and 2.25 ms sooner.
+  - No let-go later than without the switch, every press at the same scan, nothing taken back.
+  - Held still for 20 s on each floor: no change, nothing counted.
+  - A reading shifted by 4 counts, 8 times: the first shift lets the key go (down again after 7.2 to 9.1
+    ms), the next seven do not. Read once a scan: none of 8 at 4 counts, the first of 8 at 8 counts (down
+    again after 9.6 ms).
+  - A scan with the stiff key held takes 156 to 344 instructions more than without the switch (1.0 to 2.0
+    us; 0.39 % of the MAD68's scan, 0.08 to 0.17 % of the X68's), about what a soft key costs (144 to 302).
+    With nothing pressed: 0 to 2 instructions.
+- **Every chip family** (`fw/tests/rtp/check_rtp_emu.py`, 17 builds: `keychron-q1he-ansi`,
+  `soul-at32-nuphy`, `soul-ch32v`, `soul-ch32v-96k`, `soul-ch58x`, `soul-hpm`, `soul-m480`, `soul-n32h`,
+  `wooting-60he-plus`, `wooting-80he`, and the any-keyboard files `soul-any-gd32f303`, `soul-any-stm32f401` and
+  `soul-any-stm32f405`, each full and small, and `soul-any-n32g43x-small`):
+  - A floor that gives 2 counts: on after 13 to 17 let-gos, 1.25 to 4.48 ms sooner than "off the floor
+    only". A floor that gives 0 counts: on after 13 to 23 let-gos, 1.08 to 3.30 ms sooner.
+  - In no tap is the let-go later than the usual rules, and no key reads down while they have it up.
+  - Held still for 6 s, two keys a build (34 holds): no change, nothing counted.
+  - A reading shifted by 4 counts, 8 times a key: 0 to 3 of 8 let the key go (41 of 272 shifts in all),
+    each down again after 6.2 to 16.5 ms. That is the check's time: twice the key's gain plus 4 ms, or plus 8 ms (16 at
+    least) where the key's resting places lie apart. The four small any-keyboard files read a key only a
+    few times a level, so their sway reads higher (25 to 32 after a still hold, 7 to 14 on the other
+    builds) and it takes more to make such a key call: of their 8 keys one was let go by a shift of 4
+    counts, one by 8, one by 16, and five by none of them (both keys of `soul-any-gd32f303-small` and of
+    `soul-any-n32g43x-small`, one of `soul-any-stm32f401-small`). On `soul-ch58x` the rigid key answered
+    only to 16 counts, 5 times of 8.
+  - A shift of 16 counts was read as the stem leaving the floor once on `soul-ch58x` and once on
+    `soul-any-n32g43x-small`: the key was up for the rest of the shift and nothing was counted. That is the
+    off-the-floor part's limit above, as in 4.0.
+  - The key's sway reads 20 to 61 (in 1/64 of a count) after a run of taps and 7 to 32 after a still
+    hold of 6 s. In a run of taps the drain of every let-go is in it, and the sway comes down half as fast
+    as it goes up, so a key that is tapped asks for a little more than one that is held.
+  - Scan time while such a key is held: 0.998 to 1.017 times the scan without the switch on 16 of
+    the builds (a soft key: 0.998 to 1.023). On the Keychron Q1 HE file the check read 3.9 % more, from 12
+    holds against 4. Measured over 60 holds with the pressure part on and 36 without the switch (run by
+    hand for this release), a scan takes 498.0 us against 488.6: 1.9 % more on average and 1.1 % in the
+    middle hold. Counted by function in calm holds, the rule and its call take about 480 instructions
+    of a scan's 27,000 for the held stiff key and 370 for a held soft key; the stiff floor's way is
+    about 30 of them, the rest is 4.0's. What makes one hold longer than another there is not the
+    switch: in some holds the readings of keys at rest leave their quiet range and get the whole
+    work, which lengthens a scan by up to 15 %, with the switch (20 of 60 holds) and without it (8 of
+    36). With no such key held a scan costs nothing more.
 
 **No firmware file is built without it.** Every file that has Rapid Trigger + has the stiff floor's way
 too (the files without Rapid Trigger + are the same as in 4.0). All 87 files build. The fullest ones:

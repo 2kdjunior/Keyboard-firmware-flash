@@ -84,8 +84,8 @@ What it cannot do:
   bigger drop: with a slow drift of one count the finger model has 0.2 to 0.6 ms left.
 - **A reading shaken by something else can let such a key go for a moment.** A neighbouring key
   pressed hard, or the finger rolling on the cap, can move the reading as much as a finger that
-  leaves. The key then lets go and comes back by itself: within 9 ms in the PC's checks, and
-  after 40 ms at the latest. It counts each of those ("taken back") and gets stricter. And
+  leaves. The key then lets go and comes back by itself: within 9 ms in the PC's checks, after
+  6 to 17 ms in the emulators, and after 40 ms at the latest. It counts each of those ("taken back") and gets stricter. And
   because the key measures how far its reading sways, shifts that keep coming stop being let-gos
   after the first one or two; if they do not, it switches its pressure part off by itself.
   "Off the floor only" switches the pressure part off for the whole keyboard.
