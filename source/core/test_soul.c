@@ -1,4 +1,4 @@
-/* Host tests for soul_core.c: make -C core test */
+/* Host tests for soul_core.c: make -C core test-soul (also run by make test) */
 #include "soul_core.h"
 
 #include <stdio.h>
@@ -112,6 +112,40 @@ static void test_speed(void) {
   for (int i = 0; i < 8; i++)
     v = soul_speed_feed(&sp3, (uint8_t)(i * 2), t + (uint32_t)i * DT);
   CHECK(v == 64, "wrap speed %d", (int)v);
+}
+
+// soul_speed_store writes a full window the way soul_speed_feed does, but it
+// does not bump count or stored. Intent Trigger notices a new sample with
+// stored; the matrix quiet path only stores once count == SOUL_SPEED_WINDOW.
+static void test_speed_store(void) {
+  soul_speed_t feed = {0};
+  soul_speed_t store = {0};
+  for (int i = 0; i < (int)SOUL_SPEED_WINDOW; i++) {
+    const uint8_t d = (uint8_t)(10 + i * 2);
+    const uint32_t t = 1000 + (uint32_t)i * DT;
+    soul_speed_feed(&feed, d, t);
+    soul_speed_feed(&store, d, t);
+  }
+  CHECK(store.count == SOUL_SPEED_WINDOW, "window full, count %u", store.count);
+  CHECK(store.stored == (uint8_t)SOUL_SPEED_WINDOW, "window full, stored %u",
+        store.stored);
+  const uint8_t count_before = store.count;
+  const uint8_t stored_before = store.stored;
+  for (int i = (int)SOUL_SPEED_WINDOW; i < (int)SOUL_SPEED_WINDOW + 6; i++) {
+    const uint8_t d = (uint8_t)(10 + i * 2);
+    const uint32_t t = 1000 + (uint32_t)i * DT;
+    const int32_t vf = soul_speed_feed(&feed, d, t);
+    soul_speed_store(&store, d, t);
+    const int32_t va = soul_speed_again(&store);
+    CHECK(va == vf, "store+again speed %d, feed %d", (int)va, (int)vf);
+    CHECK(store.count == count_before, "store leaves count %u", store.count);
+    CHECK(store.stored == stored_before, "store leaves stored %u", store.stored);
+    CHECK(feed.count == SOUL_SPEED_WINDOW, "feed keeps count %u", feed.count);
+    CHECK(feed.stored == (uint8_t)(stored_before + (i - (int)SOUL_SPEED_WINDOW + 1)),
+          "feed bumps stored to %u", feed.stored);
+  }
+  soul_speed_t empty = {0};
+  CHECK(soul_speed_again(&empty) == 0, "again on an empty window is 0");
 }
 
 static void test_fast_tap_fires_early(void) {
@@ -4610,6 +4644,7 @@ static void test_223_onboard(void) {
 int main(void) {
   test_dead_zone();
   test_speed();
+  test_speed_store();
   test_speed_fast_loop();
   test_fast_tap_fires_early();
   test_slow_sink_waits_for_actuation();

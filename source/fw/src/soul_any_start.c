@@ -191,7 +191,8 @@ static bool any_image_ok(void) {
   const uint32_t base = (uint32_t)g_pfnVectors, len = img->length;
   const uint32_t min = (uint32_t)_soul_app_end - base;
   if (img->magic != SOUL_IMAGE_MAGIC || img->vendor != SOUL_VENDOR_ANY || (len & 3) ||
-      len < min || base + len > SOUL_ANY_CFG->pages)
+      len < min || base >= SOUL_ANY_CFG->pages ||
+      len > SOUL_ANY_CFG->pages - base)
     return false;
   const uint32_t at = ((uint32_t)&soul_image - base) / 4;
   return soul_image_crc_sw(g_pfnVectors, len / 4, at + 1, at + 2) == img->crc;

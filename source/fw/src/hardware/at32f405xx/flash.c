@@ -34,10 +34,16 @@ extern const uint8_t _sa_page[];
 extern const uint8_t _sl_page[];
 #define FLASH_LIGHT_OFF ((uint32_t)_sl_page - FLASH_BASE)
 static bool flash_is_light(uint32_t addr, uint32_t bytes) {
-  return addr >= FLASH_LIGHT_OFF && addr + bytes <= FLASH_LIGHT_OFF + FLASH_SECTOR_SIZE;
+  const uint32_t end = FLASH_LIGHT_OFF + FLASH_SECTOR_SIZE;
+  return addr >= FLASH_LIGHT_OFF && addr <= end && bytes <= end - addr;
+}
+static bool flash_is_light_words(uint32_t addr, uint32_t len) {
+  const uint32_t end = FLASH_LIGHT_OFF + FLASH_SECTOR_SIZE;
+  return addr >= FLASH_LIGHT_OFF && addr <= end && len <= (end - addr) / 4;
 }
 #else
 #define flash_is_light(addr, bytes) false
+#define flash_is_light_words(addr, len) false
 #endif
 
 void flash_init(void) {}
@@ -67,7 +73,7 @@ bool flash_erase(uint32_t sector) {
 }
 
 bool flash_read(uint32_t addr, void *buf, uint32_t len) {
-  if (addr + len * 4 > FLASH_SIZE)
+  if (addr > FLASH_SIZE || len > (FLASH_SIZE - addr) / 4)
     return false;
 
   memcpy(buf, (void *)(FLASH_BASE + addr), len * 4);
@@ -76,8 +82,9 @@ bool flash_read(uint32_t addr, void *buf, uint32_t len) {
 }
 
 bool flash_write(uint32_t addr, const void *buf, uint32_t len) {
-  if ((addr + len * 4 > FLASH_SIZE || flash_is_foreign(addr)) &&
-      !flash_is_light(addr, len * 4))
+  if ((addr > FLASH_SIZE || len > (FLASH_SIZE - addr) / 4 ||
+       flash_is_foreign(addr)) &&
+      !flash_is_light_words(addr, len))
     return false;
 
   const uint32_t *buf32 = buf;
