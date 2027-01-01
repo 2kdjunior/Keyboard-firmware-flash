@@ -33,12 +33,16 @@ export function createTravelGraph(ctx) {
   const strokes = new Map(); // key -> {on, peak, fired, tPeak}
   const marks = new Map(); // key -> [{t, kind, peak}]
   const counts = new Map(); // key -> {brush, near, early}
-  let shown = "", zoom = "full", raf = 0, lastT = 0;
+  let shown = "", pickedN = 0, zoom = "full", raf = 0, lastT = 0;
 
+  const pickedKeys = () => [...ctx.sel].filter((k) => k < ctx.N);
   const keysShown = () => {
-    const s = [...ctx.sel].filter((k) => k < ctx.N).sort((a, b) => a - b).slice(0, MAX_KEYS);
+    const s = pickedKeys().sort((a, b) => a - b).slice(0, MAX_KEYS);
     return s.length ? s : ctx.BOARD.pairs.flat().filter((k) => k < ctx.N);
   };
+  // The first four keys can stay the same while a fifth is added or taken off:
+  // the "Showing 4 of N" line still has to follow the selection
+  const stale = () => keysShown().join() !== shown || pickedKeys().length !== pickedN;
   const units = (mmv) => ctx.toUnits(mmv, ctx.travelUm);
   const mmOf = (u) => ctx.toMm(u, ctx.travelUm).toFixed(2);
 
@@ -60,8 +64,9 @@ export function createTravelGraph(ctx) {
   function build() {
     const keys = keysShown();
     shown = keys.join();
+    pickedN = pickedKeys().length;
     const new208 = ctx.v208;
-    const extra = [...ctx.sel].filter((k) => k < ctx.N).length - keys.length;
+    const extra = pickedN - keys.length;
     box.innerHTML = `<p class="note tg-hint">How deep each key goes, and where it fires. Click up to ${MAX_KEYS} keys on the picture to see those.${extra > 0 ? ` Showing ${keys.length} of ${keys.length + extra} picked keys.` : ""}</p>
       <div class="row" style="margin:0"><span class="seg" id="tgzoom" role="group" aria-label="How much of the key to show"><button data-tgz="full" aria-pressed="${zoom === "full"}">Whole key</button><button data-tgz="top" aria-pressed="${zoom === "top"}">Top 1 mm</button></span>
         <span class="tg-legend"><span><i style="background:var(--ok, #5fd08a)"></i>fast press / on purpose</span><span><i style="background:var(--warn, #f1c466)"></i>slow press / fires</span>
@@ -108,7 +113,7 @@ export function createTravelGraph(ctx) {
   function feed(live) {
     const t = performance.now();
     lastT = t;
-    if (keysShown().join() !== shown) build();
+    if (stale()) build();
     live.forEach((s, k) => {
       if (!hist.has(k)) hist.set(k, []);
       const h = hist.get(k);
@@ -197,7 +202,7 @@ export function createTravelGraph(ctx) {
 
   // The picture's key picks change which keys are graphed
   document.addEventListener("click", (e) => {
-    if (e.target.closest?.("#kb .k, [data-sel]")) setTimeout(() => { if (keysShown().join() !== shown) { build(); draw(); } }, 0);
+    if (e.target.closest?.("#kb .k, [data-sel]")) setTimeout(() => { if (stale()) { build(); draw(); } }, 0);
   });
   window.addEventListener("resize", () => draw());
 

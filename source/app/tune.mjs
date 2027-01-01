@@ -61,7 +61,12 @@ export function editNumbers(fields, o) {
       val.setAttribute("aria-label", shown ? `${fieldName()}, ${shown}` : fieldName());
     };
     nameBtn();
-    if (typeof MutationObserver === "function") new MutationObserver(nameBtn).observe(val, { childList: true, characterData: true, subtree: true });
+    if (typeof MutationObserver === "function") {
+      const watch = new MutationObserver(nameBtn);
+      watch.observe(val, { childList: true, characterData: true, subtree: true });
+      // Press mode and Rapid Trigger split rename the label and can leave the number as it is
+      if (slider.labels?.[0]) watch.observe(slider.labels[0], { childList: true, characterData: true, subtree: true });
+    }
     const edit = (first = "") => {
       if (slider.disabled || val.querySelector("input")) return;
       const box = document.createElement("input"), was = val.textContent;

@@ -55,10 +55,14 @@ ok(speedText(6, 4000) === "94 mm/s", "speed in mm a second");
   const slider = { min: 4, max: 250, value: 116, dataset: {}, labels: [label], addEventListener() {}, dispatchEvent() {} };
   const val = { textContent: "1.82 mm", classList: { add() {} }, tabIndex: 0, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener() {}, querySelector: () => null, title: "" };
   const hadDoc = globalThis.document, hadObs = globalThis.MutationObserver;
+  const watchers = [];
   globalThis.document = { createElement: () => ({}) };
-  globalThis.MutationObserver = class { observe() {} };
+  globalThis.MutationObserver = class { constructor(cb) { this.cb = cb; watchers.push(this); } observe() {} };
   editNumbers([{ slider, val }], { travelUm: () => 4000, stepMm: () => 0.1 });
   ok(val.attrs["aria-label"] === "Fires at, 1.82 mm" && val.attrs.role === "button", "the number button is named by the field and the value: " + val.attrs["aria-label"]);
+  label.textContent = "Slow press fires at";
+  watchers.forEach((o) => o.cb());
+  ok(val.attrs["aria-label"] === "Slow press fires at, 1.82 mm", "the name follows the field when the label changes and the number stays: " + val.attrs["aria-label"]);
   globalThis.document = hadDoc; globalThis.MutationObserver = hadObs;
 }
 

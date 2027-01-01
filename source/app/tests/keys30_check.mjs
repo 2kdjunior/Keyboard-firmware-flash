@@ -4,7 +4,7 @@
 //   node app/tests/keys30_check.mjs
 import { readFileSync } from "node:fs";
 import { createRecorder, evenly, without, readSteps, freeNodes, placeSteps, lengthMs } from "../macrorec.mjs";
-import { AK, NO_NODE, MACRO, encodeNode, decodeNode, encodeMacro, encodeTapDance, encodeTapHold, decodeAk } from "../protocol.mjs";
+import { AK, NO_NODE, MACRO, MACRO_DELAY_MAX, encodeNode, decodeNode, encodeMacro, encodeTapDance, encodeTapHold, decodeAk } from "../protocol.mjs";
 import { paletteFor, PALETTE, changesOf, newPresses } from "../remap.mjs";
 import { socdNext, sayOut, DEEPER_KEEP } from "../socdui.mjs";
 import { keycodeOf, keycodeName, catchKeys, ESC_HOLD_MS } from "../keycode.mjs";
@@ -28,6 +28,19 @@ ok(st.map((s) => (s.down ? "+" : "-") + s.kc + ":" + s.ms).join(" ") === `+${kc(
   "recorded: presses, releases and times; a long pause cut to 2 s; the held key let go: " + st.map((s) => s.ms).join());
 ok(without(st, 1).length === 4 && without(st, 2).length === 4 && without(st, 1).every((s) => s.kc !== kc("H")), "take a key out: press and release go together");
 ok(lengthMs(without(st, 1)) === lengthMs(st) && without(st, 1)[0].ms === 80 + 70 + 21, "take a key out: the keys that stay keep their times (" + without(st, 1).map((s) => s.ms).join() + ")");
+{
+  const long = [
+    { kc: kc("A"), down: true, ms: 8000 },
+    { kc: kc("B"), down: true, ms: 200 },
+    { kc: kc("B"), down: false, ms: 200 },
+    { kc: kc("A"), down: false, ms: 0 },
+  ];
+  const cut = without(long, 1);
+  ok(cut.length === 2 && cut[0].ms === MACRO_DELAY_MAX && cut.every((s) => s.ms <= MACRO_DELAY_MAX),
+    "take a key out: a combined wait stays within what one step can hold (" + cut.map((s) => s.ms).join() + ")");
+  const round = readSteps((() => { const raw = new Uint8Array(16); const w = placeSteps(cut, [0, 1]); for (const [first, b] of w.writes) raw.set(b, first * 4); return raw; })(), 0);
+  ok(round[0].ms === cut[0].ms, "and the saved macro keeps that same wait (" + round[0].ms + ")");
+}
 ok(lengthMs(evenly(st)) === 60 && evenly(st).at(-1).ms === 0, "Fast: 12 ms a step");
 const full = createRecorder(BOARD.keycodes);
 let no = null, n = 0;

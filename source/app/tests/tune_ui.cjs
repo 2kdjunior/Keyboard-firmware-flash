@@ -40,6 +40,25 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   await page.click("#discard");
   await until(() => !document.querySelector("#kb .unsaved"), null, 1000).catch(() => {});   // drawn on the next frame
   ok((await wOnPicture()) === was && !(await page.$("#kb .unsaved")), "Discard: the picture is back");
+  const named = async (val, field) => ((await page.getAttribute(val, "aria-label")) || "").startsWith((await page.textContent(field)).trim() + ", ");
+  ok(await named("#apv", "#aplabel"), "the number is named by the field: " + await page.getAttribute("#apv", "aria-label"));
+  const modeWas = await page.$eval("input[name=mode]:checked", (e) => e.value);
+  await page.click(`label.mode:has(input[value="${modeWas === "intent" ? "normal" : "intent"}"])`);
+  await until(() => {
+    const field = document.querySelector("#aplabel").textContent.trim();
+    return (document.querySelector("#apv").getAttribute("aria-label") || "").startsWith(field + ", ");
+  });
+  ok(await named("#apv", "#aplabel"), "the name follows the field when the press mode changes: " + await page.getAttribute("#apv", "aria-label"));
+  await page.click("#discard");
+  await until(() => !document.querySelector("#savebar").classList.contains("dirty"));
+  if (!(await page.isChecked("#rton"))) await page.click("#rton");
+  if (!(await page.isChecked("#rtsplit"))) await page.click("#rtsplit");
+  await until(() => {
+    const field = document.querySelector("#rtdlabel").textContent.trim();
+    return (document.querySelector("#rtdv").getAttribute("aria-label") || "").startsWith(field + ", ");
+  });
+  ok(await named("#rtdv", "#rtdlabel"), "split Rapid Trigger: the number is named by the new field: " + await page.getAttribute("#rtdv", "aria-label"));
+  if (await page.isVisible("#discard")) await page.click("#discard");
 
   // Try it: the pretend keyboard shows a slow press, a fast one, and one more without coming up
   const says = (re) => until((r) => new RegExp(r).test(document.querySelector("#tisay").textContent), re, 14000).then(() => true, () => false);

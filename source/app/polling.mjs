@@ -141,9 +141,17 @@ export function createPolling(ctx) {
       return refresh();
     }
     ctx.setBusy(false);
-    try { await ctx.reconnect(); }
-    catch (e) {
-      ctx.status(`The polling rate was saved, but the keyboard did not come back: ${e.message}`, "bad");
+    // reconnect() (connectSoul) returns without throwing when the keyboard does
+    // not show up, so a missing keyboard is not a thrown error
+    let why = "";
+    try {
+      await ctx.reconnect();
+      const back = ctx.getKb();
+      if (!back) why = "it did not show up";
+      else await readPollInfo(back);
+    } catch (e) { why = e.message; }
+    if (why) {
+      ctx.status(`The polling rate was saved, but the keyboard did not come back: ${why}`, "bad");
       await refresh().catch(() => {});
       return;
     }
