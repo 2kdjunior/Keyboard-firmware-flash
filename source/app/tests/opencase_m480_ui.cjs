@@ -79,10 +79,13 @@ const mock = () => {
   await p.waitForSelector("#ocm480save", { timeout: 30000 });
   const t = await p.textContent("#ocm480 .ocflow");
   ok(/M484SIDAE/.test(t) && /512 KB/.test(t) && /Not locked/.test(t) && !(await p.$("#ocm480install")), "B: identified (" + t.replace(/\s+/g, " ").slice(0, 80) + "), no install before a save");
-  await p.evaluate(() => { const d = window.__usb[0]; window.__hid.length = 0; window.__hid.push(d); });
+  await p.evaluate(() => { window.__hid.length = 0; window.__hid.push({ vendorId: 0xc251, productId: 0xf001, productName: "Generic CMSIS-DAP" }); });
   await p.click("#ocm480save");
-  await waitMsg("both reads match|bad|Two debug probes");
-  ok(!/Two debug probes/.test(await msg()), "B: the same probe listed by WebUSB and WebHID is still one probe");
+  await waitMsg("Two debug probes|both reads match|bad");
+  ok(/Two debug probes/.test(await msg()), "B: a USB probe and a HID probe with no serial number: nothing is saved");
+  await p.evaluate(() => { window.__hid.length = 0; document.querySelector("#ocm480 .ocmsg").className = "note ocmsg"; });
+  await p.click("#ocm480save");
+  await waitMsg("both reads match|bad");
   ok(/read twice, both reads match/.test(await msg()) && (await p.evaluate(() => window.__saved.some((s) => /^m480-[0-9A-F]{24}-512KB-.*\.bin$/.test(s.name) && s.size === 512 * 1024))), "B: whole chip read twice, kept and saved under its chip ID");
   await p.waitForSelector("#ocm480install");
   await p.click("#ocm480install");

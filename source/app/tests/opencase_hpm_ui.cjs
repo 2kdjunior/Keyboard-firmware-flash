@@ -136,6 +136,42 @@ const mock = () => {
     const list = JSON.parse(localStorage.getItem("soulhe-opencase-hpm-copy-shas") || "[]").filter((s) => s !== "ff".repeat(32));
     localStorage.setItem("soulhe-opencase-hpm-copy-shas", JSON.stringify(list));
   });
+  const goodCopy = await p.evaluate(() => localStorage.getItem("soulhe-opencase-hpm-copy"));
+  await p.evaluate(async () => {
+    const rec = JSON.parse(localStorage.getItem("soulhe-opencase-hpm-copy"));
+    const bin = atob(rec.b64), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    bytes[0] ^= 0xff;
+    const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((x) => x.toString(16).padStart(2, "0")).join("");
+    let t = ""; for (let i = 0; i < bytes.length; i += 0x8000) t += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const next = JSON.stringify({ ...rec, sha256: sha, b64: btoa(t) });
+    localStorage.setItem("soulhe-opencase-hpm-copy", next);
+    localStorage.setItem("soulhe-opencase-hpm-copy-" + rec.sha256, next);
+    localStorage.setItem("soulhe-opencase-hpm-copy-shas", JSON.stringify([rec.sha256]));
+  });
+  await p.reload();
+  await p.evaluate(() => { for (const id of ["moreways", "opencasefold"]) { const d = document.getElementById(id); if (d) d.open = true; } });
+  await p.waitForSelector("#ochpm h4");
+  await p.evaluate(async () => { const m = await import("/opencaseui.mjs"); window.__ui = m.createOpenCaseUI({ connectSoul: async () => { window.__handover++; } }); });
+  const stockBytes = await p.evaluate((raw) => {
+    const rec = JSON.parse(raw);
+    const bin = atob(rec.b64), stock = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) stock[i] = bin.charCodeAt(i);
+    window.__stock = stock;
+    return [...stock];
+  }, goodCopy);
+  await p.evaluate(async () => {
+    const H = await import("/hpmisp.mjs");
+    const soul = new Uint8Array(await (await fetch("/firmware/hpm/Soul-HPM-v1.22.0.bin")).arrayBuffer());
+    return window.__plug({ flash: H.buildInstallImage(soul, window.__stock) });
+  });
+  await p.evaluate(() => window.__ui.notice());
+  await p.waitForFunction(() => !!document.querySelector("#ochpmback"));
+  const stockName = "hpm5300-whole-chip-saved.bin";
+  const [hpmPick] = await Promise.all([p.waitForEvent("filechooser"), p.click("#ochpmback")]);
+  await hpmPick.setFiles({ name: stockName, mimeType: "application/octet-stream", buffer: Buffer.from(stockBytes) });
+  await waitMsg("back on|bad|another keyboard|set-up block");
+  ok(/saved copy is back on/.test(await msg()) && (await p.evaluate(() => window.__dev.mem.every((x, i) => x === window.__stock[i]))), "D: a kept copy that does not match this chip opens the file picker, and the saved file goes back");
   // E
   const writes = () => p.evaluate(() => window.__dev.log.filter((l) => l[0] === "write" && l[1] === 0x10000).length);
   await p.evaluate(async () => { const F = await import("/fake_hpmisp.mjs"); return window.__plug({ flash: F.makeStockFlash() }); });

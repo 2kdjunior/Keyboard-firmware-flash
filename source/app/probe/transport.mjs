@@ -17,16 +17,15 @@ export const PROBE_USB = [
 export const isProbeHid = (d) => /CMSIS-DAP/i.test(d.productName || "") || PROBE_USB.some((p) => p.vendorId === d.vendorId && p.productId === d.productId);
 export const isProbeUsb = (d) => PROBE_USB.some((p) => p.vendorId === d.vendorId && p.productId === d.productId) || /CMSIS-DAP/i.test(d.productName || "");
 
-// One physical probe can be listed by both WebUSB and WebHID. Count it once.
-// Two listings in the same API are two probes. One USB listing and one HID
-// listing are two only when the model or the serial numbers disagree.
+// One physical probe can be listed by both WebUSB and WebHID. Count it once
+// only when both listings carry the same serial number. WebHID does not give
+// a serial number, so one USB listing and one HID listing cannot be shown to
+// be the same probe and are treated as two.
 export function twoProbes(usb, hid) {
   if (usb.length > 1 || hid.length > 1) return true;
   if (!usb.length || !hid.length) return false;
   const u = usb[0], h = hid[0];
-  if (u.vendorId !== h.vendorId || u.productId !== h.productId) return true;
-  if (u.serialNumber && h.serialNumber && u.serialNumber !== h.serialNumber) return true;
-  return false;
+  return !(u.serialNumber && h.serialNumber && u.vendorId === h.vendorId && u.productId === h.productId && u.serialNumber === h.serialNumber);
 }
 
 export class ProbeGone extends Error {}

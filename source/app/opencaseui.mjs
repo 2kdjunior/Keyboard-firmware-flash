@@ -289,13 +289,22 @@ export function createOpenCaseUI(ctx = {}) {
     }
     const rec = recs[0];
     if (rec.sha256 && (await sha256(rec.bytes)) !== rec.sha256) return null;
-    return hpmCheckCopy(isp, rec.bytes);
+    try { return await hpmCheckCopy(isp, rec.bytes); }
+    catch (e) {
+      // The kept copy is not this chip's. The file picker can still offer the right one.
+      say("hpm", `${e.message} Pick the saved file instead.`);
+      return null;
+    }
   }
   async function hpmBack() {
     oneKeyboard((await navigator.hid.getDevices()).filter(isHpm), "in recovery mode");
     const isp = await hpmIsp();
     // Same session or later: the copy has to be this chip's, not another keyboard's
-    let copy = H.backup?.ok ? await hpmCheckCopy(isp, H.backup.flash) : null;
+    let copy = null;
+    if (H.backup?.ok) {
+      try { copy = await hpmCheckCopy(isp, H.backup.flash); }
+      catch (e) { say("hpm", `${e.message} Pick the saved file instead.`); }
+    }
     if (!copy) {
       try { copy = await hpmKeptCopy(isp); }
       catch (e) {

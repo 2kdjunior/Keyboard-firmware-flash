@@ -302,9 +302,10 @@ for (const name of ["rdp1", "rdp2-visible", "clone"]) {
 }
 {
   const probe = (serial) => ({ vendorId: 0x2e8a, productId: 0x000c, serialNumber: serial });
-  ok(!twoProbes([probe("A")], [probe("A")]), "one probe listed by both WebUSB and WebHID is one probe");
+  ok(!twoProbes([probe("A")], [probe("A")]), "one probe listed by both WebUSB and WebHID is one probe when both serial numbers match");
   ok(twoProbes([probe("A"), probe("B")], []), "two WebUSB probes are two");
   ok(twoProbes([probe("A")], [probe("B")]), "a WebUSB probe and a different WebHID probe are two");
+  ok(twoProbes([probe("A")], [{ vendorId: 0x2e8a, productId: 0x000c }]), "a WebUSB probe and a WebHID probe with no serial number are two");
   ok(!twoProbes([probe("")], []), "one WebUSB probe is one");
 }
 
