@@ -18,7 +18,7 @@ import { HPM_FILTERS } from "./hpmisp.mjs";
 import { flashNuvoton, hidIo, isIspLoader, checkStock as m480CheckStock, NUVOTON_VID, ISP_PIDS } from "./nuvoton.mjs";
 import { M480ProbeSession, parseM480CopyName } from "./probe/m480.mjs";
 import { PROBE_USB } from "./probe/transport.mjs";
-import { ch32vLook, ch32vCheckStock, ch32vInstall, ch32vRestore, hpmOpen, hpmBackup, hpmInstall, hpmCheckCopy, hpmRestore, HPM_SOUL, SOUL_VERSION } from "./opencase.mjs";
+import { ch32vLook, ch32vCheckStock, ch32vBindStock, ch32vUsbIds, parseWchStockName, ch32vInstall, ch32vRestore, hpmOpen, hpmBackup, hpmInstall, hpmCheckCopy, hpmRestore, HPM_SOUL, SOUL_VERSION } from "./opencase.mjs";
 
 export const M480_SOUL = { id: "soul-m480", file: `firmware/m480/Soul-M480-v${SOUL_VERSION}.bin` };
 const KEY = { wch: "soulhe-opencase-wch-stock", hpm: "soulhe-opencase-hpm-copy", m480: "soulhe-opencase-m480-copy", nuvo: "soulhe-opencase-m480-stock" };
@@ -26,6 +26,7 @@ const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
 const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 const HPM_FILE = KEY.hpm + "-file";   // the copy saved last did not fit in this program: its file name. The one kept here is older
+const HPM_SHAS = KEY.hpm + "-shas";   // other whole-chip copies kept by SHA-256, so a second keyboard does not wipe the first
 const read = (k) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v && v.b64 ? { ...v, bytes: unb64(v.b64) } : v; } catch { return null; } };
 const sha256 = async (b) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map((x) => x.toString(16).padStart(2, "0")).join("");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -133,21 +134,40 @@ export function createOpenCaseUI(ctx = {}) {
     W.dev = d;
     await wchLook();
   }
-  const wchStock = () => { const s = read(KEY.wch); return s && W.look && s.uid === W.look.config.uidText ? s : null; };
+  const wchKey = (uid) => `${KEY.wch}-${uid}`;
+  const wchStock = () => {
+    if (!W.look) return null;
+    const uid = W.look.config.uidText;
+    const s = read(wchKey(uid)) || read(KEY.wch);
+    return s && s.uid === uid ? s : null;
+  };
+  async function oneWch() {
+    if (!navigator.usb?.getDevices) return;
+    const list = (await navigator.usb.getDevices()).filter(isWchIsp);
+    if (list.length > 1) throw new Error("Two keyboards are in WCH's loader. Unplug the other one, so it is clear which one is meant. Nothing was written.");
+  }
   async function wchKeepStock() {
     const f = await pickFile();
     if (!f) return;
     const c = ch32vCheckStock(f.bytes, W.look.chip);
     if (!c.ok) throw new Error(`That file can't be the way back: ${c.errors[0]} Nothing was kept.`);
+    const prev = wchStock();
+    ch32vBindStock({ ...f, uid: W.look.config.uidText }, W.look.config, { previousIds: prev?.usbIds || null });
     const sha = await sha256(f.bytes);
-    const rec = { uid: W.look.config.uidText, chip: W.look.chip.name, name: f.name, size: f.bytes.length, sha256: sha, at: Date.now() };
-    const inPc = keep(KEY.wch, rec, f.bytes);
-    const where = await saveFile(`wch-${W.look.chip.name}-${rec.uid}-stock-${sha.slice(0, 8)}.bin`, f.bytes);
-    say("wch", `Stock file checked and kept${where ? ` (${where})` : ""}${inPc ? "" : " (on disk only: this PC's browser storage is full)"}: ${f.name}, ${f.bytes.length} bytes${c.warnings.length ? ". " + c.warnings[0] : ""}.`, "ok");
+    const usbIds = ch32vUsbIds(f.bytes);
+    const rec = { uid: W.look.config.uidText, chip: W.look.chip.name, name: f.name, size: f.bytes.length, sha256: sha, usbIds, at: Date.now() };
+    const inPc = keep(wchKey(rec.uid), rec, f.bytes);
+    try { localStorage.removeItem(KEY.wch); } catch { /* old one-slot copy */ }
+    const name = `wch-${W.look.chip.name}-${rec.uid}-stock-${sha.slice(0, 8)}.bin`;
+    const where = await saveFile(name, f.bytes);
+    kept({ where, inProgram: inPc, desktop: !!desktop(), name });
+    say("wch", `Stock file checked and kept for chip ID ${rec.uid}${usbIds.length ? `, USB ${usbIds.join(", ")}` : ""}${where ? ` (${where})` : ""}${inPc ? "" : " (on disk only: this PC's browser storage is full)"}: ${f.name}, ${f.bytes.length} bytes${c.warnings.length ? ". " + c.warnings[0] : ""}.`, "ok");
   }
   async function wchInstall() {
+    await oneWch();
     const st = wchStock();
     if (!st) throw new Error("Load the maker's whole-chip stock file first.");
+    if (st.sha256 && (await sha256(st.bytes)) !== st.sha256) throw new Error("The stock file kept in this program does not match its check number. Load it again. Nothing was written.");
     const { pick } = W.look;
     if (!window.confirm(`Install Soul CH32V ${SOUL_VERSION} (${pick.build.id}, ${pick.build.keys} keys)?\n\nThe chip's program is erased and Soul is written. The stock file you loaded (${st.name}) is the only way back: keep it safe. Nothing else on the chip changes.`)) return;
     progress("wch", true, 0, "Installing Soul CH32V");
@@ -160,15 +180,21 @@ export function createOpenCaseUI(ctx = {}) {
     await handOver("wch", `Soul CH32V (${r.build.id}) is written and checked. Unplug the keyboard, take the wire off BOOT0, and plug it back in: Soul starts and the key finder opens on this page.`);
   }
   async function wchRestore() {
+    await oneWch();
     let st = wchStock();
+    const keptIds = st?.usbIds || null;
+    if (st?.sha256 && (await sha256(st.bytes)) !== st.sha256) throw new Error("The stock file kept in this program does not match its check number. Load it again. Nothing was written.");
     if (!st) {
       const f = await pickFile();
       if (!f) return;
-      st = { name: f.name, bytes: f.bytes };
+      const named = parseWchStockName(f.name);
+      st = { name: f.name, bytes: f.bytes, uid: named?.uid, usbIds: keptIds };
+      ch32vBindStock(st, W.look.config, { previousIds: keptIds, needUid: !!named });
     }
-    if (!window.confirm(`Put the stock firmware back (${st.name})?\n\nThe chip's program is erased and the stock file is written.`)) return;
+    const ids = ch32vUsbIds(st.bytes);
+    if (!window.confirm(`Put the stock firmware back (${st.name})?\n\nChip ID ${W.look.config.uidText}${ids.length ? `, USB ${ids.join(", ")}` : ""}. The chip's program is erased and the stock file is written.`)) return;
     progress("wch", true, 0, "Writing the stock firmware");
-    await ch32vRestore(await wchIo(), { stock: st, progress: (f, t) => progress("wch", true, f, t || "Writing") });
+    await ch32vRestore(await wchIo(), { stock: { ...st, usbIds: keptIds || st.usbIds }, progress: (f, t) => progress("wch", true, f, t || "Writing") });
     W.dev = null; W.io = null; W.look = null;
     say("wch", "The stock firmware is back on and checked. Unplug the keyboard, take the wire off BOOT0 and plug it back in.", "ok");
   }
@@ -185,7 +211,7 @@ export function createOpenCaseUI(ctx = {}) {
     const b = L.blockers[0] || (!L.pick.build ? L.pick.why : null);
     flow.innerHTML = `<p><b>${esc(L.chip.name)}</b> (${esc(L.chip.family)}, ${L.chip.kb} KB flash${L.pick.ramKB ? `, set to ${L.pick.ramKB} KB of RAM` : ""}), loader ${esc(L.config.btver)}, chip ID ${esc(L.config.uidText)}.</p>
       ${b ? `<p class="note ocmsg bad">${esc(b)}</p>` : `<p class="note">${esc(L.pick.why)}</p>
-      <p><b class="n">1.</b> ${st ? `Stock file kept: ${esc(st.name)} (${st.size} bytes, ${esc(st.sha256.slice(0, 8))}).` : "Load the maker's whole-chip stock file for this keyboard."} <button id="ocwchstock">${st ? "Load another" : "Load the stock file…"}</button></p>
+      <p><b class="n">1.</b> ${st ? `Stock file kept for this chip ID: ${esc(st.name)} (${st.size} bytes, ${esc(st.sha256.slice(0, 8))}${st.usbIds?.length ? `, USB ${esc(st.usbIds.join(", "))}` : ""}).` : "Load the maker's whole-chip stock file for this keyboard."} <button id="ocwchstock">${st ? "Load another" : "Load the stock file…"}</button></p>
       ${st ? `<p><b class="n">2.</b> <button class="primary" id="ocwchinstall">Install Soul CH32V ${SOUL_VERSION}</button></p>
       <p><b class="n">3.</b> Way back: <button id="ocwchback">Put the stock firmware back</button></p>` : ""}`}`;
     if ($("wch", "#ocwchstock")) $("wch", "#ocwchstock").onclick = run("wch", wchKeepStock);
@@ -206,18 +232,31 @@ export function createOpenCaseUI(ctx = {}) {
   }
   async function hpmIsp() { if (!H.isp) H.isp = await hpmOpen(H.dev); return H.isp; }
   async function hpmSave() {
+    oneKeyboard((await navigator.hid.getDevices()).filter(isHpm), "in recovery mode");
     progress("hpm", true, 0, "Reading the whole chip (twice)");
     const backup = await hpmBackup(await hpmIsp(), { onProgress: (f) => progress("hpm", true, f, "Reading the whole chip (twice)") });
     const name = `hpm5300-whole-chip-${backup.sha256.slice(0, 8)}.bin`;
     const where = await saveFile(name, backup.flash);
     if (!backup.ok) { H.backup = backup; say("hpm", `Saved a copy (${where || name}), but Soul can't go on this chip: ${backup.refuse[0]}`, "bad"); return; }
-    const inPc = keep(KEY.hpm, { sha256: backup.sha256, name, at: Date.now() }, backup.flash);
+    const rec = { sha256: backup.sha256, name, at: Date.now() };
+    const bySha = keep(`${KEY.hpm}-${backup.sha256}`, rec, backup.flash);
+    const latest = keep(KEY.hpm, rec, backup.flash);
+    const inPc = bySha || latest;
+    if (bySha) {
+      try {
+        const list = JSON.parse(localStorage.getItem(HPM_SHAS) || "[]").filter((s) => s !== backup.sha256);
+        list.push(backup.sha256);
+        while (list.length > 3) localStorage.removeItem(`${KEY.hpm}-${list.shift()}`);
+        localStorage.setItem(HPM_SHAS, JSON.stringify(list));
+      } catch { /* full: the latest copy is still under KEY.hpm */ }
+    }
     kept({ where, inProgram: inPc, desktop: !!desktop(), name });   // throws: then there is nothing to install from
     try { inPc ? localStorage.removeItem(HPM_FILE) : localStorage.setItem(HPM_FILE, name); } catch { /* full: the question before a write still says it */ }
     H.backup = backup;
     say("hpm", `The whole chip (1 MB) was read twice, both reads match, and the copy is kept${where ? ` (${where})` : ""}${inPc ? "" : " (on disk only: this PC's browser storage is full)"}.`, "ok");
   }
   async function hpmGo() {
+    oneKeyboard((await navigator.hid.getDevices()).filter(isHpm), "in recovery mode");
     if (!window.confirm(`Install Soul HPM ${SOUL_VERSION}?\n\nFirst one blank test sector checks that the chip erases before it writes. Then the whole 1 MB is written with Soul and read back. The copy you just saved puts the stock firmware back.`)) return;
     const soul = await bundled(HPM_SOUL.file);
     if (!soul) throw new Error("The Soul HPM file is missing from this program. Nothing was written.");
@@ -226,17 +265,39 @@ export function createOpenCaseUI(ctx = {}) {
     await handOver("hpm", "Soul HPM is written and read back. Unplug the keyboard, take the wire off the BOOT pin, and plug it back in: Soul starts and the key finder opens on this page.");
   }
   const isHpm = (x) => HPM_FILTERS.some((f) => f.vendorId === x.vendorId && f.productId === x.productId);
+  async function hpmKeptCopy(isp) {
+    const tried = new Set();
+    const tryOne = async (rec) => {
+      if (!rec?.bytes || tried.has(rec.sha256 || rec.name)) return null;
+      tried.add(rec.sha256 || rec.name);
+      if (rec.sha256 && (await sha256(rec.bytes)) !== rec.sha256) return null;
+      try { return await hpmCheckCopy(isp, rec.bytes); } catch { return null; }
+    };
+    let found = await tryOne(read(KEY.hpm));
+    if (found) return found;
+    let shas = [];
+    try { shas = JSON.parse(localStorage.getItem(HPM_SHAS) || "[]"); } catch { /* none */ }
+    for (const sha of shas.slice().reverse()) {
+      found = await tryOne(read(`${KEY.hpm}-${sha}`));
+      if (found) return found;
+    }
+    return null;
+  }
   async function hpmBack() {
     oneKeyboard((await navigator.hid.getDevices()).filter(isHpm), "in recovery mode");
     const isp = await hpmIsp();
-    let copy = H.backup?.ok ? H.backup : null;
+    // Same session or later: the copy has to be this chip's, not another keyboard's
+    let copy = H.backup?.ok ? await hpmCheckCopy(isp, H.backup.flash) : null;
     if (!copy) {
-      const kept = read(KEY.hpm);
-      let bytes = kept?.bytes, last = null;
-      try { last = localStorage.getItem(HPM_FILE); } catch { /* none */ }
-      if (last) { bytes = null; say("hpm", `The copy saved last is only on disk. Pick the file ${last}.`); }
-      if (!bytes) { const f = await pickFile(); if (!f) return; bytes = f.bytes; }
-      copy = await hpmCheckCopy(isp, bytes);
+      copy = await hpmKeptCopy(isp);
+      if (!copy) {
+        let last = null;
+        try { last = localStorage.getItem(HPM_FILE); } catch { /* none */ }
+        if (last) say("hpm", `The copy saved last is only on disk. Pick the file ${last}.`);
+        const f = await pickFile();
+        if (!f) return;
+        copy = await hpmCheckCopy(isp, f.bytes);
+      }
     }
     if (!window.confirm("Put the saved copy back?\n\nOnly on the keyboard it was read from: the chip can't say which one it is in. The whole 1 MB is written and read back.")) return;
     progress("hpm", true, 0, "Putting the saved copy back");
@@ -251,11 +312,11 @@ export function createOpenCaseUI(ctx = {}) {
       <details class="tuck"><summary>What is checked before anything is written</summary><ul class="note"><li>Two full reads of the 1 MB flash must match.</li><li>A signed or encrypted stock firmware, or a flash that reads blank or all zeros, stops it.</li><li>One blank test sector must erase cleanly: otherwise neither Soul nor the copy could be written back.</li><li>After writing, everything is read back.</li></ul></details>`);
     $("hpm", ".ocfind").onclick = run("hpm", hpmFind);
     if (!H.dev) return;
-    const kept = read(KEY.hpm);
+    const keptCopy = read(KEY.hpm) || (() => { try { return JSON.parse(localStorage.getItem(HPM_SHAS) || "[]").length > 0; } catch { return false; } })();
     $("hpm", ".ocflow").innerHTML = `<p>HPM5300 in recovery mode.</p>
       <p><b class="n">1.</b> ${H.backup ? (H.backup.ok ? `Whole chip saved (${esc(H.backup.sha256.slice(0, 8))}).` : "Saved, but Soul can't go on this chip (above).") : "Save the whole chip."} <button id="ochpmsave">${H.backup ? "Save again" : "Save the whole chip"}</button></p>
       ${H.backup?.ok ? `<p><b class="n">2.</b> <button class="primary" id="ochpminstall">Install Soul HPM ${SOUL_VERSION}</button></p>` : ""}
-      ${H.backup?.ok || kept ? `<p><b class="n">3.</b> Way back: <button id="ochpmback">Put the saved copy back</button></p>` : `<p>Way back from Soul: <button id="ochpmback">Put a saved copy back…</button></p>`}`;
+      ${H.backup?.ok || keptCopy ? `<p><b class="n">3.</b> Way back: <button id="ochpmback">Put the saved copy back</button></p>` : `<p>Way back from Soul: <button id="ochpmback">Put a saved copy back…</button></p>`}`;
     $("hpm", "#ochpmsave").onclick = run("hpm", hpmSave);
     if ($("hpm", "#ochpminstall")) $("hpm", "#ochpminstall").onclick = run("hpm", hpmGo);
     $("hpm", "#ochpmback").onclick = run("hpm", hpmBack);
@@ -264,6 +325,7 @@ export function createOpenCaseUI(ctx = {}) {
   //------------------------------------------------------------------ M480
   const M = { probe: null, s: null, card: null, isp: null, ispInfo: null };
   async function m480Probe() {
+    await oneProbe();
     let d = null;
     if (navigator.usb) { try { d = await navigator.usb.requestDevice({ filters: PROBE_USB }); } catch { /* closed */ } }
     if (!d && navigator.hid) { try { d = (await navigator.hid.requestDevice({ filters: PROBE_USB }))?.[0] || null; } catch { /* closed */ } }
@@ -275,18 +337,30 @@ export function createOpenCaseUI(ctx = {}) {
     M.card = await M.s.identify();
     say("m480", M.card.verdictText, M.card.verdict === "soul" ? "" : M.card.verdict === "backup" ? "" : "bad");
   }
-  const m480Kept = () => { const c = read(KEY.m480); return c && M.card && c.uid === M.card.uid ? c : null; };
+  const m480Kept = () => {
+    if (!M.card) return null;
+    const c = read(`${KEY.m480}-${M.card.uid}`) || read(KEY.m480);
+    return c && c.uid === M.card.uid ? c : null;
+  };
+  async function oneProbe() {
+    const usb = navigator.usb?.getDevices ? (await navigator.usb.getDevices()).filter((d) => PROBE_USB.some((p) => p.vendorId === d.vendorId && p.productId === d.productId)) : [];
+    const hid = navigator.hid?.getDevices ? (await navigator.hid.getDevices()).filter((d) => /CMSIS-DAP/i.test(d.productName || "") || PROBE_USB.some((p) => p.vendorId === d.vendorId && p.productId === d.productId)) : [];
+    if (usb.length + hid.length > 1) throw new Error("Two debug probes are connected. Unplug the other one, so it is clear which keyboard is meant. Nothing was written.");
+  }
   async function m480Save() {
+    await oneProbe();
     progress("m480", true, 0, "Saving the whole chip");
     const copy = await M.s.save((f, t) => progress("m480", true, f, t));
     const where = await saveFile(copy.name, copy.bytes);
-    const inPc = keep(KEY.m480, { uid: copy.uid, name: copy.name, part: copy.part, sha256: copy.sha, config0: copy.config0, config1: copy.config1, at: Date.now() }, copy.bytes);
+    const rec = { uid: copy.uid, name: copy.name, part: copy.part, sha256: copy.sha, config0: copy.config0, config1: copy.config1, at: Date.now() };
+    const inPc = keep(`${KEY.m480}-${copy.uid}`, rec, copy.bytes) || keep(KEY.m480, rec, copy.bytes);
     try { kept({ where, inProgram: inPc, desktop: !!desktop(), name: copy.name }); } catch (e) { M.s.copy = null; throw e; }
     const dk = desktop();
     if (dk?.saveFirmware) await dk.saveFirmware("stock", copy.name.replace(/\.bin$/, "-ldrom.bin"), copy.ldrom).catch(() => {});
     say("m480", `The whole chip (${copy.apromKB} KB) was read twice, both reads match, and the copy is kept${where ? ` (${where})` : ""}${inPc ? "" : " (on disk only: this PC's browser storage is full)"}.`, "ok");
   }
   async function m480Go() {
+    await oneProbe();
     if (!window.confirm(`Install Soul M480 ${SOUL_VERSION}?\n\nThe first 256 KB of the chip's program memory are erased and Soul is written and read back. The LDROM and the chip's settings words are not touched. The copy you just saved puts the stock firmware back.`)) return;
     const soul = await bundled(M480_SOUL.file);
     if (!soul) throw new Error("The Soul M480 file is missing from this program. Nothing was written.");
@@ -295,7 +369,9 @@ export function createOpenCaseUI(ctx = {}) {
     await handOver("m480", "Soul M480 is written and read back, and the chip restarted. Keep the keyboard plugged in by its own cable (the probe can stay): Soul starts and the key finder opens on this page.");
   }
   async function m480Back() {
+    await oneProbe();
     let copy = m480Kept();
+    if (copy?.sha256 && (await sha256(copy.bytes)) !== copy.sha256) throw new Error("The copy kept in this program does not match its check number. Pick the saved file instead. Nothing was written.");
     if (!copy) {
       const f = await pickFile();
       if (!f) return;
@@ -322,6 +398,8 @@ export function createOpenCaseUI(ctx = {}) {
     if (!f) return;
     const c = m480CheckStock(f.bytes);
     if (!c.ok) throw new Error(`That file can't be the way back: ${c.errors[0]} Nothing was kept.`);
+    const prev = read(KEY.nuvo);
+    if (prev?.identity && c.identity && prev.identity !== c.identity) throw new Error(`That stock file is for another keyboard (${c.identity}). The file kept here is ${prev.identity}. Nothing was kept.`);
     const sha = await sha256(f.bytes);
     const where = await saveFile(`m480-loader-stock-${sha.slice(0, 8)}.bin`, f.bytes);
     // only this one is read when something is written: an older one would go on in its place
@@ -332,6 +410,7 @@ export function createOpenCaseUI(ctx = {}) {
   async function nuvoWrite(which) {
     const st = read(KEY.nuvo);
     if (!st) throw new Error("Load the maker's stock file first.");
+    if (st.sha256 && (await sha256(st.bytes)) !== st.sha256) throw new Error("The stock file kept in this program does not match its check number. Load it again. Nothing was written.");
     oneKeyboard((await navigator.hid.getDevices()).filter(isIspLoader), "in Nuvoton's loader");
     const soul = await bundled(M480_SOUL.file);
     if (!soul) throw new Error("The Soul M480 file is missing from this program. Nothing was written.");

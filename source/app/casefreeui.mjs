@@ -31,7 +31,7 @@ import {
   ml2StartVerdict, RY_VID, RY_OWN_VIDS, RY_BOOT_PID, RY_NORMAL_USAGE, RY_BOOT_USAGE, ryGetInfor, ryIspPrepare, ryEnterUpdater,
   ryParseInfor, ryBootIdIn, rySlice, ryUnpack, ryWrite, ryVerdict, sha256hex,
 } from "./casefree.mjs";
-import { newcomer, onlyOne } from "./safewrite.mjs";
+import { kept, newcomer, onlyOne } from "./safewrite.mjs";
 import { readRyPackage, matchRyPackage, MAX_FILE } from "./rypackage.mjs";
 import { ryModel } from "./ry_models.mjs";
 import { READY_MAPS } from "./at32maps.mjs";
@@ -88,6 +88,14 @@ export function createCaseFreeUI(ctx) {
       const v = JSON.parse(t);
       return { ...v, bytes: unb64(v.b64) };
     } catch { return null; }
+  }
+  // A saved copy that still matches its check number. A damaged copy is not a way back.
+  async function savedOk(vendor, id) {
+    const s = saved(vendor, id);
+    if (!s) return null;
+    if (s.sha && (await sha256hex(s.bytes)) !== s.sha)
+      throw new Error("The saved stock firmware does not match its check number. Save it again. Nothing was written.");
+    return s;
   }
   const keep = (vendor, id, bytes, meta) => keepStock(vendor, id, bytes, meta, desktop);
   const installed = () => { try { return JSON.parse(localStorage.getItem(INSTALLED) || "null"); } catch { return null; } };
@@ -288,7 +296,7 @@ export function createCaseFreeUI(ctx) {
 
   async function ml2Install(k) {
     const pid = ml2Pid(k);
-    const stock = saved(VENDOR.madlions, pid);
+    const stock = await savedOk(VENDOR.madlions, pid);
     if (!stock) throw new Error("Save this keyboard's stock firmware first: it is the way back.");
     parseStockV2(stock.bytes, pid);
     const soul = await soulFile(VENDOR.madlions, "setup");   // no key works yet: the one with the key finder
@@ -317,7 +325,7 @@ export function createCaseFreeUI(ctx) {
   // starts, it stays: the test build is a whole Soul AT32.
   async function ml2Test(k) {
     const pid = ml2Pid(k);
-    const stock = saved(VENDOR.madlions, pid);
+    const stock = await savedOk(VENDOR.madlions, pid);
     if (!stock) throw new Error("Save this keyboard's stock firmware first: it is the way back.");
     parseStockV2(stock.bytes, pid);
     const soul = await soulFile(VENDOR.madlions, "everyday", { f: FIRMWARE_ML2_TEST });
@@ -344,6 +352,9 @@ export function createCaseFreeUI(ctx) {
   }
 
   async function ml2PutBack(k, pid, image, version) {
+    const stock = saved(VENDOR.madlions, pid);
+    if (stock?.sha && (await sha256hex(stock.bytes)) !== stock.sha)
+      throw new Error("The saved stock firmware does not match its check number. Save it again. Nothing was written.");
     if (!confirm(`Put the stock MadLions firmware ${version || ""} back on the keyboard?`)) return;
     const title = "Putting the stock firmware back";
     ctx.flashShow(true, title, 0, "Switching the keyboard to update mode");
@@ -385,6 +396,10 @@ export function createCaseFreeUI(ctx) {
   // RongYuan's server (listed models), or a file matched to this model
   function ryStock(devId) {
     const s = saved(VENDOR.rongyuan, devId);
+    return s && (ryModel(devId)?.cloud || s.matchedBy) ? s : null;
+  }
+  async function ryStockOk(devId) {
+    const s = await savedOk(VENDOR.rongyuan, devId);
     return s && (ryModel(devId)?.cloud || s.matchedBy) ? s : null;
   }
   // The update mode a RongYuan keyboard comes back in: what its stock copy
@@ -475,7 +490,7 @@ export function createCaseFreeUI(ctx) {
   }
 
   async function ryInstall(k, devId, { oneWay = false } = {}) {
-    const stock = ryStock(devId);
+    const stock = await ryStockOk(devId);
     const v = ryVerdict(devId, { vid: k.vendorId, stock });
     const soul = await soulFile(VENDOR.rongyuan);
     if (oneWay) {
@@ -525,6 +540,8 @@ export function createCaseFreeUI(ctx) {
   }
 
   async function ryPutBack(stock, title = "Putting the stock firmware back", name = "") {
+    if (stock?.sha && (await sha256hex(stock.bytes)) !== stock.sha)
+      throw new Error("The saved stock firmware does not match its check number. Save it again. Nothing was written.");
     if (!confirm(`Put the stock RongYuan firmware ${stock.version || ""} back on the ${name || "keyboard"}?${name ? "\n\nOnly on this model: in update mode a keyboard can't say which one it is." : ""}`)) return;
     const boot = bootOf(stock);
     const up = await ryOpenUpdater(title, boot);
@@ -620,7 +637,7 @@ export function createCaseFreeUI(ctx) {
   async function soulBackToStock(kb, vendor) {
     const inst = installedFor(ctx.keyboard?.()?.id);
     if (!inst || inst.vendor !== vendor) throw new Error("This program has no record of which stock firmware goes back on this keyboard. Press Restart in update mode, then Install a firmware file there.");
-    const stock = saved(vendor, inst.id);
+    const stock = await savedOk(vendor, inst.id);
     if (!stock) throw new Error("The saved stock firmware is missing from this program. Press Restart in update mode, then Install a firmware file there.");
     const name = vendor === VENDOR.rongyuan ? ryName(inst.id) : "";
     if (!confirm(`Put the stock firmware back${name ? ` on the ${name}` : ""}?\n\nSoul's wiring and settings are wiped first, so the stock firmware starts clean.`)) return;
@@ -662,7 +679,16 @@ export function createCaseFreeUI(ctx) {
     const a = await read(0), b = await read(1);
     if (a.some((x, i) => x !== b[i])) throw new Error("Two reads of the chip came back different. Nothing was saved.");
     const name = `AT32-soul-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.bin`;
-    const where = desktop?.saveFirmware ? await desktop.saveFirmware("stock", name, a).catch(() => "") : "";
+    let where = "";
+    if (desktop?.saveFirmware) where = await desktop.saveFirmware("stock", name, a).catch(() => "");
+    else {
+      const u = document.createElement("a");
+      u.href = URL.createObjectURL(new Blob([a]));
+      u.download = name;
+      u.click();
+      where = name;
+    }
+    kept({ where, inProgram: false, desktop: !!desktop, name });
     status(`Saved the whole chip (256 KB, read twice and matched)${where ? ` in ${where}` : ""}. It holds the maker's bootloader and the key calibration; the stock program itself was replaced by Soul.`, "ok");
   }
 

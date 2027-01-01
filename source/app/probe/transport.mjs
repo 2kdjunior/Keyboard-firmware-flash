@@ -52,11 +52,12 @@ export class UsbTransport {
 
 // CMSIS-DAP v1: WebHID, one output report per command, one input report back
 export class HidTransport {
-  constructor(device) { this.dev = device; this.packetSize = 64; this.kind = "CMSIS-DAP v1 (HID)"; this.waiting = null; }
+  constructor(device, { timeoutMs = 3000 } = {}) { this.dev = device; this.packetSize = 64; this.kind = "CMSIS-DAP v1 (HID)"; this.waiting = null; this.stale = 0; this.timeoutMs = timeoutMs; }
   async open() {
     const d = this.dev;
     if (!d.opened) await d.open();
     this.onReport = (e) => {
+      if (this.stale) { this.stale--; return; }
       const w = this.waiting; this.waiting = null;
       w?.(new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength));
     };
@@ -67,7 +68,7 @@ export class HidTransport {
     out.set(cmd.subarray(0, this.packetSize));
     const reply = new Promise((res, rej) => {
       this.waiting = res;
-      setTimeout(() => { if (this.waiting === res) { this.waiting = null; rej(new ProbeGone("The probe did not answer.")); } }, 3000);
+      setTimeout(() => { if (this.waiting === res) { this.waiting = null; this.stale++; rej(new ProbeGone("The probe did not answer.")); } }, this.timeoutMs);
     });
     await this.dev.sendReport(0, out);
     return reply;

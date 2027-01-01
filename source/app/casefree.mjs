@@ -111,7 +111,8 @@ export function checkSoulVendorImage(bytes, vendor) {
   if (vendor === VENDOR.rongyuan && !hasRyHeader(b)) throw new Error("This Soul AT32 file is not the RongYuan build.");
   if (b.length % 4 || b.length < hdr + 0x400) throw new Error("This Soul AT32 file is cut short.");
   const sp = le32(b, hdr), reset = le32(b, hdr + 4);
-  if (sp < 0x20000000 || sp > 0x20018000 || (reset & 1) !== 1 || reset < app || reset >= app + b.length)
+  const imageEnd = vendor === VENDOR.rongyuan ? RY_BASE + b.length : app + b.length;
+  if (sp < 0x20000000 || sp > 0x20018000 || (reset & 1) !== 1 || reset < app || reset >= imageEnd)
     throw new Error("This Soul AT32 file does not start where the maker's updater starts a program.");
   // soul_image follows the vector table (fw/linker/at32f405-soul-vendor.ld)
   for (let o = hdr + 0x100; o < hdr + 0x400; o += 4) {
@@ -284,7 +285,7 @@ export function rySlice(image) {
   while (n > 0x200 && s[n - 1] === 0xff) n--;
   s = s.subarray(0, (n + 3) & ~3);
   const sp = le32(s, 0x200), reset = le32(s, 0x204);
-  if (sp < 0x20000000 || sp > 0x20020000 || (reset & 1) !== 1 || reset < RY_APP || reset >= RY_END)
+  if (sp < 0x20000000 || sp > AT32F405_RAM_TOP || (reset & 1) !== 1 || reset < RY_APP || reset >= RY_END)
     throw new Error("This RongYuan image does not start like a keyboard program. Nothing was written.");
   return s;
 }

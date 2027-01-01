@@ -14,7 +14,10 @@ import { ryModel, RY_MODELS } from "../ry_models.mjs";
 let n = 0, fails = 0;
 const ok = (c, m) => { n++; if (!c) { fails++; console.log("FAIL", m); } };
 const root = new URL("../../", import.meta.url).pathname;
-const [ml2Path = `${root}build/soul-at32-ml2/soul-at32-ml2.bin`, ryPath = `${root}build/soul-at32-ry/soul-at32-ry.bin`] = process.argv.slice(2);
+const bundled = (rel, fallback) => existsSync(rel) ? rel : fallback;
+const [ml2Arg, ryArg] = process.argv.slice(2);
+const ml2Path = ml2Arg || bundled(`${root}build/soul-at32-ml2/soul-at32-ml2.bin`, `${root}app/firmware/soul-at32/Soul-AT32-ML2-v1.22.0.bin`);
+const ryPath = ryArg || bundled(`${root}build/soul-at32-ry/soul-at32-ry.bin`, `${root}app/firmware/soul-at32/Soul-AT32-RY-v1.22.0.bin`);
 const ML2 = new Uint8Array(readFileSync(ml2Path)), RY = new Uint8Array(readFileSync(ryPath));
 const throws = (f) => { try { f(); return false; } catch { return true; } };
 const throwsA = async (f) => { try { await f(); return false; } catch { return true; } };
@@ -124,9 +127,15 @@ for (const at of [0x300, ML2.length >> 1, ML2.length - 4]) {
   ok(throws(() => cf.checkSoulVendorImage(b, cf.VENDOR.madlions)), `one bit changed at ${at.toString(16)} refused`);
 }
 ok(throws(() => cf.checkSoulVendorImage(ML2.subarray(0, ML2.length - 4), cf.VENDOR.madlions)), "cut-short file refused");
-const universal = new Uint8Array(readFileSync(`${root}build/soul-at32/firmware.bin`));
+const universalPath = bundled(`${root}build/soul-at32/firmware.bin`, `${root}app/firmware/soul-at32/Soul-AT32-v1.22.0.bin`);
+const universal = new Uint8Array(readFileSync(universalPath));
 ok(throws(() => cf.checkSoulVendorImage(universal, cf.VENDOR.madlions)), "the universal (recovery-mode) build is refused for an updater");
 ok(cf.rySlice(RY).length <= RY.length && cf.rySlice(RY)[0] === 0x41, "Soul RY file is a valid RongYuan slice");
+{
+  const past = RY.slice();
+  new DataView(past.buffer, past.byteOffset, past.byteLength).setUint32(0x204, (0x08005000 + RY.length) | 1, true);
+  ok(throws(() => cf.checkSoulVendorImage(past, cf.VENDOR.rongyuan)), "Soul RY reset at the end of the file (past the program start window): refused");
+}
 
 // The CRC agrees with the firmware's own C code (fw/src/soul_rescue.c)
 {
@@ -304,6 +313,8 @@ function stockImage({ base = 0x08010000, sp = 0x20018000, consts = AT32F405, len
   ok(throws(() => cf.rySlice(dongle)), "dongle image refused");
   const badVec = fake.slice(); new DataView(badVec.buffer).setUint32(0x204, 0x08030001, true);
   ok(throws(() => cf.rySlice(badVec)), "program start outside the updater's area refused");
+  const hiRy = fake.slice(); new DataView(hiRy.buffer).setUint32(0x200, 0x20020000, true);
+  ok(throws(() => cf.rySlice(hiRy)), "stack above the AT32F405's 96 KB of RAM: refused");
   // a real stock image, when this machine has one (never in the repo)
   const real = "/tmp/research/monsgeek-akko-linux/firmwares/2679-v402/firmware_2679_v402.bin";
   if (existsSync(real)) {

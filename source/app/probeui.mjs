@@ -112,16 +112,23 @@ NRST (Pico GP1, optional) ───  NRST
     const t = meta && localStorage.getItem(copyKey(uid));
     return t ? { ...meta, bytes: unb64(t) } : null;
   }
+  async function oneProbe() {
+    const usb = navigator.usb?.getDevices ? (await navigator.usb.getDevices()).filter(isProbeUsb) : [];
+    const hid = navigator.hid?.getDevices ? (await navigator.hid.getDevices()).filter(isProbeHid) : [];
+    if (usb.length + hid.length > 1) throw new Error("Two debug probes are connected. Unplug the other one, so it is clear which keyboard is meant. Nothing was written.");
+  }
 
   async function connect(hid) {
     let dev = null;
     if (hid) {
       if (!("hid" in navigator)) throw new Error("This browser has no WebHID. Use the Soul HE program, Chrome or Edge.");
       const known = (await navigator.hid.getDevices()).filter(isProbeHid);
+      if (known.length > 1) throw new Error("Two debug probes are connected. Unplug the other one, so it is clear which keyboard is meant.");
       dev = known[0] || (await navigator.hid.requestDevice({ filters: [...PROBE_USB.map(({ vendorId, productId }) => ({ vendorId, productId })), { usagePage: 0xff00 }] }).catch(() => []))[0];
     } else {
       if (!("usb" in navigator)) throw new Error("This browser has no WebUSB. Use the Soul HE program, Chrome or Edge.");
       const known = (await navigator.usb.getDevices()).filter(isProbeUsb);
+      if (known.length > 1) throw new Error("Two debug probes are connected. Unplug the other one, so it is clear which keyboard is meant.");
       dev = known[0] || await navigator.usb.requestDevice({ filters: PROBE_USB.map(({ vendorId, productId }) => ({ vendorId, productId })) }).catch(() => null);
     }
     if (!dev) { say("No probe picked. Is it plugged in?"); return; }
@@ -187,6 +194,7 @@ NRST (Pico GP1, optional) ───  NRST
   }
 
   async function save() {
+    await oneProbe();
     say("Saving the whole chip: the keyboard pauses while it is read twice.");
     const copy = await session.save((f, pass) => { bar(f); say(`Reading ${pass} of 2: ${Math.round(((f - (pass - 1) / 2) * 2) * 100)}%`); });
     let where = "";
@@ -199,6 +207,7 @@ NRST (Pico GP1, optional) ───  NRST
   }
 
   async function install() {
+    await oneProbe();
     const c = session.card;
     // (Soul AT32: no key works yet, so the file with the key finder. The page puts the full one on after)
     const { bytes: fw } = await readPart(c.soul === "v1" ? V1_FILE : FIRMWARE_AT32, "setup", { desktop });
@@ -214,6 +223,7 @@ NRST (Pico GP1, optional) ───  NRST
   // bootloader. How Soul goes back to the maker's updater later is said first;
   // the last resort (selfErase) only when the owner ticks it.
   async function installAny(answer = null) {
+    await oneProbe();
     const selfErase = answer?.selfErase === true;
     const plan = await session.planAny({ selfErase });
     if (plan.soul.back === "none" && !answer) {
@@ -239,6 +249,7 @@ NRST (Pico GP1, optional) ───  NRST
   }
 
   async function restore(from) {
+    await oneProbe();
     const c = session.card;
     let copy = null;
     if (from === "file") {
@@ -249,6 +260,7 @@ NRST (Pico GP1, optional) ───  NRST
       copy = { bytes: f.bytes, uid: meta.uid, name: f.name, sha: await sha256(f.bytes) };
     } else copy = session.copy || stored(c.uid);
     if (!copy) throw new Error("No saved copy of this chip.");
+    if (copy.sha && (await sha256(copy.bytes)) !== copy.sha) throw new Error("The copy kept in this program does not match its check number. Pick the saved file instead. Nothing was written.");
     session.checkCopy(copy);
     if (!confirm(`Put this copy back on the chip?\n\n${copy.name}\n\nEverything on the chip now is erased and replaced, then checked.`)) return;
     await session.restore(copy, (f, what) => { bar(f); say(`${what}: ${Math.round(f * 100)}%`); });

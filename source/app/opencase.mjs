@@ -24,10 +24,12 @@
 // Foundation, either version 3 of the License, or (at your option) any later
 // version. See <https://www.gnu.org/licenses/>.
 import { WchIsp, checkImage, wayBackRecord } from "./wchisp.mjs";
+import { usbDescriptorsIn } from "./dfu.mjs";
 import { HpmIsp, Refused, MEM, FLASH_SIZE, backupStock, installSoul as hpmInstallSoul, restoreStock as hpmRestoreStock, checkStock as hpmCheckStock, checkSoulImage, parseImage } from "./hpmisp.mjs";
 
 export const SOUL_VERSION = "1.22.0";
 const hex = (v, n = 8) => "0x" + (v >>> 0).toString(16).toUpperCase().padStart(n, "0");
+const hex4 = (v) => (v >>> 0).toString(16).toUpperCase().padStart(4, "0");
 const le16 = (b, o) => b[o] | (b[o + 1] << 8);
 const le32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
 const sameBytes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -108,21 +110,57 @@ export async function ch32vLook(io) {
 // Check a stock file for this chip (the way back). -> wchisp checkImage result
 export const ch32vCheckStock = (bytes, chip) => checkImage(bytes, chip, { kind: "stock" });
 
+// USB identity inside a whole-chip file, Soul's own ID left out. [] when the
+// file carries none: then only the chip ID can bind it.
+export function ch32vUsbIds(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const ids = [];
+  for (const u of usbDescriptorsIn(b, 0, Math.min(b.length, 0x40000))) {
+    if (u.vid === 0x1209 && u.pid === 0x0001) continue;
+    const id = `${hex4(u.vid)}:${hex4(u.pid)}`;
+    if (!ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+// wch-<chip>-<UID>-stock-<sha8>.bin: the UID is how a saved file is matched
+export function parseWchStockName(name) {
+  const m = /^wch-.+-([0-9A-F]{2}(?:-[0-9A-F]{2}){7})-stock-[0-9A-F]{8}\.bin$/i.exec(String(name || ""));
+  return m ? { uid: m[1].toUpperCase() } : null;
+}
+
+// Bind a stock file to this chip. The loader cannot read flash back, so the
+// file has to be the one kept for this chip ID, and when the file carries a
+// USB identity that disagrees with the one already kept for this chip, it is
+// another keyboard's file. stock.uid, or the UID in a saved file name, must
+// match when either is present. needUid: an install keeps the file first.
+export function ch32vBindStock(stock, config, { previousIds = null, needUid = false } = {}) {
+  const uid = (stock?.uid || parseWchStockName(stock?.name)?.uid || "").toUpperCase() || null;
+  const here = String(config?.uidText || "").toUpperCase();
+  if (needUid && !uid) throw Object.assign(new Error("This stock file is not tied to this chip. Load it while this chip is connected, so the file is kept under its ID. Nothing was erased or written."), { needStock: true });
+  if (uid && uid !== here) throw Object.assign(new Error(`That stock file is for another chip (ID ${uid}, this one is ${here}). Nothing was erased or written.`), { needStock: true });
+  const usbIds = ch32vUsbIds(stock.bytes);
+  if (previousIds?.length && usbIds.length && !usbIds.some((id) => previousIds.includes(id)))
+    throw Object.assign(new Error(`That stock file is for another keyboard (USB ${usbIds.join(", ")}). This chip's kept file is USB ${previousIds.join(", ")}. Nothing was erased or written.`), { needStock: true });
+  return { uid: uid || here, usbIds };
+}
+
 // Install: stock file first, then the chip, its locks, its RAM, the Soul
 // file; the way-back record is handed to onRecord (and awaited) before the
 // first erase. loadBuild(build) -> bytes of that build's file.
 export async function ch32vInstall(io, { stock, loadBuild, progress = () => {}, onRecord = async () => {} } = {}) {
   if (!stock?.bytes) throw Object.assign(new Error("Load the maker's whole-chip stock file for this keyboard first. WCH's loader cannot read the chip back, so that file is the only way back. Nothing was erased or written."), { needStock: true });
-  const { isp, chip, blockers, pick } = await ch32vLook(io);
+  const { isp, chip, config, blockers, pick } = await ch32vLook(io);
   if (blockers.length) throw Object.assign(new Error(blockers[0]), { blocked: true });
   if (!pick.build) throw Object.assign(new Error(pick.why), { blocked: true });
   const sc = ch32vCheckStock(stock.bytes, chip);
   if (!sc.ok) throw Object.assign(new Error(`The stock file can't be the way back: ${sc.errors[0]} Nothing was erased or written.`), { needStock: true });
+  const bind = ch32vBindStock(stock, config, { previousIds: stock.usbIds || null, needUid: true });
   const soul = await loadBuild(pick.build);
   if (!soul) throw new Error(`The ${pick.build.id} file is missing from this program. Nothing was erased or written.`);
   const so = checkCh32vSoul(soul, pick.build, chip);
   if (!so.ok) throw new Error(`The Soul file did not pass its checks: ${so.errors[0]} Nothing was erased or written.`);
-  const record = { ...(await wayBackRecord(isp, { name: stock.name, check: sc })), build: pick.build.id, ramKB: pick.ramKB };
+  const record = { ...(await wayBackRecord(isp, { name: stock.name, check: sc })), build: pick.build.id, ramKB: pick.ramKB, usbIds: bind.usbIds };
   await onRecord(record);
   await isp.write(so.check.bytes, { progress, label: "Soul", eraseBytes: Math.min(CH32V_SOUL_END, chip.kb * 1024) });
   return { chip, build: pick.build, record };
@@ -138,6 +176,7 @@ export async function ch32vRestore(io, { stock, progress = () => {} } = {}) {
   if (b.length) throw new Error(b[0]);
   const sc = ch32vCheckStock(stock.bytes, isp.chip);
   if (!sc.ok) throw new Error(`The stock file did not pass its checks: ${sc.errors[0]} Nothing was erased or written.`);
+  ch32vBindStock(stock, isp.config, { previousIds: stock.usbIds || null, needUid: !!(stock.uid || parseWchStockName(stock.name)) });
   await isp.write(sc.bytes, { progress, label: "the stock file", eraseBytes: isp.chip.family === "CH32V30x" ? Math.min(CH32V_SOUL_END, isp.chip.kb * 1024) : 0 });
   return { chip: isp.chip };
 }
