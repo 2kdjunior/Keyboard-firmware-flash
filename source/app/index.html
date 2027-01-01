@@ -657,17 +657,32 @@ const keyName = (k) => { const c = (keymap[0] || BOARD.defaultKeymap[0])[k]; ret
 
 // The same key in words, for a screen reader: "Comma", "Right shift"
 const sayKey = (k) => { const c = (keymap[0] || BOARD.defaultKeymap[0])[k], t = (kcName.get(c) || "").replace(/^KC_|^SP_/, "").replace(/_/g, " ").toLowerCase(); return c > 1 && t ? t[0].toUpperCase() + t.slice(1) : keyName(k); };
+// The Actuation numbers a key is showing: saved, or the change that is not saved yet
+function seenKey(k) {
+  const h = page === "keys" ? heldOf(k) : null;
+  if (!h || !act[k] || !soul[k]) return { a: act[k], s: soul[k], pending: false };
+  return { a: h.act, s: { ...soul[k], ...h.soul }, pending: true };
+}
+// The two numbers on the cap. An Intent key shows the slow point while that point is the unsaved change.
+function capNumbers(k) {
+  const now = keyNumbers(k, act[k], soul[k]);
+  const seen = seenKey(k);
+  if (!seen.pending) return now;
+  const w = keyNumbers(k, seen.a, seen.s);
+  if (w.sub === now.sub && seen.a.point !== act[k].point) w.sub = mmText(seen.a.point, travelUm);
+  return w;
+}
 // What a screen reader hears on a key: its name, the numbers on the cap, and whether it is picked
 function sayKeyFull(k) {
   const bits = [sayKey(k)];
   if (page === "keys" && act[k] && soul[k]) {
-    const dirtyHere = !!heldOf(k);
-    const n = dirtyHere ? (() => { const x = edits(k); return keyNumbers(k, x.act, x.soul); })() : keyNumbers(k, act[k], soul[k]);
+    const n = capNumbers(k);
     bits.push(`fires at ${n.sub} mm`);
     if (n.sub2) bits.push(`Rapid Trigger ${n.sub2} mm`);
     if (n.m === "intent") bits.push("Intent Trigger");
     else if (n.m === "ultra") bits.push("Ultra Click");
     else if (n.m === "lp") bits.push("Lowest point mode");
+    if (seenKey(k).pending) bits.push("not saved yet");
   } else if (page === "keymap") bits.push(label((keymap[+$("layer")?.value || 0] || [])[k]) || keyName(k));
   if (sel.has(k)) bits.push("picked");
   return bits.join(", ");
@@ -728,8 +743,9 @@ function pressOf(k) {
 const rtOf = (k) => !!(act[k] && act[k].rtDown);
 
 function keyTitle(k) {
-  const p = pressOf(k), a = act[k], s = soul[k];
+  const seen = seenKey(k), a = seen.a, s = seen.s;
   if (!a || !s) return keyName(k);
+  const p = lowestOn() ? "lp" : s.ultra ? "ultra" : s.intent ? "intent" : "normal";
   const lines = [keyName(k)];
   if (p === "lp") {
     const l = lp.keys[k] || {};
@@ -752,6 +768,7 @@ function keyTitle(k) {
   const f = fullPressOf(k);
   if (f) lines.push(`Full press (from ${mm(f.depth)}) adds ${label(f.adds)}`);
   lines.push(s.keyPrint ? (kpState.recording ? "Key Print is recording it now" : "Key Print will watch it when you record") : "Key Print ignores it");
+  if (seen.pending) lines.push("Not saved yet");
   return lines.join("\n");
 }
 
@@ -841,14 +858,12 @@ function paintPreview() {
     for (let k = 0; k < act.length; k++) {
       const d = keyEls[k];
       if (!d || !soul[k] || (!edited.has(k) && !d.classList.contains("unsaved"))) continue;
-      const now = keyNumbers(k, act[k], soul[k]), next = edited.has(k) ? edits(k) : null, w = next ? keyNumbers(k, next.act, next.soul) : now;
+      const now = keyNumbers(k, act[k], soul[k]), w = edited.has(k) ? capNumbers(k) : now;
       for (const m of ["intent", "ultra", "lp"]) d.classList.toggle("m-" + m, w.m === m);
       d.classList.toggle("m-rt", w.rt);
-      // The slow point isn't on the cap of an Intent key: show it while you move it
-      if (next && w.sub === now.sub && next.act.point !== act[k].point) w.sub = mmText(next.act.point, travelUm);
       d.classList.toggle("unsaved", w.sub !== now.sub || w.sub2 !== now.sub2 || w.m !== now.m);
       d.querySelector(".sub").textContent = w.sub; d.querySelector(".sub2").textContent = w.sub2;
-      d.setAttribute("aria-label", sayKeyFull(k));
+      d.title = keyTitle(k); d.setAttribute("aria-label", sayKeyFull(k));
     }
   });
 }
@@ -1039,7 +1054,7 @@ $("rtd").addEventListener("input", () => { if (!filling && !$("rtsplit").checked
 $("rtsplit").addEventListener("change", () => { showMode(); if (!$("rtsplit").checked && $("rtu").value !== $("rtd").value) $("rtd").dispatchEvent(new Event("input")); });
 // Unsaved Actuation edits stay when another key or profile is picked. They
 // belong to the profile and keys they were made for, until Save or Discard.
-let held = null;   // { profile, touched, byKey: Map(k, edits) }
+let held = null;   // { profile, byKey: Map(k, edits) }
 const heldOf = (k) => (held && held.profile === profile ? held.byKey.get(k) : null);
 function showHeldBar() {
   const n = held?.byKey.size || 0, all = n === act.length;
@@ -1056,8 +1071,7 @@ function dirty() {
   }
   editNo++;
   if (!kb || !act.length) return showHeldBar();
-  if (!held) held = { profile, touched: new Set(), byKey: new Map() };
-  held.touched = new Set(touched);
+  if (!held) held = { profile, byKey: new Map() };
   for (const k of targets()) held.byKey.set(k, editsFromSliders(k));
   showHeldBar();
 }
@@ -1117,7 +1131,8 @@ function fillKeyPanel(keep = false) {
   $("keystitle").textContent = !sel.size ? "Actuation, every key" : sel.size === 1 ? `Actuation, ${keyName(k)}` : `Actuation, ${sel.size} keys`;
   if (k === undefined) { showMode(); if (!held) clean(); else showHeldBar(); return; }
   const heldHere = held && held.profile === profile;
-  if (heldHere) touched.clear(), held.touched.forEach((id) => touched.add(id));
+  // A new selection starts a new edit. Fields touched on the last keys stay in held, and are not applied again here.
+  if (!keep) touched.clear();
   const srcA = (x) => heldOf(x)?.act || act[x], srcS = (x) => (heldOf(x) ? { ...soul[x], ...heldOf(x).soul } : soul[x]);
   const modeOf = (x) => { const s = srcS(x); return s.ultra ? "ultra" : s.intent ? "intent" : "normal"; };
   const rtOn = (x) => !!srcA(x).rtDown;
@@ -1127,7 +1142,7 @@ function fillKeyPanel(keep = false) {
   if (!keep || !touched.has("rton")) $("rton").checked = rtOn(k);
   filling = true;
   for (const id of Object.keys(FIELDS)) {
-    if (keep && touched.has(id) && !heldHere) continue;
+    if (keep && touched.has(id)) continue;
     const v = field(id, k), same = keys.every((x) => field(id, x) === v || ((id === "rtd" || id === "rtu") && !rtOn(x)));
     if (typeof v === "boolean") $(id).checked = v;
     else { $(id).max = Math.max(+$(id).dataset.max, v); $(id).value = v; $(id).dispatchEvent(new Event("input")); }
@@ -1143,10 +1158,13 @@ function fillKeyPanel(keep = false) {
   paintRanges();
   rtPlusUi?.paint();   // (after what was touched is known again)
 }
-// Key k's settings with what you changed on the page, not saved yet
+// Key k's settings with what you changed on the page, not saved yet.
+// A key that already has an unsaved edit keeps that edit, and only the fields touched now are applied on top.
 function editsFromSliders(k) {
-  const at = (id, old) => (touched.has(id) ? +$(id).value : old), a = act[k], s = soul[k];
-  const mode = touched.has("mode") ? document.querySelector("input[name=mode]:checked").value : ownMode(k), rt = touched.has("rton") ? $("rton").checked : rtOf(k);
+  const base = heldOf(k), a = base?.act || act[k], s = base ? { ...soul[k], ...base.soul } : soul[k];
+  const at = (id, old) => (touched.has(id) ? +$(id).value : old);
+  const mode = touched.has("mode") ? document.querySelector("input[name=mode]:checked").value : (s.ultra ? "ultra" : s.intent ? "intent" : "normal");
+  const rt = touched.has("rton") ? $("rton").checked : !!a.rtDown;
   return { act: { point: at("ap", a.point), rtDown: rt ? at("rtd", a.rtDown || +$("rtd").value) : 0, rtUp: rt ? at("rtu", a.rtUp || a.rtDown || +$("rtu").value) : 0,
       continuous: rt && mode === "normal" && (touched.has("cont") ? $("cont").checked : !!a.continuous) },
     soul: { intent: mode === "intent", ultra: mode === "ultra", keyPrint: touched.has("kp") ? $("kp").checked : s.keyPrint, topDz: at("tdz", s.topDz),
@@ -1187,8 +1205,9 @@ $("savekeys").addEventListener("click", () => save(async () => {
     if (other) status(`Saved, but the keyboard kept its own number on ${other} key${other > 1 ? "s" : ""}. The picture shows what it has now.`);
     else status(`Saved ${keys.length} key${keys.length > 1 ? "s" : ""} in profile ${writeProf + 1}.${newer() ? " What you changed after that is not saved yet: press Save again." : ""}`, newer() ? "" : "ok");
   } catch (e) {
-    status(wrote ? `Sent, but not checked: ${goneWords(e)}. Look at the keys, or press Save again.` : `Not saved: ${goneWords(e)}.${kb && touched.size ? " Your change is still here: press Save again." : ""}`, "bad");
-    if (touched.size && (kb || !wrote)) { editNo--; dirty(); $("savebar").classList.add("dirty"); }   // (nothing touched: other keys were picked meanwhile)
+    status(wrote ? `Sent, but not checked: ${goneWords(e)}. Look at the keys, or press Save again.` : `Not saved: ${goneWords(e)}.${kb && held ? " Your change is still here: press Save again." : ""}`, "bad");
+    // Keep the keys already held. Do not snapshot the keys picked now: a failed save must not mark them changed.
+    if (held && (kb || !wrote)) showHeldBar();
     // Part of it may be on the keyboard: read what it has, and leave the change open to save again
     try { const a = await kb.actuations(profile), s = await kb.soulKeys(profile); act = a; soul = s; paintKeys(); } catch { /* gone: read again when it is back */ }
   } finally { savingNo = -1; }
@@ -2961,7 +2980,7 @@ f208.push(desk); checks.push(desk); pageWatchers.push((name) => desk.page(name))
 // 4.0: Rapid Trigger + on Actuation (rtplus.mjs). rtOn: Rapid Trigger as the page has it for a key, saved or not
 import { createRtPlus } from "./rtplus.mjs";
 rtPlusUi = createRtPlus(Object.create(ctx208, { rtOn: { value: (k) => (touched.has("rton") && targets().includes(k) ? $("rton").checked : rtOf(k)) },
-  picked: { value: () => (sel.size ? targets().filter((k) => act[k] && soul[k]) : []) }, unsaved: { value: () => touched.has("rtp") } }));
+  picked: { value: () => (sel.size ? targets().filter((k) => act[k] && soul[k]) : []) }, unsaved: { value: () => touched.has("rtp") || !!(held && held.profile === profile && [...held.byKey].some(([k, e]) => !!e.soul.rtPlus !== !!soul[k]?.rtPlus)) } }));
 f208.push(rtPlusUi); pageWatchers.push(() => rtPlusUi.paint());
 // 4.0: how much the floor under a key gives, reads only (pressurecheck.mjs, Test page)
 import { createPressureCheck } from "./pressurecheck.mjs";
@@ -3444,7 +3463,9 @@ $("pretend").addEventListener("click", async () => { const q = new URLSearchPara
   const as = q.has("board") ? (await import("./ui/boards.mjs")).UI_BOARDS[q.get("board")] : null;
   pretendAs = as ? q.get("board") + (q.has("nopicture") ? " 2" : "") : "";   // &nopicture: a name this program does not know
   // ?options=0x1044: the pretend keyboard's saved options (tests read them back with window.pretendOptions())
-  pretendKb = fakeKeyboard({ ...(as && { board: { name: pretendAs, numKeys: as.numKeys, keymap: as.defaultKeymap, pairs: as.pairs } }), fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100, tournament: +q.get("tournament") || 0, tourProfiles: +q.get("tourprofiles") || 0, options: q.has("options") ? parseInt(q.get("options")) & 0xffff : undefined, rtSlots: +q.get("rtslots") || undefined, rtStiff: q.get("rtstiff") === "0" ? false : undefined });
+  const rawPretend = fakeKeyboard({ ...(as && { board: { name: pretendAs, numKeys: as.numKeys, keymap: as.defaultKeymap, pairs: as.pairs } }), fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100, tournament: +q.get("tournament") || 0, tourProfiles: +q.get("tourprofiles") || 0, options: q.has("options") ? parseInt(q.get("options")) & 0xffff : undefined, rtSlots: +q.get("rtslots") || undefined, rtStiff: q.get("rtstiff") === "0" ? false : undefined });
+  // page tests can hold or refuse one command: window.__pretendGate(out, raw)
+  pretendKb = Object.assign(async (out) => (window.__pretendGate ? window.__pretendGate(out, rawPretend) : rawPretend(out)), rawPretend);
   window.pretendKeyboard = pretendKb; // page tests press its keyboard-only keys (fnKey)
   window.pretendOptions = () => pretendKb.options();
   start(pretendKb, true).catch((e) => status(e.message, "bad")); });

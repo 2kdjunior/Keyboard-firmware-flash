@@ -194,6 +194,11 @@ function focused() {
     for (const k of ["ArrowDown", "ArrowRight", "ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]) { await key(k); way.push(await name()); }
     ok(way.join() === "Escape,Tab,Q,W,S,A,Q", `${at}: the arrow keys walk over the picture: ${way.join(" ")}`);
     ok(/fires at/.test(await on(() => document.activeElement?.getAttribute("aria-label") || "")), `${at}: a key's name includes the numbers on the cap`);
+    await page.evaluate(() => { const ap = document.querySelector("#ap"); ap.value = 80; ap.dispatchEvent(new Event("input", { bubbles: true })); });
+    await page.waitForTimeout(80);
+    ok(await on(() => { const d = document.activeElement; const sub = d?.querySelector?.(".sub")?.textContent || ""; const name = d?.getAttribute("aria-label") || ""; return !!sub && name.includes(sub) && /not saved yet/.test(name); }), `${at}: an unsaved Actuation change is in the key's name, with the number on the cap`);
+    await page.click("#discard"); await page.waitForTimeout(80);
+    await page.focus("#kb .k[tabindex='0']");
     await key("ArrowRight"); await key("Enter");
     ok(/1 key picked: W/.test(await page.textContent("#selinfo")), `${at}: Enter picks the key: ${await page.textContent("#selinfo")}`);
     await key("Tab"); await key("Shift+Tab");

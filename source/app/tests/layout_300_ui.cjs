@@ -88,6 +88,10 @@ const WITH_PICTURE = ["keys", "keymap", "socd", "extras", "bygame", "light", "li
   await slide(page, "#ap", 80);
   ok(/68 keys changed/.test((await page.textContent("#savenote"))), "moving the depth: " + (await page.textContent("#savenote")));
   ok((await page.textContent("#glsaved")) === "Not saved yet", "top bar: Not saved yet");
+  await page.waitForTimeout(80);
+  const pending = await (await cap(page, "W")).evaluate((d) => ({ title: d.title, aria: d.getAttribute("aria-label"), sub: d.querySelector(".sub").textContent }));
+  ok(/Not saved yet/.test(pending.title) && pending.title.includes(pending.sub), "unsaved: the key title follows the number on the cap: " + pending.title.split("\n").slice(-2).join(" / "));
+  ok(pending.aria.includes(pending.sub) && /not saved yet/.test(pending.aria), "unsaved: the key name follows the number on the cap: " + pending.aria);
   await page.click("#savekeys"); await said(page, /Saved 68 keys/);
   const w2 = await (await cap(page, "W")).getAttribute("title"), q2 = await (await cap(page, "Q")).getAttribute("title");
   const rt = (t) => t.split("\n").filter((l) => /Rapid|press again|lets? go/i.test(l)).join();
@@ -97,6 +101,36 @@ const WITH_PICTURE = ["keys", "keymap", "socd", "extras", "bygame", "light", "li
   await (await cap(page, "W")).click();
   ok(await page.$eval("#savebar", (e) => e.classList.contains("dirty")) && (await page.textContent("#glsaved")) === "Not saved yet", "picking another key keeps the unsaved Actuation change");
   await page.click("#discard");
+  await page.click('[data-sel="none"]');
+
+  // A later edit on another key must not copy the earlier field, and a failed save must not mark the keys picked during it
+  const only = async (name) => { await page.click('[data-sel="none"]'); await (await cap(page, name)).click(); };
+  const line = async (name, re) => ((await (await cap(page, name)).getAttribute("title")) || "").split("\n").find((l) => re.test(l)) || "";
+  await only("W");
+  const wSlow = await line("W", /Slow press|Actuation point/), wRt = await line("W", /Rapid Trigger/);
+  const qSlow = await line("Q", /Slow press|Actuation point/), qRt = await line("Q", /Rapid Trigger/);
+  await slide(page, "#ap", 50);
+  await page.waitForTimeout(80);
+  const wHeld = await line("W", /Slow press|Actuation point/);
+  await only("Q");
+  await slide(page, "#rtd", 40);
+  await page.waitForTimeout(80);
+  ok(wHeld !== wSlow && (await line("W", /Slow press|Actuation point/)) === wHeld && (await line("W", /Rapid Trigger/)) === wRt, "W keeps its own unsaved depth after Q is edited: " + (await line("W", /Slow press|Actuation point/)));
+  ok((await line("Q", /Slow press|Actuation point/)) === qSlow && (await line("Q", /Rapid Trigger/)) !== qRt, "Q takes only the Rapid Trigger change: " + (await (await cap(page, "Q")).getAttribute("title")).split("\n").slice(1, 4).join(" / "));
+  await page.click("#savekeys"); await said(page, /Saved 2 keys/);
+  ok((await line("W", /Slow press|Actuation point/)) === wHeld && (await line("Q", /Slow press|Actuation point/)) === qSlow, "Save writes W's depth and leaves Q's depth");
+  await only("W");
+  await slide(page, "#ap", 90);
+  await page.evaluate(async () => { const { CMD } = await import("/protocol.mjs"); window.__pretendGate = async (out, raw) => { if (out[0] === CMD.SET_ACTUATION_MAP) { await new Promise((r) => { window.__saveGo = r; }); throw new Error("The device is busy."); } return raw(out); }; });
+  await page.click("#savekeys");
+  await page.waitForFunction(() => typeof window.__saveGo === "function");
+  await only("Q");
+  await page.evaluate(() => window.__saveGo());
+  await said(page, /Not saved/);
+  ok(/1 key changed/.test(await page.textContent("#savenote")), "a failed save keeps only the key that was edited: " + (await page.textContent("#savenote")));
+  await page.evaluate(() => { window.__pretendGate = null; });
+  await page.click("#savekeys"); await said(page, /Saved 1 key/);
+  ok((await line("Q", /Slow press|Actuation point/)) === qSlow, "the key picked during the failed save is not written");
   await page.click('[data-sel="none"]');
 
   // Lights dirty: the top bar says so, and the Actuation save bar stays on other pages
