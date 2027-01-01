@@ -162,7 +162,7 @@ export function match(d) {
 export function makeIo(device, { waitMs = 15, gapMs = 100, settleMs = 2000, log = [] } = {}) {
   const state = { family: null, cols: null, level: "no", profiles: 0 };
   const send = guarded(policy(state), (b) => device.sendFeatureReport(0, b), log);
-  const get = async () => { const r = view(await device.receiveFeatureReport(0)); return r.length > REPORT && r[0] === 0 ? r.subarray(1, REPORT + 1) : r.subarray(0, REPORT); };
+  const get = async () => { const r = view(await device.receiveFeatureReport(0)); const p = r.length > REPORT && r[0] === 0 ? r.subarray(1, REPORT + 1) : r.subarray(0, REPORT); if (p.length < REPORT) throw new Error("The keyboard's settings read was cut short. Nothing was changed."); return p; };
   const io = {
     state, log, waitMs, gapMs, settleMs,
     async ask(bytes, { echo = true } = {}) {

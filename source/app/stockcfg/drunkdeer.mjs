@@ -84,6 +84,7 @@ export function makeIo(device, { timeoutMs = 2000, settleMs = 100, log = [], sto
       await send(pack(bytes));
       const r = await recv((x) => x[0] === bytes[0]);
       if (!r) throw new Error("The keyboard did not answer. Close DrunkDeer's own page and try again.");
+      if (r.length < REPORT) throw new Error("The keyboard's settings read was cut short. Nothing was changed.");
       return r;
     },
     async table(kind) {
@@ -93,7 +94,7 @@ export function makeIo(device, { timeoutMs = 2000, settleMs = 100, log = [], sto
       // a chunk that did not come, or came twice, is an error, never a guess
       for (let n = 0; n < 5; n++) {
         const r = await recv((x) => x[0] === 0xfd && x[1] === reply);
-        if (!r || r[2] > 4 || out[r[2] * 30] !== null) throw new Error("The keyboard did not send its settings.");
+        if (!r || r.length < REPORT || r[2] > 4 || out[r[2] * 30] !== null) throw new Error("The keyboard did not send its settings.");
         for (let i = 0; i < 30 && r[2] * 30 + i < KEYS; i++) out[r[2] * 30 + i] = (r[3 + 2 * i] | (r[4 + 2 * i] << 8)) / 200;
       }
       return out;

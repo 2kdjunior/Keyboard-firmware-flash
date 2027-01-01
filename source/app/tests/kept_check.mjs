@@ -11,6 +11,7 @@ import { UI_BOARDS } from "../ui/boards.mjs";
 import { layoutOf } from "../kbid.mjs";
 import * as S from "../share.mjs";
 import { createAutoBackup, fileName, readName, tooMany, isWrite, sameSettings, untouched } from "../autobackup.mjs";
+import { readStock, looksRight, stockToSoul } from "../stock.mjs";
 import { createRequire } from "node:module";
 
 let fails = 0;
@@ -169,6 +170,106 @@ ok(isWrite(CMD.SET_ACTUATION_MAP, [0]) && isWrite(CMD.QSTOP, [0, 1, 3, 40]) && !
   const had = tries; ok((await kept.before("reset")) === false && tries === had, "no answer for the macros: not kept, and no half copy is saved");
   kb.macros = macros; ok((await kept.before("reset")) === true, "it answers again: kept");
   ctx.kb = null; ok((await kept.before("update")) === null, "no keyboard open: nothing to keep, which is not a failure");
+}
+ok(same(tooMany([...Array(5).keys()].map((i) => fileName("K", "x", "auto", new Date(2026, 0, 1, 0, 0, i))), 3).length, 2), "in a browser the newest three of a kind stay");
+
+{ // browser storage: last three, write the new copy before dropping an old one, same-second names, one copy at a time
+  const store = new Map();
+  const storage = {
+    get length() { return store.size; },
+    key(i) { return [...store.keys()][i]; },
+    getItem(k) { return store.has(k) ? store.get(k) : null; },
+    setItem(k, v) { if (storage.full && !store.has(k) && store.size >= storage.cap) throw new Error("full"); store.set(k, String(v)); },
+    cap: 99,
+    removeItem(k) { store.delete(k); },
+    full: false,
+  };
+  globalThis.window = { localStorage: storage };
+  globalThis.localStorage = storage;
+  const kb = new Keyboard(fakeKeyboard(), 68), els = { backbar: { classList: { add() { els.asked = false; }, remove() { els.asked = true; } } }, backtext: { textContent: "" }, backgo: { dataset: {} } };
+  const ctx = { $: (id) => els[id] || { classList: { add() {}, remove() {} }, dataset: {} }, desktop: null, pretend: true, kb, kbId: "page", kbName: "K", BOARD, N: 68, travelUm: 4000, gameKeys: true, v208: true, echoGuard: true, proof: true, numProfiles: 4 };
+  const kept = createAutoBackup(ctx, { wait: { quiet: 20, first: 5, again: 40 } });
+  const names = () => [...store.keys()].filter((k) => k.startsWith("soulhe-kept-")).map((k) => k.slice("soulhe-kept-".length));
+  const wait = async (f) => { for (let i = 0; i < 400 && !f(); i++) await new Promise((r) => setTimeout(r, 10)); return f(); };
+  await kept.connect();
+  ok(await wait(() => names().length === 1), "browser: a first copy is kept");
+  for (let i = 0; i < 4; i++) { await kb.setKey(0, 0, 3, 5 + i); ok(await kept.before("update"), "browser: copy " + (i + 2)); }
+  ok(names().filter((n) => n.endsWith("_auto.json")).length <= 3 && names().filter((n) => n.endsWith("_update.json")).length === 3, "browser: the newest three of each kind stay", names().join(" "));
+  const before = names().slice();
+  storage.cap = store.size; storage.full = true;
+  await kb.setKey(0, 0, 3, 12);
+  const failed = await kept.before("reset");
+  ok(failed === true && names().length >= before.length - 1 && names().some((n) => n.endsWith("_reset.json")), "browser: a full store drops only a copy that would go anyway, then keeps the new one", names().join(" "));
+  storage.full = false; storage.cap = 99;
+  const a = kept.before("update"), b = kept.before("reset");
+  ok(await a && await b, "two copies at once both finish");
+  const sameSec = names().filter((n) => /_update\.json$/.test(n) || /_reset\.json$/.test(n));
+  ok(new Set(sameSec).size === sameSec.length && sameSec.length >= 2, "two copies close together keep different names", sameSec.join(" "));
+
+  // lights only: a reset asks; changing lights yourself does not
+  store.clear(); storage.full = false;
+  const kb2 = new Keyboard(fakeKeyboard(), 68);
+  ctx.kb = kb2; ctx.kbId = "lights";
+  const kept2 = createAutoBackup(ctx, { wait: { quiet: 20, first: 5, again: 40 } });
+  els.asked = false;
+  await kept2.connect();
+  ok(await wait(() => names().length === 1), "lights: factory copy kept");
+  await kb2.setRgb({ effect: 2, hue: 10, sat: 20, val: 30, speed: 40, range: 255 });
+  ok(await kept2.before("update"), "lights: the copy with your lights is kept");
+  els.asked = false;
+  await kept2.connect();
+  await new Promise((r) => setTimeout(r, 800));
+  ok(!els.asked, "lights changed, not reset: no question about defaults");
+  // a trip away and back: a new keyboard object, already at the defaults, as a re-plug is
+  ctx.kb = new Keyboard(fakeKeyboard(), 68);
+  els.asked = false;
+  await kept2.connect();
+  ok(await wait(() => els.asked) && /back at its defaults/.test(els.backtext.textContent), "lights back at the defaults: asked to put yours back", els.backtext.textContent);
+
+  // first seen with your lights: no factory snapshot, a later reset still asks
+  store.clear(); storage.full = false;
+  const kb3 = new Keyboard(fakeKeyboard(), 68);
+  await kb3.setRgb({ effect: 2, hue: 10, sat: 20, val: 30, speed: 40, range: 255 });
+  ctx.kb = kb3; ctx.kbId = "lights-first";
+  const kept3 = createAutoBackup(ctx, { wait: { quiet: 20, first: 5, again: 40 } });
+  els.asked = false;
+  await kept3.connect();
+  ok(await wait(() => names().length === 1), "lights first: a copy of your lights is kept");
+  ctx.kb = new Keyboard(fakeKeyboard(), 68);
+  els.asked = false;
+  await kept3.connect();
+  ok(await wait(() => els.asked) && /back at its defaults/.test(els.backtext.textContent), "first seen with your lights, then back at the defaults: still asked", els.backtext.textContent);
+}
+
+{ // MadLions stock reads: a cut-short answer is not treated as settings
+  const slots = BOARD.stockSlot;
+  const full = async (pkt) => {
+    const r = new Uint8Array(32); r.set(pkt.slice(0, 8));
+    if (pkt[0] === 0x01) { r[2] = 9; return r; }
+    if (pkt[0] === 0x02 && pkt[1] === 0x04) { r[2] = 1; return r; }
+    if (pkt[0] === 0x02 && pkt[1] === 0x96 && pkt[2] === 0x0d) { for (let i = 0; i < pkt[7]; i++) r[9 + i * 2] = 200; return r; }
+    if (pkt[0] === 0x02 && pkt[1] === 0x96 && pkt[2] === 0x0e) return r;
+    if (pkt[0] === 0x02 && pkt[1] === 0x96 && pkt[2] === 0x0b) { r[4] = 20; r[6] = 20; return r; }
+    if (pkt[0] === 0x02 && pkt[1] === 0x96 && pkt[2] === 0x20) { r[7] = 0; return r; }
+    if (pkt[0] === 0x12) { for (let i = 0; i < pkt[3]; i++) r[4 + i] = i % 2 ? 4 : 0; return r; }
+    return r;
+  };
+  const raw = await readStock(full);
+  ok(looksRight(raw, slots), "a full MadLions settings read looks right");
+  const cut = (kind) => async (pkt) => {
+    const r = await full(pkt);
+    if (kind === "map" && pkt[0] === 0x12 && ((pkt[1] << 8) | pkt[2]) > 0) return r.subarray(0, 8);
+    if (kind === "ak" && pkt[0] === 0x02 && pkt[2] === 0x20 && pkt[7] === 0) { const s = r.slice(); s[7] = 2; return s.subarray(0, 14); }
+    return r;
+  };
+  let threw = false; try { await readStock(cut("map")); } catch { threw = true; }
+  ok(threw, "a cut-short key map read is refused");
+  threw = false; try { await readStock(cut("ak")); } catch { threw = true; }
+  ok(threw, "a cut-short advanced-key read is refused");
+  const bad = { ...raw, keymap: raw.keymap.map((l) => l.slice()), advanced: [{ index: 0, mode: 2, key1: NaN, key2: NaN, layer: undefined }] };
+  bad.keymap[0][2] = NaN;
+  ok(!looksRight(bad, slots), "nonsense keys or advanced keys do not look right");
+  ok(stockToSoul({ ...raw, advanced: [{ index: 0, mode: 2, key1: NaN, key2: 1, layer: 0 }] }, BOARD, 4000).socd.length === 0, "a damaged SOCD pair is left out, not written as NaN");
 }
 console.log(fails ? `${fails} FAILED` : "all ok");
 process.exit(fails ? 1 : 0);

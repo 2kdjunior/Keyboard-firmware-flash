@@ -107,10 +107,12 @@ const mock = (kind) => {
     ok(await p.evaluate(() => { const c = window.__kb.cols[0]; return (c[7][31] & 0x7f) === 7 && (c[7][33] & 0x7f) === 7 && c[9][31] === 33 && c[9][33] === 31; }), "A: Snap Tap on A / D written as a pair");
     await p.selectOption("#scpoll", "500"); await idle(p);
     ok(await p.evaluate(() => window.__kb.pollingCode === 4), "A: polling rate 500 Hz written");
+    await p.selectOption("#scprof", { value: "1" }); await idle(p);
+    ok(await p.evaluate(() => window.__kb.profile === 1) && !!(await p.$("#scundo")), "A: profile switch is kept for Undo");
     // Undo
     await click(p, "#scundo");
     ok(/Undo done/.test(await p.textContent("#scmsg")), "A: Undo done");
-    ok(await p.evaluate(() => JSON.stringify(window.__kb.cols[0]) === window.__flash0 && window.__kb.pollingCode === 3), "A: every column and the polling rate back byte for byte");
+    ok(await p.evaluate(() => JSON.stringify(window.__kb.cols[0]) === window.__flash0 && window.__kb.pollingCode === 3 && window.__kb.profile === 0), "A: every column, the polling rate and the profile back");
     ok(await p.evaluate(() => window.__kb.bad.length === 0 && window.__kb.harmed.length === 0), "A: no unknown or dangerous command reached the keyboard");
     ok(await p.evaluate(() => window.__kb.sent.every((b) => [0x8f, 0x83, 0x84, 0x8a, 0xe5, 0x65, 0x03, 0x04].includes(b[0]))), "A: only identify and settings commands were sent");
     // The Home card
@@ -191,6 +193,60 @@ const mock = (kind) => {
     await p.waitForSelector("#stockcfgcard button"); await p.click("#stockcfgcard button"); await p.waitForSelector("#sckeys button");
     const hid = await p.$$eval("#sckeys button", (d) => d.filter((e) => { const r = e.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest("button") !== e; }).map((e) => e.title));
     ok(!hid.length && (await p.$$("#sckeys button")).length === 61, `B2. Caps set to Ctrl in the maker's app: no key hidden under another ${hid}`);
+    await p.close();
+  }
+  { // two look-alike keyboards: nothing is written
+    const p = await b.newPage({ viewport: { width: 1180, height: 1400 } });
+    p.errs = [];
+    p.on("pageerror", (e) => p.errs.push(String(e)));
+    await p.addInitScript(() => {
+      const L = { connect: [], disconnect: [] };
+      const hid = [];
+      Object.defineProperty(navigator, "hid", { value: { getDevices: async () => hid, requestDevice: async () => hid, addEventListener: (t, f) => L[t] && L[t].push(f) } });
+      window.confirm = () => true;
+      window.__stockcfgFast = true;
+      window.__ready = (async () => {
+        const F = await import("/stockcfg/fake_drunkdeer.mjs");
+        const a = new F.FakeDrunkDeer(), b = new F.FakeDrunkDeer();
+        hid.push(a.asHid(), b.asHid());
+        window.__a = a; window.__b = b;
+        L.connect.forEach((f) => f({ device: hid[0] }));
+      })();
+    });
+    await p.goto(URL);
+    await p.evaluate(() => window.__ready);
+    await p.evaluate(() => import("/stockcfgui.mjs").then((m) => m.renderStockcfg()));
+    await p.waitForSelector("#stockcfgcard");
+    ok(/Two keyboards/.test(await p.textContent("#stockcfgcard")) && !(await p.$("#scread")), "two look-alike keyboards: asked to unplug one, nothing read");
+    ok(await p.evaluate(() => window.__a.sent.length === 0 && window.__b.sent.length === 0), "two look-alike keyboards: nothing sent");
+    await p.close();
+  }
+  { // two different stock keyboards: still only one at a time
+    const p = await b.newPage({ viewport: { width: 1180, height: 1400 } });
+    p.errs = [];
+    p.on("pageerror", (e) => p.errs.push(String(e)));
+    await p.addInitScript(() => {
+      const L = { connect: [], disconnect: [] };
+      const hid = [];
+      Object.defineProperty(navigator, "hid", { value: { getDevices: async () => hid, requestDevice: async () => hid, addEventListener: (t, f) => L[t] && L[t].push(f) } });
+      window.confirm = () => true;
+      window.__stockcfgFast = true;
+      window.__ready = (async () => {
+        const D = await import("/stockcfg/fake_drunkdeer.mjs");
+        const M = await import("/stockcfg/fake_madlions.mjs");
+        const a = new D.FakeDrunkDeer(), b = new M.FakeMadLions();
+        hid.push(a.asHid(), b.asHid());
+        window.__a = a; window.__b = b;
+        L.connect.forEach((f) => f({ device: hid[0] }));
+      })();
+    });
+    await p.goto(URL);
+    await p.evaluate(() => window.__ready);
+    await p.evaluate(() => import("/stockcfgui.mjs").then((m) => m.renderStockcfg()));
+    await p.waitForSelector("#stockcfgcard");
+    ok(/Two keyboards/.test(await p.textContent("#stockcfgcard")) && !(await p.$("#scread")), "two different stock keyboards: asked to unplug one, nothing read");
+    ok(await p.evaluate(() => window.__a.sent.length === 0 && window.__b.sent.length === 0), "two different stock keyboards: nothing sent");
+    await p.close();
   }
   await b.close();
   console.log(process.exitCode ? "SOME FAILED" : "all ok");

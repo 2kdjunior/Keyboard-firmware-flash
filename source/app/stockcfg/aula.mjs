@@ -64,16 +64,17 @@ export function makeIo(device, { timeoutMs = 600, gapMs = 20, settleMs = 300, lo
   device.addEventListener?.("inputreport", (e) => {
     const r = view(e.data);
     const p = r[0] === 0 && r.length > REPORT ? r.subarray(1) : r;
-    if (waiting && p[0] === IN && p[1] === waiting.cmd) { const w = waiting; waiting = null; w.resolve(p.slice()); }
+    if (waiting && p[0] === IN && p[1] === waiting.cmd && p[3] === waiting.lo && p[4] === waiting.hi) { const w = waiting; waiting = null; w.resolve(p.slice()); }
   });
   const one = async (pkt) => {
     for (let tries = 0; tries < 3; tries++) {
       const got = new Promise((resolve) => {
-        waiting = { cmd: pkt[1], resolve };
+        waiting = { cmd: pkt[1], lo: pkt[3], hi: pkt[4], resolve };
         setTimeout(() => { if (waiting?.resolve === resolve) { waiting = null; resolve(null); } }, timeoutMs);
       });
       await send(pkt);
       const r = await got;
+      if (r && r.length < REPORT) throw new Error("The keyboard's settings read was cut short. Nothing was changed.");
       if (r) return r;
     }
     throw new Error(`The keyboard did not answer command ${pkt[1]}.`);
@@ -90,6 +91,7 @@ export function makeIo(device, { timeoutMs = 600, gapMs = 20, settleMs = 300, lo
         p.set([OUT, cmd, len, addr & 255, addr >> 8, 0, w === n - 1 ? 1 : 0, 0]);
         if (data) p.set(data.subarray(addr, addr + len), HEADER);
         const r = await one(p);
+        if (r.length < HEADER + len) throw new Error("The keyboard's settings read was cut short. Nothing was changed.");
         out.push(...r.subarray(HEADER, HEADER + len));
         if (data) await sleep(gapMs);
       }

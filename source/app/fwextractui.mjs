@@ -224,7 +224,7 @@ export function createFirmwareFinder(box, { desktop = window.soulDesktop || null
   }
   async function save(im) {
     const name = fileName(im);
-    if (desktop?.saveFirmware && im.file.length <= 1 << 20) {
+    if (desktop?.saveFirmware && im.file.length <= 4 << 20) {
       const where = await desktop.saveFirmware("stock", name, im.file);
       say(`Saved ${name} in ${where}. Nothing was sent to the keyboard.`, "ok");
     } else { download(name, im.file); say(`Saved ${name} to your downloads. Nothing was sent to the keyboard.`, "ok"); }

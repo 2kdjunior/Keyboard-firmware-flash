@@ -50,7 +50,7 @@ function check(bytes, name) {
 
 async function saveStock(name, bytes) {
   const dk = desktop();
-  if (dk?.saveFirmware && /^[\w.-]{1,100}\.bin$/.test(name) && bytes.length <= 1 << 20) return dk.saveFirmware("stock", name, bytes);
+  if (dk?.saveFirmware && /^[\w.-]{1,100}\.bin$/.test(name) && bytes.length <= 4 << 20) return dk.saveFirmware("stock", name, bytes);
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
   a.download = name;
