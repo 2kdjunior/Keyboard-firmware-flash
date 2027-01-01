@@ -46,10 +46,13 @@ export function untouched(o, caps) {
 // Soul's own lights and options, as a factory reset puts them back
 const factoryLights = (o) => {
   const r = o.light?.rgb;
-  return !!(r && r.effect === 13 && r.hue === 0 && r.sat === 255 && r.val === 210 && r.speed === 70);
+  // A refused lights read leaves no rgb. That is still the factory look:
+  // firmware without lights, including Soul Instant 68, never reports them.
+  return !r || (r.effect === 13 && r.hue === 0 && r.sat === 255 && r.val === 210 && r.speed === 70);
 };
 const factoryWhole = (o) => !!(o && o.light?.rgb && o.options != null);
-export const canRememberFactory = (o, caps) => factoryWhole(o) && untouched(o, caps) && factoryLights(o) && o.options === 4;
+const factoryLook = (o, caps) => untouched(o, caps) && factoryLights(o) && (o.options == null || o.options === 4);
+export const canRememberFactory = (o, caps) => factoryWhole(o) && factoryLook(o, caps);
 
 // Commands that change something kept in a backup. Some read and write with
 // the same number: those only when the byte after the profile says write.
@@ -121,15 +124,35 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
     }
     throw new Error("A copy from this second is already kept.");
   }
-  // One copy now. Answers its name, or null when nothing changed since the last
-  async function keepNow(why) {
-    const id = ctx.kbId, kb = ctx.kb, meta = metaOf();
+  // A keyboard that is back at its defaults, while the last copy has settings
+  // of yours, is asked about instead of having the defaults saved over it.
+  async function shouldAsk(now, capsNow) {
+    const had = await newest();
+    if (!had || sameSettings(had.data, now) || had.data.keys !== ctx.N) return null;
+    const snap = readFactory();
+    const clean = factoryWhole(snap) ? untouched(now, capsNow) && sameSettings(now, snap) : factoryLook(now, capsNow);
+    return clean ? had : null;
+  }
+  function showAsk(had) {
+    $("backtext").textContent = `This keyboard is back at its defaults. Your settings from ${when(had.file.at).replace("Today", "today")} are kept. Put them back?`;
+    $("backbar").classList.remove("hidden"); $("backgo").dataset.name = had.file.name;
+  }
+  // One copy now. Answers its name, null when nothing changed since the last,
+  // or { ask } when a connect copy found the keyboard back at its defaults.
+  async function keepNow(why, who, ask) {
+    const { kb, id, meta } = who;
+    if (kb !== ctx.kb || id !== ctx.kbId) throw new Error("The keyboard was unplugged.");
     // Always read the keyboard here. A capture taken before this copy was
     // queued can already be older than a copy that finished while it waited.
     const o = await collectKeyboard(kb, caps());
     if (kb !== ctx.kb || id !== ctx.kbId) throw new Error("The keyboard was unplugged.");
-    const text = toJson(o, meta), was = why === "auto" && (lastId === id ? last : (await newest())?.data);
-    const next = fromJson(text), name = was && sameSettings(was, next) ? null : await unusedName(meta.board, id, why);
+    const text = toJson(o, meta), next = fromJson(text);
+    if (ask) {
+      const had = await shouldAsk(next, meta.caps);
+      if (had) return { ask: had };
+    }
+    const was = why === "auto" && (lastId === id ? last : (await newest())?.data);
+    const name = was && sameSettings(was, next) ? null : await unusedName(meta.board, id, why);
     if (name) await files().save(name, text);
     // only now: a copy that was not saved is not the last one
     last = next; lastId = id;
@@ -138,8 +161,11 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
     if (name || back) onChange();
     return name;
   }
-  function keep(why) {
-    const run = chain.then(() => keepNow(why), () => keepNow(why));
+  function keep(why, ask = false) {
+    // Remember the keyboard that asked. A copy that waits must not read
+    // whichever keyboard is plugged in when the wait ends.
+    const who = { kb: ctx.kb, id: ctx.kbId, meta: metaOf() };
+    const run = chain.then(() => keepNow(why, who, ask), () => keepNow(why, who, ask));
     chain = run.then(() => {}, () => {});
     return run;
   }
@@ -198,14 +224,18 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
           const snap = readFactory();
           // With a remembered factory look, ask only when the keyboard matches
           // it. Without one, ask only when the keyboard is at that factory look
-          // now: a lights-only reset still asks, and a change you just made does not.
-          const clean = factoryWhole(snap) ? untouched(now, capsNow) && sameSettings(now, snap) : canRememberFactory(now, capsNow);
+          // now: a lights-only reset still asks, a refused lights read still
+          // asks, and a change you just made does not.
+          const clean = factoryWhole(snap) ? untouched(now, capsNow) && sameSettings(now, snap) : factoryLook(now, capsNow);
           if (clean && had && !sameSettings(had.data, now) && had.data.keys === ctx.N) {
-            $("backtext").textContent = `This keyboard is back at its defaults. Your settings from ${when(had.file.at).replace("Today", "today")} are kept. Put them back?`;
-            $("backbar").classList.remove("hidden"); $("backgo").dataset.name = had.file.name;
+            showAsk(had);
             return;   // no copy of the defaults until you answer, so the question comes back after a re-plug
           }
-          await keep("auto");
+          // The copy reads the keyboard again. If it waited, and the keyboard
+          // was reset meanwhile, that later read must ask instead of saving
+          // the defaults over the copy that still has your settings.
+          const keptNow = await keep("auto", true);
+          if (keptNow?.ask) showAsk(keptNow.ask);
         } catch (e) { if (kb === ctx.kb) trouble(e, (ms) => { this.t = setTimeout(() => this.connect(), ms); }); }
       }, first);
     },

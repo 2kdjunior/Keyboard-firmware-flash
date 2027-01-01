@@ -322,6 +322,92 @@ ok(same(tooMany([...Array(5).keys()].map((i) => fileName("K", "x", "auto", new D
   els.asked = false;
   await keptPart.connect();
   ok(await wait(() => els.asked) && /back at its defaults/.test(els.backtext.textContent), "a later complete factory read still asks after an incomplete one", els.backtext.textContent);
+
+  // lights refused: a wipe still asks, even though no factory snapshot can be kept
+  store.clear(); storage.full = false;
+  const kbNoLight = new Keyboard(fakeKeyboard(), 68);
+  kbNoLight.rgb = async () => { throw new Error("The keyboard refused command 0xe0"); };
+  ctx.kb = kbNoLight; ctx.kbId = "nolight";
+  const keptNoLight = createAutoBackup(ctx, { wait: { quiet: 5000, first: 5, again: 40 } });
+  els.asked = false;
+  await keptNoLight.connect();
+  ok(await wait(() => names().length === 1), "no lights: a first copy is kept");
+  await kbNoLight.setKey(0, 0, 3, 11);
+  ok(await keptNoLight.before("update"), "no lights: the copy with your key is kept");
+  const wiped = new Keyboard(fakeKeyboard(), 68);
+  wiped.rgb = async () => { throw new Error("The keyboard refused command 0xe0"); };
+  wiped.options = async () => { throw new Error("The keyboard refused command 0x9"); };
+  ctx.kb = wiped;
+  els.asked = false;
+  await keptNoLight.connect();
+  ok(await wait(() => els.asked) && /back at its defaults/.test(els.backtext.textContent), "lights refused: a keyboard back at its defaults is still asked", els.backtext.textContent);
+
+  // connect decided to save, then the keyboard was reset while that copy waited
+  store.clear(); storage.full = false;
+  const kbReset = new Keyboard(fakeKeyboard(), 68);
+  ctx.kb = kbReset; ctx.kbId = "resetwait";
+  const keptReset = createAutoBackup(ctx, { wait: { quiet: 5000, first: 0, again: 40 } });
+  await keptReset.connect();
+  ok(await wait(() => names().length === 1), "reset wait: a first copy is kept");
+  await kbReset.setKey(0, 0, 3, 5);
+  ok(await keptReset.before("update"), "reset wait: the copy with your key is kept");
+  let releaseReset, resetHeld, releaseKeep, keepHeld;
+  const resetWaiting = new Promise((r) => { resetHeld = r; });
+  const resetGate = new Promise((r) => { releaseReset = r; });
+  const keepWaiting = new Promise((r) => { keepHeld = r; });
+  const keepGate = new Promise((r) => { releaseKeep = r; });
+  const actReset = kbReset.actuations.bind(kbReset);
+  let reads = 0;
+  kbReset.actuations = async (...a) => {
+    reads++;
+    if (reads === 1) { resetHeld(); await resetGate; }
+    if (reads === 9) { keepHeld(); await keepGate; }
+    return actReset(...a);
+  };
+  const resetting = keptReset.before("update");
+  await resetWaiting;
+  await keptReset.connect();
+  await new Promise((r) => setTimeout(r, 600));
+  releaseReset();
+  ok(await resetting, "reset wait: the copy ahead of connect finishes");
+  await keepWaiting;
+  await kbReset.setKey(0, 0, 3, 30);
+  els.asked = false;
+  releaseKeep();
+  ok(await wait(() => els.asked) && /back at its defaults/.test(els.backtext.textContent), "a reset while the connect copy waits still asks", String(reads) + " " + els.backtext.textContent);
+  const resetNewest = names().map(readName).filter((f) => f && f.tag === fnv("resetwait")).sort((a, b) => b.at - a.at || b.name.localeCompare(a.name))[0];
+  ok(JSON.parse(store.get("soulhe-kept-" + resetNewest.name)).profiles[0].keymap[0][3] === 5, "that waiting copy does not save the defaults over your settings");
+
+  // a waiting copy stays with the keyboard that asked for it
+  store.clear(); storage.full = false;
+  const kbB = new Keyboard(fakeKeyboard(), 68);
+  ctx.kb = kbB; ctx.kbId = "swap-b";
+  const keptSwap = createAutoBackup(ctx, { wait: { quiet: 5000, first: 5, again: 5000 } });
+  await keptSwap.connect();
+  ok(await wait(() => names().some((n) => readName(n)?.tag === fnv("swap-b"))), "swap: the first keyboard's copy is kept");
+  await kbB.setKey(0, 0, 3, 6);
+  ok(await keptSwap.before("update"), "swap: the copy with that keyboard's key is kept");
+  const kbA = new Keyboard(fakeKeyboard(), 68);
+  await kbA.setKey(0, 0, 3, 7);
+  ctx.kb = kbA; ctx.kbId = "swap-a";
+  let releaseSwap, swapHeld;
+  const swapWaiting = new Promise((r) => { swapHeld = r; });
+  const swapGate = new Promise((r) => { releaseSwap = r; });
+  const actA = kbA.actuations.bind(kbA);
+  let holdA = true;
+  kbA.actuations = async (...a) => { if (holdA) { holdA = false; swapHeld(); await swapGate; } return actA(...a); };
+  const swapping = keptSwap.before("update");
+  await swapWaiting;
+  const queuedA = keptSwap.keepDefaults();
+  ctx.kb = new Keyboard(fakeKeyboard(), 68); ctx.kbId = "swap-b";
+  releaseSwap();
+  await swapping; await queuedA;
+  const bNames = names().filter((n) => readName(n)?.tag === fnv("swap-b"));
+  const bNewest = bNames.map(readName).sort((a, b) => b.at - a.at || b.name.localeCompare(a.name))[0];
+  ok(JSON.parse(store.get("soulhe-kept-" + bNewest.name)).profiles[0].keymap[0][3] === 6, "a waiting copy does not save the keyboard that plugged in later", String(bNewest && JSON.parse(store.get("soulhe-kept-" + bNewest.name)).profiles[0].keymap[0][3]));
+  els.asked = false;
+  await keptSwap.connect();
+  ok(await wait(() => els.asked) && /back at its defaults/.test(els.backtext.textContent), "the later keyboard still asks before its defaults are saved", els.backtext.textContent);
 }
 
 { // MadLions stock reads: a cut-short answer is not treated as settings
