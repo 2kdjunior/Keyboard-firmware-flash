@@ -41,7 +41,7 @@ void sa_test_reload(void);
 
 uint8_t wl_cache[WL_VIRTUAL_SIZE];
 bool wear_leveling_write(uint32_t addr, const void *buf, uint32_t len) {
-  if (addr + len > WL_VIRTUAL_SIZE)
+  if (addr > WL_VIRTUAL_SIZE || len > WL_VIRTUAL_SIZE - addr)
     return false;
   memcpy(&wl_cache[addr], buf, len);
   return true;

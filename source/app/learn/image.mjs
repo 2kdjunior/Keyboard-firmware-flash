@@ -44,6 +44,24 @@ export function findProgram(b, { base = null, deep = true, strict = false } = {}
   }
   return null;
 }
+// The program check learn and canCarry share. ARM needs the stack-pointer
+// window (fingerprint alone is not a program). RISC-V may be named by the
+// fingerprint when the start is a boot header, but filler is not a program.
+export function findKnownProgram(b, { base = null } = {}) {
+  const p = findProgram(b, { base, deep: false });
+  if (p) return p;
+  let f;
+  try { f = fingerprint(b); } catch { return null; }
+  if (f.arch !== "riscv" || filler(b)) return null;
+  return { arch: "riscv", at: 0, reset: null, base: f.base ?? null, chip: f.family || null };
+}
+// Bytes that are not blank, and all the same value: a filled file, not code
+function filler(b) {
+  const body = [];
+  for (let i = 0; i < b.length && body.length < 65536; i++) if (b[i] !== 0 && b[i] !== 0xff) body.push(b[i]);
+  if (body.length < 64) return true;
+  return entropy(Uint8Array.from(body)) < 1;
+}
 // the rest of the table: mostly empty places or handlers near the first instruction
 function vectors(b, at, reset) {
   let good = 0, bad = 0;
@@ -71,7 +89,7 @@ export function noisy(b) {
 
 // { arch, at, base, head, tail, signed }
 export function studyImage(img, { base = null } = {}) {
-  const prog = findProgram(img, { base });
+  const prog = findKnownProgram(img, { base });
   const out = { arch: prog?.arch || null, at: prog?.at ?? null, base: base ?? prog?.base ?? null, reset: prog?.reset ?? null, head: null, tail: null, signed: null };
   if (!prog) return out;
   if (prog.at > 0 && prog.at <= HEAD_MAX) out.head = studyHead(img, prog.at);

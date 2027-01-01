@@ -1,26 +1,27 @@
 # Soul HE (Windows program)
 
 `Soul-HE-<version>.exe` is a single file: double-click it, nothing is installed.
+The current release is **4.1.0**. The owner steps are in the [guide](../../guide/Soul-HE-guide.md).
 
-When it opens it looks at the USB keyboards plugged in and says, for each one it knows:
+When it opens it looks at the USB keyboards plugged in. For each one it says which way
+fits: known, learn, open the case once, settings only, or can't. The list has 704 models
+from 182 brands (`../docs/COVERAGE.md`).
 
-- **Supported**: the Soul firmware can go on it. Today that is the MADLIONS MAD68 HE
-  Limited (USB 373B:105C). Buttons: **Install Soul 68 HE**, and **Save the stock
-  firmware first** (downloads the stock file from MadLions' own update server into
-  `Documents\Soul HE\stock-backup`).
-- **In update mode**: the MadLions updater is waiting. Install Soul, or a stock file.
-- **Soul firmware is on it**: the settings open underneath (the same pages as the web app).
-  **Reinstall** and **Put the stock MadLions firmware back…** are there too.
-- **Not yet / not supported**: with the reason (see `app/devices.mjs` for the full list
-  and sources: other MadLions V1 boards need their own stock file read first, V2 boards
-  are a newer chip, other MadLions boards are unchecked, Wooting loads only Wooting
-  firmware).
+- **Known**: Soul HE speaks this maker's updater. It saves the way back, then installs Soul.
+  The MadLions MAD68 HE Limited is one of these (USB 373B:105C, updater 373B:2027). Its
+  stock file is downloaded from MadLions' own update server into
+  `Documents\Soul HE\stock-backup`.
+- **In update mode**: the maker's updater is waiting. Install Soul, or a stock file.
+- **Soul firmware is on it**: the settings pages open. **Put the stock firmware back**
+  is on Settings, Firmware.
+- **Learn / open once / settings only / can't**: the wizard says why, and what the owner
+  must do. The full list and sources are in `../app/devices.mjs` and `../docs/OTHER-BRANDS.md`.
 
-Installing is done by the program itself, the same way the MadLions web updater does it:
-it switches the keyboard to update mode, erases the program area (never the updater),
-writes the file in 64-byte packets, checks every reply, and starts the new firmware. A file
+Installing is done by the program itself. For a known maker it switches the keyboard to
+update mode, writes the file, checks the replies, and starts the new firmware. A file
 for a different keyboard is refused before anything is written. If writing stops half way,
 the keyboard stays in update mode and the program can install again (Soul or stock).
+The stock firmware is kept first, or the program asks twice when there is no way back.
 
 ## Settings kept by itself, and new versions (3.0)
 

@@ -143,7 +143,7 @@ Abbreviations: FL=/tmp/research/ry5088-flasher, EZ=echtzeit monsgeek-akko-linux,
 
 # Other HE brands: is there a way to flash without opening the case? (2026-12-15)
 
-This extends `soul68/docs/research/*.md`. RongYuan 502A and MadLions V2 are left to the other agents.
+This extends `docs/research/*.md`. RongYuan 502A and MadLions V2 are left to the other agents.
 Nothing was run on hardware. Repos were cloned to /tmp/research/oth and /tmp/research/keychron-qmk.
 The ATK CDN (bpcdn.atkgear.com) is blocked here (HTTP 403).
 

@@ -5,7 +5,7 @@ Turtle Beach, Wooting (for comparison). Public sources only: open-source repos (
 reviews, vendor pages. Nothing was run on any keyboard. No vendor binaries were run.
 `[guess]` marks inference. "Not public" means no source was found, not that it is impossible.
 
-Soul today builds for AT32F405, STM32F405 and STM32F446 (`soul68/fw/hardware/`). Every board below needs a new
+Soul today builds for AT32F405, STM32F405 and STM32F446 (`fw/src/hardware/`). Every board below needs a new
 chip port first, except where noted.
 
 ## Summary table
@@ -175,7 +175,7 @@ chip port first, except where noted.
 
 ## Recommended order for Soul (big brands)
 
-1. **Wooting 80HE / 60HE+**: proven case-free (GD32 port). Prior notes are in `soul68/docs/research/case-free-install.md`.
+1. **Wooting 80HE / 60HE+**: proven case-free (GD32 port). Prior notes are in `docs/research/case-free-install.md`.
 2. **SteelSeries Apex Pro TKL 2023 / Gen 3**:
    - Capture one GG update (bootloader PID +1, `SSFWFIZZ`) and get the exact STM32 from a PCB photo.
    - If the bootloader takes a CRC-correct image, this is case-free with GG as the way back.

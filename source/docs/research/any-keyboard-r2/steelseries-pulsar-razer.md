@@ -3,7 +3,7 @@
 Goal: can Soul be installed **without opening the case** on these boards? Public sources only. Nothing was
 run on hardware; no vendor binary was executed. `[guess]` marks inference. "Not public" = no source found,
 not proof of impossibility. This round deepens the three "maybe" rows and Corsair from
-`any-keyboard-2026-12-16/big-brands.md`.
+`research/any-keyboard/big-brands.md`.
 
 Verdict scale per model: **case-free** / **open case once** / **impossible** (through the updater today).
 

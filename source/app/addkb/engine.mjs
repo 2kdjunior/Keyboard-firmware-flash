@@ -53,14 +53,20 @@ export function createEngine({ mods = {}, hid = globalThis.navigator?.hid, usb =
   // against what was learned
   async function checkStock(learned, bytes) {
     const m = await part("learn");
-    if ((await sha256(bytes)) === learned.stock?.sha256) return { ok: true, same: true };
+    try { if (m.imageBytes) bytes = m.imageBytes(bytes); } catch (e) { return { ok: false, why: e.message }; }
+    if ((await sha256(bytes)) === learned.stock?.sha256) return { ok: true, same: true, bytes };
     // Another version for the same keyboard is fine as long as the description can carry it
     const c = m.canCarry(learned.template, bytes), t = learned.template;
     // The file names the keyboard it is for: another model's would not come back to life
     const mine = [t?.enter?.from, t?.device].filter(Boolean), says = usbDescriptorsIn(bytes);
     if (c.ok && mine.length && says.length && !says.some((u) => mine.some((x) => x.vid === u.vid && x.pid === u.pid)))
       return { ok: false, why: "That file is for another keyboard. Nothing was changed." };
-    return c.ok ? { ok: true, same: false } : { ok: false, why: "That file does not fit what was learned about this keyboard. Nothing was changed." };
+    return c.ok ? { ok: true, same: false, bytes } : { ok: false, why: "That file does not fit what was learned about this keyboard. Nothing was changed." };
+  }
+  // The form that may leave this PC: this keyboard's own answer bytes taken out
+  async function shareFor(template) {
+    const m = await part("learn");
+    return m.saveTemplate ? JSON.parse(m.saveTemplate(template, { share: true })) : template;
   }
 
   // Soul for this keyboard: { ok, why, bytes, notes, back }. back true: Soul
@@ -209,5 +215,5 @@ export function createEngine({ mods = {}, hid = globalThis.navigator?.hid, usb =
   }
   // A description from another owner, looked over before it is believed
   async function vet(template) { const l = await part("learn"); return l.vet ? l.vet(template) : { ok: true }; }
-  return { part, checkStock, vet, soulFor, write };
+  return { part, checkStock, shareFor, vet, soulFor, write };
 }

@@ -64,7 +64,7 @@ export function mountAddKb(el, env = {}) {
   const eng = env.engine || createEngine({ mods: env.mods, hid, usb, wait: env.wait });
   const ms = { ...MS, ...env.ms };
   let page = env.page || {};
-  const S = { screen: "", facts: null, key: null, ways: [], way: null, learned: null, learnResult: null, list: [], hits: new Set(), run: 0 };
+  const S = { screen: "", facts: null, key: null, ways: [], way: null, learned: null, learnResult: null, list: [], hits: new Set(), run: 0, choice: 0 };
 
   if (!document.getElementById("akb-style")) { const s = document.createElement("style"); s.id = "akb-style"; s.textContent = CSS; document.head.append(s); }
   el.classList.add("akb-host");
@@ -104,17 +104,23 @@ export function mountAddKb(el, env = {}) {
     const devId = f.devId;   // only as this keyboard said it itself: another model can have the same USB number
     return { ...f, ...(devId != null ? { devId } : {}), template: learned?.template || null, copy: savedCopy(ls, { ...f, devId, box: "devs" }), learned: S.learnResult?.key === f.key ? S.learnResult : null };
   }
-  function choose(f) {
+  async function choose(f) {
     // Picked from the list under its updater's USB number, while another one like it is plugged in
     const h = st.get(`soulhe-addkb-half-${f.key}`);
-    if (h && h.key !== f.key && st.learned(h.key)?.template) return void run(() => takeUp(h));
-    S.facts = factsFor(f); S.key = f.key; S.learned = st.learned(f.key);
+    if (h && h.key !== f.key && st.learned(h.key)?.template) { run(() => takeUp(h)); return true; }
+    // Checking a learned copy waits. A newer look, or a newer choice, must win.
+    const mine = ++S.choice, seen = S.run;
+    let facts = factsFor(f);
+    if (facts.copy?.from === "learned" && !(await st.stock(f.key))) facts = { ...facts, copy: null };
+    if (mine !== S.choice || seen !== S.run) return false;
+    S.facts = facts; S.key = f.key; S.learned = st.learned(f.key);
     S.ways = waysFor(S.facts); S.info = describe(S.facts);
     S.way = bestWay(S.ways);
     const p = st.progress(f.key);
     S.began = p?.way && S.ways.some((w) => w.id === p.way && w.go) ? p : null;
     if (S.began) S.way = S.ways.find((w) => w.id === p.way);
     go(S.ways[0].id === "soul" ? "start" : S.ways.some((w) => w.id === "never") ? "never" : "found");
+    return true;
   }
   const rethink = () => { S.facts = factsFor(S.facts); S.ways = waysFor(S.facts); };
 
@@ -132,7 +138,7 @@ export function mountAddKb(el, env = {}) {
     return true;
   }
   async function takeUp(h) {
-    choose({ key: h.key, vid: h.vid, pid: h.pid, name: h.name, collections: [], listed: false });
+    if (!await choose({ key: h.key, vid: h.vid, pid: h.pid, name: h.name, collections: [], listed: false })) return;
     S.way = S.ways.find((w) => w.id === "learned") || S.way;
     await goOn(h);
   }
@@ -294,7 +300,13 @@ export function mountAddKb(el, env = {}) {
   }
   const details = () => `<details class="akb-details"><summary>Details</summary><div class="akb-in"></div></details>`;
   const steps = (l) => l?.length ? `<ol class="akb-num">${l.map((t) => `<li>${esc(t)}</li>`).join("")}</ol>` : "";
-  const saved = () => savedCopy(ls, { ...S.facts, box: S.way.box });
+  // A learned copy counts only when its bytes still match the fingerprint
+  const saved = async () => {
+    const c = savedCopy(ls, { ...S.facts, box: S.way?.box });
+    if (!c) return null;
+    if (c.from === "learned" && !(await st.stock(S.key))) return null;
+    return c;
+  };
 
   //------------------------------------------------------------------ screens
   const notNow = () => (S.others ? ["Not now", leave] : null);
@@ -357,11 +369,22 @@ export function mountAddKb(el, env = {}) {
         ready(box) {
           useBox(S.way.box, driven ? $(".akb-in") : box);
           page.scan?.();
-          const next = () => { if (saved()) { go("install"); return true; } return false; };
-          if (!driven) { if (!S.stay && saved()) return void queueMicrotask(next); tick = setInterval(next, ms.tick); return; }
+          const next = async () => {
+            if (S.screen !== "save" || !(await saved()) || S.screen !== "save") return false;
+            go("install");
+            return true;
+          };
+          if (!driven) { if (!S.stay) saved().then((c) => { if (c) next(); }); tick = setInterval(next, ms.tick); return; }
+          // drive() needs a yes or no now. The copy check finishes later, so the button stays usable until then.
+          let looking = false, held = false;
           drive(S.way.box, ["ask", "save"], { ask: "Check which model it is", save: "Save my stock firmware", file: "Choose the stock firmware file" }, {
             lead: { ask: "Soul HE has to know which model it is first. It only asks, nothing is changed.", file: "Pick the maker's firmware file for this keyboard. Soul HE keeps it, so you can put it back later." }, onSaved() {
-            if (next()) return true;
+            if (held) return true;
+            if (!looking) {
+              looking = true;
+              next().then((yes) => { looking = false; held = yes; }).catch(() => { looking = false; });
+            }
+            if (held) return true;
             // Nothing to save here first (it is part of the install), or just saved to the Documents folder
             const quiet = !isFlashing() && !host.button(S.way.box, "ask");
             if (quiet && host.button(S.way.box, "install") && (!host.button(S.way.box, "save") || (S.pressed === "save" && S.statusOk))) { go("install"); return true; }
@@ -473,7 +496,7 @@ export function mountAddKb(el, env = {}) {
             // (its write was not finished as far as we knew, and yet Soul runs: it is on)
             if (half()) { whole({ to: "cut" }); S.fresh = true; }
             remember(); go(s.setUp ? "keys" : "finder");
-          } else if (Date.now() - t0 > ms.attach) go(finderBox() || page.soul ? "finder" : "keys");
+          } else if (Date.now() - t0 > ms.attach) go(finderBox() || page.soul?.() ? "finder" : "keys");
         }, ms.tick / 2);
       },
     }),
@@ -490,7 +513,7 @@ export function mountAddKb(el, env = {}) {
             const open = finderOpen();
             seen ||= open;
             same = soulState()?.setUp && !page.moving?.() ? same + 1 : 0;
-            if (same >= 3 || (seen && !open && !isFlashing() && !page.moving?.() && !page.soul && await soulHere())) go("keys");
+            if (same >= 3 || (seen && !open && !isFlashing() && !page.moving?.() && !page.soul?.() && await soulHere())) go("keys");
           }, ms.tick);
         },
       };
@@ -565,13 +588,13 @@ export function mountAddKb(el, env = {}) {
     catch { try { await hid.requestDevice({ filters: KNOWN_VIDS.map((vendorId) => ({ vendorId })) }); } catch { /* closed */ } }
     await refresh();
   }
-  async function home() { S.screen = ""; S.stay = false; const list = await look(); S.list = list; const f = list.find((x) => x.key === S.key); if (f) choose(f); else await refresh(); }
+  async function home() { S.screen = ""; S.stay = false; const list = await look(); S.list = list; const f = list.find((x) => x.key === S.key); if (f) await choose(f); else await refresh(); }
 
   // Start a way, or carry on with it from what is already done
   async function begin(w) {
     S.way = w; S.stay = false;
     if (w.kind === "settings") return go("settings");
-    if (w.kind !== "learn") return go(saved() ? "install" : "save");
+    if (w.kind !== "learn") return go((await saved()) ? "install" : "save");
     const l = S.learned = st.learned(S.key), was = (l?.usbName || l?.template?.enter?.from?.name)?.trim(), now = S.facts.name?.trim(), to = l?.template?.device;
     if (half() && !l.template.enter?.sameId && await here(keyOf(to.vid, to.pid))) return goOn(half());   // it waits for a firmware, whatever else is plugged in
     if (was && now && was.toLowerCase() !== now.toLowerCase() && !l.template.enter?.sameId) {
@@ -623,7 +646,7 @@ export function mountAddKb(el, env = {}) {
     S.learned = { template: r.template, chip: chipFor(r), name, usbName: S.facts.name || "", from: "recording", proven: false, packets: r.proof.packets, stock: { sha256: kept.sha256, size: r.stock.bytes.length, base }, wiring: null };
     if (!st.keepLearned(S.key, S.learned)) return go("refused", { why: "This PC's storage is full, so what was learned could not be kept. Nothing was changed on the keyboard." });
     // Next to the stock firmware in Documents too: the copy alone does not say how it goes back on
-    try { await desktop?.saveSettings?.(kept.file.replace(/-stock\.bin$/, "-learned.json"), exportLearned({ vid: S.facts.vid, pid: S.facts.pid, name, chip: S.learned.chip, template: r.template, stock: { ...S.learned.stock, bytes: r.stock.bytes }, wiring: null })); } catch (e) { console.debug("[addkb]", e); }
+    try { await desktop?.saveSettings?.(kept.file.replace(/-stock\.bin$/, "-learned.json"), exportLearned({ vid: S.facts.vid, pid: S.facts.pid, name, chip: S.learned.chip, template: await eng.shareFor(r.template), stock: { ...S.learned.stock, bytes: r.stock.bytes }, wiring: null })); } catch (e) { console.debug("[addkb]", e); }
     S.learnResult = null; rethink();
     S.way = S.ways.find((w) => w.id === "learned") || S.way;
     go("learned", { where: kept.where, packets: r.proof.packets });
@@ -665,7 +688,7 @@ export function mountAddKb(el, env = {}) {
     if (!f) return;
     const c = await eng.checkStock(S.learned, f.bytes);
     if (!c.ok) return say(c.why, "bad");
-    const kept = await st.keepStock(S.key, f.bytes, { base: S.learned.stock.base, name: S.info.name }, desktop);
+    const kept = await st.keepStock(S.key, c.bytes, { base: S.learned.stock.base, name: S.info.name }, desktop);
     go("learned", { where: kept.where, packets: 0 });
   }
   async function importLearned() {
@@ -843,7 +866,7 @@ export function mountAddKb(el, env = {}) {
       const f = new At32Finder(kb);
       try { const block = await f.readBlock(); const wire = await f.readWire().catch(() => null); wiring = { block, wire: wire?.length > 8 ? wire : null }; } catch { /* without the key map then */ }
     }
-    const text = exportLearned({ vid: S.facts.vid, pid: S.facts.pid, name: S.info.name, chip: S.learned.chip, template: S.learned.template, stock: await st.stock(S.key), wiring });
+    const text = exportLearned({ vid: S.facts.vid, pid: S.facts.pid, name: S.info.name, chip: S.learned.chip, template: await eng.shareFor(S.learned.template), stock: await st.stock(S.key), wiring });
     const name = `${S.info.name.replace(/[^\w-]+/g, "-").slice(0, 40)}-learned.json`;
     if (desktop?.saveInfo) { say(`Saved as ${await desktop.saveInfo(name, text)}. It holds none of the maker's firmware. To share it, press Tell us how it went and drag it in.`, "ok"); return; }
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = name; a.click();

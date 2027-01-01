@@ -16,7 +16,7 @@ part". Now the pressure part reads the last moment before the key rises there. T
 than on a floor that gives, and on a rigid floor with very quick let-gos there is none. See "A
 floor that gives little".
 
-**None of its numbers come from a real keyboard.** 4.0 has had one try on a real keyboard, and one
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). **None of Rapid Trigger +'s numbers come from a real keyboard.** 4.0 has had one try on a real keyboard, and one
 key there showed the line about the floor; that is what 4.1 is for. 4.1 itself has not run on a real
 keyboard yet: see "What is and is not proven".
 
@@ -166,7 +166,7 @@ of 4.1 is built that way.
 
 ## What is and is not proven
 
-**No number here comes from a real keyboard.** 4.0 has had one try on a real keyboard: one key
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). **No Rapid Trigger + number here comes from a real keyboard.** 4.0 has had one try on a real keyboard: one key
 there showed "This key's floor gives too little for the pressure part", which is the reason for
 4.1. No measurement from that try is in this document, and 4.1 has not run on a real keyboard
 yet. What there is:

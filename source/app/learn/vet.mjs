@@ -10,7 +10,7 @@
 // Foundation, either version 3 of the License, or (at your option) any later
 // version. See <https://www.gnu.org/licenses/>.
 const FLASH = 0x08000000, FLASH_END = 0x08200000;
-const MAX = { size: 4 << 20, sections: 4000, passes: 16, messages: 400000, loop: 4096, wait: 180000, again: 20 };
+const MAX = { size: 4 << 20, sections: 4000, passes: 16, messages: 400000, loop: 4096, wait: 180000, again: 50 };
 const FRONT = "it writes to the part of the chip that takes updates";
 const whole = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
 const time = (v) => v == null || (typeof v === "number" && v >= 0 && v <= MAX.wait);

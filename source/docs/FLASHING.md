@@ -1,59 +1,55 @@
-# Putting Soul 68 HE on your MAD68 HE Limited, and going back
+# Putting Soul on a keyboard, and going back
 
-Everything here is done from your PC over the keyboard's normal USB-C cable.
-No debug probe is needed.
+Owners use the Windows program **Soul HE**. Download `Soul-HE-4.1.0.exe` from the
+[Releases](https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest) page,
+double-click it, and follow the [guide](../../guide/Soul-HE-guide.md). The program
+finds the keyboard, says which way fits, keeps the way back, and writes Soul.
+Nothing is installed on the PC.
 
-**Read `NOT-TESTED.md` first.** This firmware has never run on a real MAD68 HE.
+**Read `NOT-TESTED.md` first.** Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once).
 
 ## What you need
 
-- Chrome or Edge.
-- `Soul68HE-v2.19.bin`, the Soul 68 HE firmware file.
-- Your stock backup, `stock-backup/MAD68HE-Limited-105C-stock-v1.01.bin`.
-  Copy it somewhere safe, such as a USB stick or cloud storage, before you start.
-- A second keyboard nearby is handy. While the MAD68 is in the updater it does not type.
+- A Windows PC and the keyboard's cable, not wireless.
+- `Soul-HE-4.1.0.exe`. The Soul firmware files are inside it.
+- For a MAD68 HE Limited that you flash by hand: `Soul68HE-v2.19.bin` in `firmware/`,
+  and your stock backup `MAD68HE-Limited-105C-stock-v1.01.bin`. Copy the stock file
+  somewhere safe before you start.
 
-## Put Soul 68 HE on
+## Put Soul on
 
-1. Open the MadLions web updater (hub.f.gg) in Chrome or Edge, and connect the keyboard
-   there the way you normally would.
-2. Choose to add your own firmware file, and pick `Soul68HE-v2.19.bin`.
-   The file carries the same IDs as the stock file (373B:105C, updater 373B:2027),
-   so the updater accepts it for this keyboard.
-3. Let it finish, and don't unplug the keyboard while it writes. Afterwards the keyboard
-   restarts as **Soul 68 HE**.
-4. The MadLions page no longer recognises the keyboard, which is expected. Open the
-   control app instead: double-click `app/run.bat` (it needs Python 3 from python.org),
-   then press **Connect the keyboard**.
-5. Take your hands off the keyboard and press **Recalibrate the keys** on the Keyboard tab
-   once.
+1. Open Soul HE and plug the keyboard in. It finds it by itself.
+2. Press **Start**. First **Save my stock firmware**, then **Install Soul**.
+3. If it asks, show Soul your keys, then press every key once.
+4. Press **Set up my keys**.
 
-At first every key works like a normal Hall-effect key: it fires at 1.8 mm, with Rapid
-Trigger, Intent Trigger and Ultra Click all off. Turn on what you want in the app.
+Don't unplug the keyboard while a bar is moving. The full steps, with pictures, are in
+the guide.
 
-The stock firmware's settings (its own keymap and actuation) stay in their own area of the
-chip. Soul 68 HE keeps its settings somewhere else, so neither firmware wipes the other.
+On a MAD68 HE Limited you can still use the MadLions web updater (hub.f.gg) and pick
+`Soul68HE-v2.19.bin`. The file carries the same IDs as the stock file (373B:105C,
+updater 373B:2027), so the updater accepts it. After that, open Soul HE to set the keys.
+
+The developers' page (`app/run.bat`, Chrome or Edge) can set keys on a keyboard that
+already runs Soul. Installing Soul with a maker's updater needs the Windows program.
 
 ## Go back to the stock firmware
 
-**Step 1: put the keyboard in the MadLions updater.** Do any one of these:
+In Soul HE: **Settings**, **Firmware**, **Put the stock firmware back**. The
+[Can I go back?](../../guide/Soul-HE-guide.md#can-i-go-back) table says what happens
+on your keyboard. The kept files are in `Documents\Soul HE\stock-backup`.
 
-- In the control app, open the Keyboard tab and press **Open the MadLions updater**.
+On a MAD68 HE Limited you can also:
+
 - Unplug the keyboard, **hold Esc**, plug it back in, then let go after about a second.
-- Do nothing. If Soul 68 HE crashes, hangs, or fails to start twice in a row, the keyboard
-  goes to the updater by itself.
-
-While it's in the updater the keyboard does not type, and Windows shows a MadLions device
-with ID 373B:2027.
-
-**Step 2: load the stock file.** In the MadLions web updater, add
-`MAD68HE-Limited-105C-stock-v1.01.bin` as your own firmware file. Or, from a command
-prompt in this folder (it needs `pip install hidapi` once):
+  Windows then shows a MadLions device with ID 373B:2027.
+- Load `MAD68HE-Limited-105C-stock-v1.01.bin` in the MadLions web updater, or from a
+  command prompt in `source/` (it needs `pip install hidapi` once):
 
     python tools/fwtool68.py flash stock-backup/MAD68HE-Limited-105C-stock-v1.01.bin --yes
 
-`fwtool68.py` also works straight from Soul 68 HE, because it asks the keyboard to open the
-updater itself.
+If Soul crashes, hangs, or fails to start twice in a row, a MAD68 HE Limited goes to
+the updater by itself.
 
 ## Why this is safe to try
 

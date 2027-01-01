@@ -28,7 +28,7 @@ The app's device rows for these boards stay "research".
 
 Sources: the stock excerpt in OpenAula (HERO 68 HE firmware 0x0320, `rgbFirmware0320.json`,
 105,392 bytes from 0x08010000), read statically and traced in Unicorn. Also the FURYCUBE and
-HallJoy notes, summarised in the research file `any-keyboard-r2/bytech-w669.md`.
+HallJoy notes, summarised in the research file `research/any-keyboard-r2/bytech-w669.md`.
 
 | Item | Finding |
 |---|---|
@@ -90,7 +90,7 @@ values per channel and watch which key moves: that settles the line order withou
 ## The firmware: `fw/keyboards/soul-bytech`
 
 ```
-python3 build.py -k soul-bytech --deps /home/claude/deps
+python3 build.py -k soul-bytech --deps ~/deps
 ```
 
 - **Build:** driver stm32f405xx; linker `fw/linker/stm32f405-bytech.ld`, origin 0x08010000, code
@@ -282,4 +282,4 @@ AULA WIN 60/68 HE Standard and Redragon K673/K686/K552-M use the Witmod W669 upd
 host is blocked from here; Soul HE can fetch it on the owner's PC) or one recording. Artery
 publishes a USB HID update example (2E3C:AF01, commands 5AA0–5AA7, BSD licence), and the W669
 updater may be built on it, but nothing confirms that. The details are in the research file
-`any-keyboard-r3/bytech.md`.
+`research/any-keyboard-r2/bytech-w669.md`. The round-3 note `any-keyboard-r3/bytech.md` is not in this repository.

@@ -5,7 +5,7 @@ program says about it.
 
 Asked for: as little delay as the firmware can give, and Always reading on every keyboard Soul runs on.
 
-**Nothing here has run on a real keyboard.** Every number comes from a PC model of a finger and a noisy
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). Every number on this page comes from a PC model of a finger and a noisy
 sensor, or from the real firmware image in an emulator.
 
 ## In short

@@ -261,19 +261,20 @@ settings (up to 12 KB) and the Soul settings (the last 4 KB,
 ```sh
 # Keychron's source (once). Its files are only read, never run.
 git clone --filter=blob:none --no-checkout --branch 2025q3 --single-branch \
-    https://github.com/Keychron/qmk_firmware.git /home/claude/deps/keychron-qmk
-cd /home/claude/deps/keychron-qmk && git sparse-checkout init --no-cone
+    https://github.com/Keychron/qmk_firmware.git ~/deps/keychron-qmk
+cd ~/deps/keychron-qmk && git sparse-checkout init --no-cone
 printf '/keyboards/keychron/*_he/\n/keyboards/lemokey/*_he/\n/keyboards/keychron/common/\n/LICENSE\n' \
     > .git/info/sparse-checkout && git checkout 57e682caa0a821e6de1b589e6f983f266151ab02
 
 # Write the 35 targets + tools/keychron_targets.json
-python3 -I tools/gen_keychron.py --qmk /home/claude/deps/keychron-qmk
+python3 -I tools/gen_keychron.py --qmk ~/deps/keychron-qmk
 # Build them all (images to build/keychron/, sizes to build/keychron/sizes.json)
-python3 tools/build_keychron.py --deps /home/claude/deps
+python3 tools/build_keychron.py --deps ~/deps
 # Emulator check of the scan wiring (needs `pip install unicorn`)
 python3 tools/check_keychron_emu.py build/keychron-*/firmware.elf
 # Core logic tests + the speed window check
-make -C core test test-window
+python3 tools/test_all.py --group core
+make -C core test-window
 ```
 
 Where things are:

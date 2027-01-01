@@ -318,7 +318,7 @@ register write the driver makes, so a driver bug cannot lock a chip.
 
 ---
 
-## 3. Licensing (Soul HE is GPL-3.0-only, `desktop/package.json`)
+## 3. Licensing (Soul HE is GPL-3.0-or-later, `LICENSE`)
 
 | Piece | License | Usable in Soul HE? |
 |---|---|---|
@@ -331,10 +331,10 @@ register write the driver makes, so a driver bug cannot lock a chip.
 | Vendor FLM files in CMSIS packs (ST, GigaDevice, Artery, Geehy, Nuvoton) | per pack, varies; some not redistributable [guess for which] | **Do not ship.** Running one on the target is not linking; letting the user point at a pack they installed is fine [src 8] |
 | OpenOCD flash drivers (`artery.c`, `stm32f1x.c`, `stm32f2x.c`, `numicro.c`) | GPL-2.0-or-later [src 6] | Yes: port them into GPL-3 code with copyright notices |
 | wlink (WCH-Link RV) | MIT OR Apache-2.0 [src 13] | Yes |
-| wchisp (WCH ROM ISP) | GPL-2.0 (Cargo "GPL-2.0" = only) [src 14] | **Not compatible** with GPL-3-only for copying code; reimplement from the protocol facts |
+| wchisp (WCH ROM ISP) | GPL-2.0 (Cargo "GPL-2.0" = only) [src 14] | **Not compatible** with GPL-3.0-or-later for copying code; reimplement from the protocol facts |
 
 Conclusion: write own register-level drivers (ported from GPL-2.0-or-later OpenOCD
-where useful), use MIT DAPjs as reference, ship no vendor blobs. Everything stays GPL-3.
+where useful), use MIT DAPjs as reference, ship no vendor blobs. Everything stays GPL-3.0-or-later.
 
 ---
 

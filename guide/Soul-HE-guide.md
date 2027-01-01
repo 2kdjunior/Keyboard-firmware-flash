@@ -4,7 +4,7 @@ Soul HE is a Windows program for Hall effect keyboards. It puts the **Soul firmw
 
 Never put firmware on anything before? That is fine. The program asks one thing at a time, and tells you how to go back before it writes anything. Many keyboards can go back to the maker's firmware. Some can't, and then it asks you first: see [Can I go back?](#can-i-go-back)
 
-This guide is for **Soul HE 3.3**.
+This guide is for **Soul HE 4.1**.
 
 ## Before you start
 
@@ -15,7 +15,7 @@ This guide is for **Soul HE 3.3**.
 
 > **"Not tried on a real one yet"** is on almost every keyboard in Soul HE. It means: it works in our tests on a PC with a pretend keyboard, and nobody has done it on that real keyboard yet. It can go wrong. If you need your keyboard tonight, wait.
 >
-> Soul has run on three real keyboards so far: the MadLions **MAD68 HE Limited**, the MadLions **MAD Light 60 HE**, and the Attack Shark **X68 HE** (that one with its case opened once). What is new in 3.2 and 3.3 has only run on pretend keyboards.
+> Soul has run on three real keyboards so far: the MadLions **MAD68 HE Limited**, the MadLions **MAD Light 60 HE**, and the Attack Shark **X68 HE** (that one with its case opened once).
 
 ## Can I go back?
 
@@ -30,6 +30,7 @@ This guide is for **Soul HE 3.3**.
 | **RongYuan, no file found** | Nothing | **No way back.** Soul HE asks twice first |
 | **Keychron, Lemokey** | The whole chip, as it was | Plug in with the button held again, then **Back to stock** |
 | **Luminkey Magger60 HE** | The whole chip, with your settings | One button |
+| **MCHOSE Ace 68 Turbo 8K** | The whole chip, saved first. Not the 16K version, which has another chip | One button |
 | **AULA and other Sonix boards, Witmod boards, Everglide** | The maker's file. You bring it | One button |
 | **Wooting, NuPhy** | Not the firmware | Wooting's or NuPhy's own updater |
 | **You let Soul HE watch the updater** (way B) | The maker's file, out of the recording | One button, if Soul can get back into the maker's updater. If not, Soul HE says so first and you have to agree. Your own firmware is put on once before Soul, to test it |
@@ -42,7 +43,7 @@ This guide is for **Soul HE 3.3**.
 
 ## 1. Get the program
 
-1. Download **Soul-HE-3.3.0.exe** from [the Releases page](https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest).
+1. Download **Soul-HE-4.1.0.exe** from [the Releases page](https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest).
 2. Double-click it. It is one file, you don't have to install it.
 3. Windows may say **Windows protected your PC**, because the program is not signed. Press **More info**, then **Run anyway**.
 

@@ -88,6 +88,8 @@ int32_t soul_speed_feed(soul_speed_t *s, uint8_t distance, uint32_t now_us) {
 
 KP_SMALL int32_t soul_speed_again(soul_speed_t *s) {
   // As soul_speed_feed after it stored the newest sample
+  if (s->count < 2)
+    return s->last;
   uint32_t i = s->head;
   const uint32_t newest = (i + SOUL_SPEED_WINDOW - 1u) % SOUL_SPEED_WINDOW;
   const uint32_t oldest = s->count < SOUL_SPEED_WINDOW ? 0 : i;
