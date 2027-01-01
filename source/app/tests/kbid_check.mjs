@@ -138,6 +138,54 @@ ok(f1.via === "model" && /^soul68-fp[0-9a-f]{8}$/.test(f1.id) && f1.id !== f2.id
   regRetry.remember(kept, "80-key board", named);
   ok(JSON.parse(stRetry.getItem(kbKey(kept.id, "watch"))).rules[0] === "interim.exe" && stRetry.getItem(kbKey(moved, "watch")) === null,
     "with no later soul68 save, the next connect still moves the interim rules");
+
+  // Connect cleanup can remove the old soul68 key. That is not a later save.
+  const stClean = mem();
+  stClean.setItem(REGISTRY, JSON.stringify({ last: moved, boards: {
+    [kept.id]: { name: "80-key board", model: "soul68", via: "chip", first: "2026-01-01T00:00:00.000Z", seen: "2026-01-01T00:00:00.000Z" },
+    [moved]: { name: "80-key board", model: "soul-80", via: "chip", first: "2026-06-01T00:00:00.000Z", seen: "2026-06-01T00:00:00.000Z" },
+  } }));
+  stClean.setItem(kbKey(kept.id, "winlock-auto"), "oldgame");
+  stClean.setItem(kbKey(moved, "winlock-auto"), "newgame");
+  stClean.setItem(`soul-blind:${kept.id}`, JSON.stringify({ home: 0 }));
+  stClean.setItem(`soul-blind:${moved}`, JSON.stringify({ home: 2 }));
+  let blockLock = kbKey(kept.id, "winlock-auto"), blockBlind = `soul-blind:${kept.id}`;
+  const rawClean = stClean.setItem;
+  stClean.setItem = (k, v) => { if (k === blockLock || k === blockBlind) throw new Error("full"); rawClean(k, v); };
+  const regClean = createRegistry(stClean);
+  regClean.remember(kept, "80-key board", named);
+  blockLock = ""; blockBlind = "";
+  stClean.removeItem(kbKey(kept.id, "winlock-auto"));
+  stClean.removeItem(`soul-blind:${kept.id}`);
+  regClean.remember(kept, "80-key board", named);
+  ok(stClean.getItem(kbKey(kept.id, "winlock-auto")) === "newgame" && stClean.getItem(kbKey(moved, "winlock-auto")) === null,
+    "removing the old Windows-key lock on connect still lets the interim lock move back");
+  ok(JSON.parse(stClean.getItem(`soul-blind:${kept.id}`)).home === 2 && stClean.getItem(`soul-blind:${moved}`) === null,
+    "removing the old blind-test record on connect still lets the interim record move back");
+
+  // A full store cannot add a marker key. The note stays on the keyboard list.
+  const stFull = mem();
+  stFull.setItem(REGISTRY, JSON.stringify({ last: moved, boards: {
+    [kept.id]: { name: "80-key board", model: "soul68", via: "chip", first: "2026-01-01T00:00:00.000Z", seen: "2026-01-01T00:00:00.000Z" },
+    [moved]: { name: "80-key board", model: "soul-80", via: "chip", first: "2026-06-01T00:00:00.000Z", seen: "2026-06-01T00:00:00.000Z" },
+  } }));
+  stFull.setItem(kbKey(kept.id, "watch"), JSON.stringify({ on: true, rules: ["old.exe"] }));
+  stFull.setItem(kbKey(moved, "watch"), JSON.stringify({ on: true, rules: ["interim.exe"] }));
+  let refuseNew = true;
+  const rawFull = stFull.setItem;
+  stFull.setItem = (k, v) => {
+    if (refuseNew && (k === kbKey(kept.id, "watch") || !stFull.m.has(k))) throw new Error("full");
+    rawFull(k, v);
+  };
+  const regFull = createRegistry(stFull);
+  regFull.remember(kept, "80-key board", named);
+  ok(stFull.getItem(kbKey(moved, "watch")) !== null && ![...stFull.m.keys()].some((k) => k.startsWith("soulhe-id-move-")),
+    "a full store records the failed move without a new key");
+  refuseNew = false;
+  stFull.setItem(kbKey(kept.id, "watch"), JSON.stringify({ on: true, rules: ["later.exe"] }));
+  regFull.remember(kept, "80-key board", named);
+  ok(JSON.parse(stFull.getItem(kbKey(kept.id, "watch"))).rules[0] === "later.exe" && stFull.getItem(kbKey(moved, "watch")) === null,
+    "after a full store, a later soul68 save is still kept");
 }
 
 const st = mem(), reg = createRegistry(st);

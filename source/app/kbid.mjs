@@ -95,40 +95,36 @@ function storeKeys(storage) {
   return [];
 }
 
-const moveMark = (to) => `soulhe-id-move-${to}`;
-
-function readMove(storage, to) {
-  try { return JSON.parse(storage.getItem(moveMark(to)) || "null"); } catch { return null; }
-}
-
 // The soul-<n> value is what the page last saved under the interim id,
 // unless a failed move left that key behind and the page has since saved
-// again under soul68. The interim key is removed only after the kept id
-// holds the value that should stay.
-function takeKey(storage, from, to) {
-  if (!from || from === to) return;
+// a new soul68 value. Removing the soul68 key (Windows-key lock cleanup,
+// a finished blind test) is not a later save. The failed-move note lives
+// on the keyboard list, so a full store does not need a new key.
+// The interim key is removed only after the kept id holds the value that
+// should stay.
+function takeKey(storage, from, to, pending) {
+  if (!from || from === to) return true;
+  let v = null, cur = null;
+  try { v = storage.getItem(from); cur = storage.getItem(to); } catch { return false; }
+  if (v == null) { if (pending) delete pending[to]; return true; }
+  const mark = pending?.[to];
+  // A later soul68 save is a value still stored under soul68, different
+  // from the value that was there when the interim copy failed.
+  if (mark && mark.from === from && cur != null && cur !== mark.kept) {
+    try { storage.removeItem(from); } catch { return false; }
+    delete pending[to];
+    return true;
+  }
   try {
-    const v = storage.getItem(from);
-    if (v == null) return;
-    const cur = storage.getItem(to);
-    const pending = readMove(storage, to);
-    // A later soul68 save: the kept value is no longer the one that was
-    // there when the interim copy failed.
-    if (pending && pending.from === from && cur !== pending.kept) {
-      storage.removeItem(from);
-      storage.removeItem(moveMark(to));
-      return;
-    }
     storage.setItem(to, v);
     if (storage.getItem(to) === v) {
       storage.removeItem(from);
-      try { storage.removeItem(moveMark(to)); } catch { /* none */ }
+      if (pending) delete pending[to];
+      return true;
     }
-  } catch {
-    // Remember what soul68 held, so a later save there is not replaced
-    // by this leftover interim value on the next connect.
-    try { storage.setItem(moveMark(to), JSON.stringify({ from, kept: storage.getItem(to) })); } catch { /* full */ }
-  }
+  } catch { /* full: the interim key stays */ }
+  if (pending) pending[to] = { from, kept: cur };
+  return false;
 }
 
 function rewriteJson(storage, key, fn) {
@@ -151,17 +147,21 @@ function adoptId(storage, o, from, to) {
   if (o.boards[from] && !o.boards[to]) o.boards[to] = o.boards[from];
   else if (o.boards[from] && o.boards[to] && o.boards[from].first && (!o.boards[to].first || o.boards[from].first < o.boards[to].first))
     o.boards[to] = { ...o.boards[to], first: o.boards[from].first };
+  if (!o.boards[to]) o.boards[to] = { first: new Date().toISOString() };
+  const pending = o.boards[to].pending && typeof o.boards[to].pending === "object" ? o.boards[to].pending : {};
+  o.boards[to].pending = pending;
   delete o.boards[from];
   if (o.last === from) o.last = to;
   const kbFrom = `soulhe-kb-${from}-`, kbTo = `soulhe-kb-${to}-`;
   for (const k of storeKeys(storage)) {
-    if (k.startsWith(kbFrom)) takeKey(storage, k, kbTo + k.slice(kbFrom.length));
-    else if (k === `soul-blind:${from}`) takeKey(storage, k, `soul-blind:${to}`);
+    if (k.startsWith(kbFrom)) takeKey(storage, k, kbTo + k.slice(kbFrom.length), pending);
+    else if (k === `soul-blind:${from}`) takeKey(storage, k, `soul-blind:${to}`, pending);
   }
   // Known keys even when the store cannot list itself
-  takeKey(storage, kbKey(from, "watch"), kbKey(to, "watch"));
-  takeKey(storage, kbKey(from, "winlock-auto"), kbKey(to, "winlock-auto"));
-  takeKey(storage, `soul-blind:${from}`, `soul-blind:${to}`);
+  takeKey(storage, kbKey(from, "watch"), kbKey(to, "watch"), pending);
+  takeKey(storage, kbKey(from, "winlock-auto"), kbKey(to, "winlock-auto"), pending);
+  takeKey(storage, `soul-blind:${from}`, `soul-blind:${to}`, pending);
+  if (!Object.keys(pending).length) delete o.boards[to].pending;
   rewriteJson(storage, "soulhe-keep-rate", (v) => swapId(v, from, to));
   rewriteJson(storage, "soulhe-watch-v1-not", (v) => swapId(v, from, to));
   rewriteJson(storage, "soulhe-madlions-settings", (v) => {
