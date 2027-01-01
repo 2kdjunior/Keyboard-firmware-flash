@@ -83,7 +83,24 @@ const mock = () => {
     return { same: d.mem.every((x, i) => x === want[i]), bad: d.log.filter((l) => l[0] === "forbidden").length, hand: window.__handover };
   });
   ok(st.same && st.bad === 0 && st.hand === 1, "B: the pretend chip holds the Soul install image, nothing forbidden sent, the key finder was called");
-  // C
+  // C: the copy saved in this session is checked first. A read that never answers is reported.
+  await p.evaluate(() => {
+    const d = window.__dev, orig = d.sendReport.bind(d);
+    d.__origSend = orig;
+    d.sendReport = async (id, data) => {
+      const u = data instanceof Uint8Array ? data : new Uint8Array(data.buffer || data);
+      if (u[0] === 0xa5 && u[3] === 5) return;
+      return orig(id, data);
+    };
+  });
+  let sessionChooser = false;
+  p.once("filechooser", (fc) => { sessionChooser = true; fc.setFiles([]).catch(() => {}); });
+  const sessionWrites = await p.evaluate(() => window.__dev.log.filter((l) => l[0] === "write" && l[1] === 0x10000).length);
+  await p.click("#ochpmback");
+  await waitMsg("stopped answering|Pick the saved file|bad");
+  ok(/stopped answering/.test(await msg()) && !/Pick the saved file/.test(await msg()) && !sessionChooser && (await p.evaluate(() => window.__dev.log.filter((l) => l[0] === "write" && l[1] === 0x10000).length)) === sessionWrites, "C: a chip read that fails in this session is reported, and the file picker stays closed");
+  await p.evaluate(() => { window.__dev.sendReport = window.__dev.__origSend; });
+  // C put-back
   await p.click("#ochpmback");
   await waitMsg("back on|bad");
   ok(/saved copy is back on/.test(await msg()) && (await p.evaluate(() => window.__dev.mem.every((x, i) => x === window.__stock[i]))), "C: the saved copy goes back, byte for byte");
@@ -172,6 +189,16 @@ const mock = () => {
   await hpmPick.setFiles({ name: stockName, mimeType: "application/octet-stream", buffer: Buffer.from(stockBytes) });
   await waitMsg("back on|bad|another keyboard|set-up block");
   ok(/saved copy is back on/.test(await msg()) && (await p.evaluate(() => window.__dev.mem.every((x, i) => x === window.__stock[i]))), "D: a kept copy that does not match this chip opens the file picker, and the saved file goes back");
+  // D: the chip cannot be read. Say so. Do not ask for a file.
+  await p.evaluate(async () => window.__plug({ flash: window.__stock, readRefused: true }));
+  await p.click("#ochpm .ocfind");
+  await p.waitForSelector("#ochpmback");
+  let readChooser = false;
+  p.once("filechooser", (fc) => { readChooser = true; fc.setFiles([]).catch(() => {}); });
+  const readWrites = await p.evaluate(() => window.__dev.log.filter((l) => l[0] === "write" && l[1] === 0x10000).length);
+  await p.click("#ochpmback");
+  await waitMsg("Could not read the flash|Pick the saved file|bad");
+  ok(/Could not read the flash/.test(await msg()) && !/Pick the saved file/.test(await msg()) && !readChooser && (await p.evaluate(() => window.__dev.log.filter((l) => l[0] === "write" && l[1] === 0x10000).length)) === readWrites, "D: a chip that cannot be read is reported, and the file picker stays closed");
   // E
   const writes = () => p.evaluate(() => window.__dev.log.filter((l) => l[0] === "write" && l[1] === 0x10000).length);
   await p.evaluate(async () => { const F = await import("/fake_hpmisp.mjs"); return window.__plug({ flash: F.makeStockFlash() }); });

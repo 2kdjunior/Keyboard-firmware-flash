@@ -273,6 +273,9 @@ export function createOpenCaseUI(ctx = {}) {
     await handOver("hpm", "Soul HPM is written and read back. Unplug the keyboard, take the wire off the BOOT pin, and plug it back in: Soul starts and the key finder opens on this page.");
   }
   const isHpm = (x) => HPM_FILTERS.some((f) => f.vendorId === x.vendorId && f.productId === x.productId);
+  // A kept copy that is not this chip's can be replaced from a file. A chip
+  // that could not be read is not that: asking for a file would hide it.
+  const hpmCopyRefused = (e) => /exactly 1 MB|Soul, not a saved stock copy|not a stock copy|another keyboard|another firmware than the copy/.test(e?.message || "");
   async function hpmKeptCopy(isp) {
     // While Soul is on, the chip check cannot tell two keyboards with the same
     // flash set-up block apart. Use a kept copy only when exactly one is kept
@@ -291,6 +294,7 @@ export function createOpenCaseUI(ctx = {}) {
     if (rec.sha256 && (await sha256(rec.bytes)) !== rec.sha256) return null;
     try { return await hpmCheckCopy(isp, rec.bytes); }
     catch (e) {
+      if (!hpmCopyRefused(e)) throw e;
       // The kept copy is not this chip's. The file picker can still offer the right one.
       say("hpm", `${e.message} Pick the saved file instead.`);
       return null;
@@ -303,7 +307,10 @@ export function createOpenCaseUI(ctx = {}) {
     let copy = null;
     if (H.backup?.ok) {
       try { copy = await hpmCheckCopy(isp, H.backup.flash); }
-      catch (e) { say("hpm", `${e.message} Pick the saved file instead.`); }
+      catch (e) {
+        if (!hpmCopyRefused(e)) throw e;
+        say("hpm", `${e.message} Pick the saved file instead.`);
+      }
     }
     if (!copy) {
       try { copy = await hpmKeptCopy(isp); }
