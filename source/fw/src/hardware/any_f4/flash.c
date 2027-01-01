@@ -96,7 +96,8 @@ bool f4_flash_erase(uint32_t start) {
 }
 
 bool f4_flash_program(uint32_t addr, const uint32_t *w, uint32_t n) {
-  if ((addr & 3u) || !f4_sector_size(addr) || !n || !f4_sector_size(addr + n * 4 - 1))
+  if ((addr & 3u) || !n || n > (UINT32_MAX - addr) / 4 || !f4_sector_size(addr) ||
+      !f4_sector_size(addr + n * 4 - 1))
     return false;
   bool ok = true;
   f4_unlock();

@@ -18,13 +18,14 @@ const { createBackups } = require("./backups");
 const { createNewVersion } = require("./newver");
 const { isIssueUrl } = require("./issueurl");
 const { driverFor } = require("./driver");
+const { ORIGIN, isOurUrl, fileFromAppUrl, bundledFile, savedPath, bytesWithin } = require("./appurl");
+const FW_MAX = 8 << 20;   // catcher.js and updwatch.js: a keyboard firmware is never bigger
 
 // One copy at a time (2.25): a second copy would fight the first for the
 // keyboard. Opening it again shows the copy that runs (perhaps in the tray).
 if (!app.requestSingleInstanceLock()) app.exit(0);
 
 const WEB = path.join(__dirname, "web");
-const ORIGIN = "app://soul";
 
 // The program's own log (3.0): what went wrong, for "Save a report". It stays
 // on this PC, with names and folders taken out as it is written.
@@ -37,7 +38,7 @@ app.on("child-process-gone", (e, d) => { if (d.reason !== "clean-exit") log.writ
 
 // Only Soul HE's own page may ask the program for anything: a maker's page
 // (recording window) has no way in, and is refused here even if it found one
-const ours = (e) => { try { return new URL(e.senderFrame.url).protocol === "app:"; } catch { return false; } };
+const ours = (e) => { try { return isOurUrl(e.senderFrame.url); } catch { return false; } };
 const ipcMain = {
   handle: (channel, fn) => ipc.handle(channel, async (e, ...a) => {
     if (!ours(e)) throw new Error("not allowed");
@@ -191,26 +192,25 @@ function createWindow() {
   wc.on("did-finish-load", seen);
   // Links to the web open in the normal browser
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: "deny" }; });
-  win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(ORIGIN)) e.preventDefault(); });
+  win.webContents.on("will-navigate", (e, url) => { if (!isOurUrl(url)) e.preventDefault(); });
 }
 
 app.whenReady().then(() => {
   protocol.handle("app", async (req) => {
-    const rel = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, "");
-    const file = path.normalize(path.join(WEB, rel));
-    if (!file.startsWith(WEB + path.sep)) return new Response("no", { status: 403 });
+    const got = fileFromAppUrl(WEB, req.url);
+    if (got.status) return new Response("no", { status: got.status });
     // read here instead of through net.fetch: over a hundred small files at each start
     let body;
-    try { body = await fs.promises.readFile(file); } catch { return new Response("no", { status: 404 }); }
-    const headers = { "content-type": TYPES[path.extname(file)] || "application/octet-stream" };
-    if (file.endsWith(".html")) headers["content-security-policy"] = CSP;
+    try { body = await fs.promises.readFile(got.file); } catch { return new Response("no", { status: 404 }); }
+    const headers = { "content-type": TYPES[path.extname(got.file)] || "application/octet-stream" };
+    if (got.file.endsWith(".html")) headers["content-security-policy"] = CSP;
     return new Response(body, { headers });
   });
   Menu.setApplicationMenu(menu());
   const ses = session.defaultSession;
   // Only our own page gets USB, and only for the devices above
   ses.setPermissionCheckHandler((wc, permission, origin) => (permission === "hid" || permission === "usb") && origin === ORIGIN);
-  ses.setPermissionRequestHandler((wc, permission, cb, d) => cb(PAGE_MAY.has(permission) && String(d.requestingUrl || "").startsWith(ORIGIN + "/")));
+  ses.setPermissionRequestHandler((wc, permission, cb, d) => cb(PAGE_MAY.has(permission) && isOurUrl(d.requestingUrl)));
   // WebUSB only for the chip recovery modes this program writes in, debug probes, and an update mode the page named
   ses.setDevicePermissionHandler((d) => d.origin === ORIGIN && (d.deviceType === "hid" ? mayHid(d.device) : d.deviceType === "usb" && (isRecovery(d.device) || isProbe(d.device) || isNamed(d.device))));
   ses.on("select-usb-device", (event, details, callback) => {
@@ -255,11 +255,7 @@ ipcMain.handle("show-window", () => bg.show());
 require("./wincheck").registerWinCheckIpc(ipcMain);
 
 // The bundled firmware file (path inside web/, checked to stay inside it)
-ipcMain.handle("read-bundled", (e, rel) => {
-  const file = path.normalize(path.join(WEB, rel));
-  if (!file.startsWith(path.join(WEB, "firmware") + path.sep)) throw new Error("not a bundled firmware file");
-  return new Uint8Array(fs.readFileSync(file));
-});
+ipcMain.handle("read-bundled", (e, rel) => new Uint8Array(fs.readFileSync(bundledFile(WEB, rel))));
 
 // Firmware catcher: a maker's own updater page in a window of this program,
 // keeping a copy of every firmware file it downloads (see catcher.js)
@@ -290,7 +286,9 @@ function saveReport(info = {}) {
   const text = reportText({ version: app.getVersion(), devices: list(info.devices), usb: list(info.usb), notes: info.notes || "", log: log.tail(200), scrub });
   const folder = path.join(docs(), "Soul HE", "reports");
   fs.mkdirSync(folder, { recursive: true });
-  const file = path.join(folder, `soul-he-report-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}.txt`);
+  const stem = `soul-he-report-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}`;
+  let file = path.join(folder, `${stem}.txt`);
+  for (let n = 2; fs.existsSync(file); n++) file = path.join(folder, `${stem}-${n}.txt`);
   fs.writeFileSync(file, text);
   return file;
 }
@@ -335,15 +333,13 @@ app.on("will-quit", () => pcScan.stop());
 
 // Read back a file this program saved (stock downloads), to check it
 ipcMain.handle("read-saved", (e, file) => {
-  const root = path.join(docs(), "Soul HE");
-  const p = path.normalize(String(file));
-  if (!p.startsWith(root + path.sep)) throw new Error("not a file this program saved");
+  const p = savedPath(path.join(docs(), "Soul HE"), file);
+  if (!p) throw new Error("not a file this program saved");
   return new Uint8Array(fs.readFileSync(p));
 });
 ipcMain.handle("show-folder", (e, folder) => {
-  const root = path.join(docs(), "Soul HE");
-  const p = path.normalize(String(folder));
-  if (p === root || p.startsWith(root + path.sep)) shell.openPath(p);
+  const p = savedPath(path.join(docs(), "Soul HE"), folder);
+  if (p) shell.openPath(p);
 });
 
 // Keep a copy of the MadLions settings read off the keyboard, in
@@ -410,16 +406,19 @@ ipcMain.handle("download-stock", async (e, vid, boot, name = "", given = []) => 
     for (const suffix of ["/list", "-private", "-performance"]) {
       const url = `https://api-hub-cloud.atk.pro/firmware/${vid}/${boot}/${mark}${suffix}`;
       let res;
-      try { res = await net.fetch(url); } catch { continue; }
+      try { res = await net.fetch(url, { signal: AbortSignal.timeout(20000) }); } catch { continue; }
       if (!res.ok) continue;
       let data;
       try { data = (await res.json()).data; } catch { continue; }
       for (const entry of Array.isArray(data) ? data : data ? [data] : []) {
         if (!entry || typeof entry.file !== "string" || !entry.file.startsWith("https://")) continue;
-        const bin = await net.fetch(entry.file);
+        let bin;
+        try { bin = await net.fetch(entry.file, { signal: AbortSignal.timeout(30000) }); } catch { continue; }
         if (!bin.ok) continue;
+        const bytes = await bytesWithin(bin, FW_MAX);
+        if (!bytes) continue;
         const dest = path.join(folder, `${model || mark}_${suffix.replace(/[/-]/g, "")}_v${String(entry.version).replace(/[^\w.]/g, "")}.bin`);
-        files.push(keepFile(folder, path.basename(dest), Buffer.from(await bin.arrayBuffer())));
+        files.push(keepFile(folder, path.basename(dest), bytes));
       }
     }
     if (files.length) break;
@@ -435,17 +434,18 @@ ipcMain.handle("ry-cloud", async (e, devId) => {
   const api = "https://api2.rongyuan.tech:3816";
   const res = await net.fetch(`${api}/api/v2/get_fw_version`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ dev_id: devId }),
+    signal: AbortSignal.timeout(20000),
   });
   if (!res.ok) throw new Error(`RongYuan's server has no firmware for model ${devId} (HTTP ${res.status}).`);
   const j = await res.json();
   const data = j && (j.data || j);
   const file = data && data.file_path;
   if (typeof file !== "string" || !/^[\w./-]{1,200}$/.test(file) || file.includes("..")) throw new Error(`RongYuan's server has no firmware for model ${devId}.`);
-  const bin = await net.fetch(`${api}/download/${file}`);
+  const bin = await net.fetch(`${api}/download/${file}`, { signal: AbortSignal.timeout(30000) });
   if (!bin.ok) throw new Error(`The firmware download from RongYuan failed (HTTP ${bin.status}).`);
-  const bytes = new Uint8Array(await bin.arrayBuffer());
-  if (bytes.length > 4 << 20) throw new Error("The download from RongYuan is far too big for a keyboard firmware.");
-  return { bytes, version: String(data.version_str || ""), file };
+  const bytes = await bytesWithin(bin, 4 << 20);
+  if (!bytes) throw new Error("The download from RongYuan is far too big for a keyboard firmware.");
+  return { bytes: new Uint8Array(bytes), version: String(data.version_str || ""), file };
 });
 
 // Windows needs a driver (its own WinUSB) on the chip's recovery mode before

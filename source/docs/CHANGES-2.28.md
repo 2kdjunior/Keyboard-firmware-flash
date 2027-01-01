@@ -4,7 +4,7 @@ Abel asked for more than 8,000 reports a second, or for a keyboard that is "alwa
 so a movement is sensed the moment it happens. Soul AT32 1.17.0, both for the MAD Light 60 HE
 build (`soul-at32-ml2`).
 
-**Nothing here has run on a real keyboard.** Every number comes from the emulator or a PC model.
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). Every number on this page comes from the emulator or a PC model.
 
 ## Always reading (on by default)
 

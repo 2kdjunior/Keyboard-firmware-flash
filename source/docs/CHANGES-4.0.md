@@ -9,7 +9,7 @@ point does but for every setting", Lowest point mode that "records the data from
 Three parts, built side by side and joined here: the learner (this document), always reading and the setup file
 (`ALWAYS-READING.md`), and Rapid Trigger + (`RAPID-TRIGGER-PLUS.md`).
 
-**Nothing here has run on a real keyboard.** Every number comes from made-up players on a PC (a model of a finger
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). The first try of 4.0 on a real keyboard is noted in `CHANGES-4.1.md`. Every number on this page comes from made-up players on a PC (a model of a finger
 and a noisy sensor, not recordings of people), or from the real firmware image in an emulator.
 
 ## In short

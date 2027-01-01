@@ -13,7 +13,7 @@ HE, Akko, Ajazz, Epomaker, Gamakay, VKMS and more) and the MadLions V2 boards
 Soul HE 2.11.0 adds a route with no case opening for MadLions V2 and some
 RongYuan models: see `CASE-FREE.md`.
 
-Nothing here has run on a real keyboard yet. Everything was checked against
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). Other AT32 keyboards were checked against
 pretend keyboards (see Checks).
 
 ## The user's steps

@@ -1,8 +1,7 @@
 # What has not been tested
 
 Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE and the
-Attack Shark X68 HE. **No firmware from 3.0 to 3.3 is known to have run right on a real keyboard yet**,
-and every other keyboard in the list is untried. What changed and how it was checked: `CHANGES-3.0.md`, `CHANGES-3.2.0.md`, `CHANGES-3.3.md`. The rest of
+Attack Shark X68 HE (case opened once). Every other keyboard in the list is untried. What changed and how it was checked: `CHANGES-3.0.md`, `CHANGES-3.2.0.md`, `CHANGES-3.3.md`, `CHANGES-4.0.md`, `CHANGES-4.1.md`. The rest of
 this page is about the first keyboard, the MAD68 HE Limited: what was checked and what was not.
 
 ## 3.2.0: only pretend keyboards
@@ -40,8 +39,9 @@ and in Electron on Linux. Nobody has done these for real:
     Ultra Click written only when asked).
 - **The Windows program's installer** (`app/flasher.mjs`): same packets as
   `tools/fwtool68.py` byte for byte, wrong or damaged files refused, and the whole page
-  flow (stock keyboard -> updater -> Soul) against pretend USB devices. Never run on
-  Windows or a real keyboard; the stock download from MadLions could not be tried.
+  flow (stock keyboard -> updater -> Soul) against pretend USB devices. Soul has run on
+  the three real keyboards named above. The stock download from MadLions could not be tried
+  from here.
 - **Firmware 2.07** (`docs/CHANGES-2.07.md`): `check_207_keys_emu.py` (SOCD tie, profile
   switch with keys held, Full press taps and slams, Quick Stop / Multi-tap with the WASD
   swap, duplicate / reset profile), `check_207_matrix_emu.py` (smoothing, rest drift,

@@ -175,6 +175,9 @@ int main(void) {
         s->seat == 0 && s->score == 0 && s->step == RTP_STEP_FIRST &&
             s->noise == RTP_NOISE_FIRST && s->bits == 0);
   CHECK("key 0 has no slot by mistake", rtp_slot(0) == NULL);
+  CHECK("key 255 cannot take a slot", rtp_take(255) == NULL && rtp_slot(255) == NULL);
+  memset(rtp_slots, 0, sizeof(rtp_slots));
+  CHECK("key 254 can take a slot", rtp_take(254) != NULL && rtp_slot(254) != NULL);
   memset(rtp_slots, 0, sizeof(rtp_slots));
 
   // --- a floor that gives, a key read every 150 us ---

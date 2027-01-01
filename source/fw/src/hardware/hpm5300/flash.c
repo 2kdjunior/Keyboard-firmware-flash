@@ -68,15 +68,15 @@ bool flash_erase(uint32_t sector) {
 }
 
 bool flash_read(uint32_t addr, void *buf, uint32_t len) {
-  if (addr + len * 4 > FLASH_SIZE)
+  if (addr > FLASH_SIZE || len > (FLASH_SIZE - addr) / 4)
     return false;
   memcpy(buf, (const void *)(FLASH_BASE + addr), len * 4);
   return true;
 }
 
 bool flash_write(uint32_t addr, const void *buf, uint32_t len) {
-  if (!flash_ready || addr + len * 4 > FLASH_SIZE || addr < FLASH_FIRST_OWN ||
-      (addr & 3))
+  if (!flash_ready || addr > FLASH_SIZE || len > (FLASH_SIZE - addr) / 4 ||
+      addr < FLASH_FIRST_OWN || (addr & 3))
     return false;
   // The ROM reads the source while the flash is busy: it must be in RAM.
   // Copied through a RAM buffer in chunks, never across a 256-byte page.

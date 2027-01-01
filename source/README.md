@@ -8,10 +8,10 @@ in emulators and with pretend keyboards only: read `docs/NOT-TESTED.md`.
 | | |
 |---|---|
 | `../firmware/` | the Soul 68 HE file for the MadLions web updater |
-| `docs/CHANGES-3.2.0.md` | **what 3.2.0 changed**: the repairs after an outside check of 3.1.1, one line each with its test |
-| `docs/BLIND-TEST.md` | the Blind test: how it works, how sure it is, what it can't find |
 | `docs/CHANGES-4.1.md` | **what 4.1.0 changed**: the pressure part of Rapid Trigger + also works on a key whose floor gives little, for a smaller gain; what the program says about it, the limits, the protocol, what was checked on the PC, what is unproven |
 | `docs/CHANGES-4.0.md` | **what 4.0.0 changed**: every switched-on setting adjusts itself while you play, the new Lowest point learner, always reading that learns each key, Rapid Trigger +, the setup file; numbers, what got worse, what is unproven |
+| `docs/CHANGES-3.2.0.md` | **what 3.2.0 changed**: the repairs after an outside check of 3.1.1, one line each with its test |
+| `docs/BLIND-TEST.md` | the Blind test: how it works, how sure it is, what it can't find |
 | `docs/RAPID-TRIGGER-PLUS.md` | Rapid Trigger + (4.0, and 4.1 for stiff floors): a held key lets go when the finger eases off, before the key rises. What it is, how to use it, a floor that gives little, what is proven and what is not, the protocol |
 | `docs/CHANGES-3.3.md` | **what 3.3.0 changed**: less delay (the key filter, early presses, always reading on nearly every keyboard, 8000 Hz in one press), the audit's firmware faults; before and after, and what is unproven |
 | `docs/ALWAYS-READING.md` | which keyboards have always reading, which don't, and why |
@@ -30,7 +30,7 @@ in emulators and with pretend keyboards only: read `docs/NOT-TESTED.md`.
 | `docs/CHANGES-2.26.md` | what Soul HE 2.26.0 removed: Tournament mode (program and firmware source), and what happens to keyboards that had it on |
 | `docs/CHANGES-2.29.md` | what Soul HE 2.29.0 added: loading and updating the self-built Soul Instant 68 (four processors, one cable) |
 | `docs/CHANGES-2.07.md` | what firmware 2.07 fixed and added |
-| `app/` | the control app: double-click `run.bat`, use Chrome or Edge |
+| `app/` | the control pages. Owners use the Windows program (`desktop/`). On a PC with Chrome or Edge, `run.bat` (or `python3 run.py`) still opens the same pages |
 | `docs/FLASHING.md` | how to put it on, and how to go back to stock |
 | `docs/WOOTING.md` | Wooting 80HE and 60HE+ through Wooting's own bootloader (beta), which models are not offered and why, the way back (Wootility) |
 | `docs/NOT-TESTED.md` | what was checked and what was not |
@@ -54,7 +54,7 @@ in emulators and with pretend keyboards only: read `docs/NOT-TESTED.md`.
 | `docs/FIRMWARE-3.0.md` | every firmware file in the program: version, size, room left, sha256 (made by `tools/build_all.py`) |
 | `docs/COVERAGE.md` | the master list: every Hall effect keyboard on sale 2024-2026, its status (A case shut / B open case once / C research / D no route) and what is owed (`tools/he_coverage.csv`) |
 | `core/` | Intent Trigger, Ultra Click, bump guard, dead zones and Key Print, as plain C with host tests |
-| `fw/` | the firmware: unmad-firmware (libhmk for MadLions V1 boards, GPL-3) plus board `mad68he-limited` and the Soul hooks |
+| `fw/` | the firmware: unmad-firmware (libhmk for MadLions V1 boards, GPL-3.0-or-later) plus board `mad68he-limited` and the Soul hooks |
 | `tools/` | `test_all.py` (every check), `gen_board.py` (board tables from the stock file), `fwfile.py` (updater file), `fwtool68.py` (PC flasher), `he_coverage.py` (the keyboard list), `guide_shots.cjs` and `guide_pdf.cjs` (the guide's pictures and PDF) |
 
 ## Windows program
@@ -235,7 +235,7 @@ The guide (pictures with pretend keyboards, then the PDF):
 By hand, one at a time:
 
     python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.19.bin
-    make -C core test
+    python3 tools/test_all.py --group core                 # press logic, window, filter, travel, Rapid Trigger +
     cp build/mad68he-limited/firmware.bin build/mad68he-limited/raw.bin
     python3 fw/keyboards/mad68he-limited/tests/check_mad68_emu.py build/mad68he-limited/firmware.elf
     python3 fw/keyboards/mad68he-limited/tests/check_soul_emu.py build/mad68he-limited/firmware.elf

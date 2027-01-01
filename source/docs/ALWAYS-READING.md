@@ -1,16 +1,16 @@
-# Always reading: which keyboards have it (Soul HE 4.0)
+# Always reading: which keyboards have it (Soul HE 4.1)
 
-Soul 2.18 / Soul AT32 1.21.0. "Always reading" means a key you press is read again and again in
+Soul 2.19 / Soul AT32 1.22.0. "Always reading" means a key you press is read again and again in
 between the others. It is on when you install, and it is a switch in Settings, Keyboard speed.
 It checks itself: if its readings don't match the normal ones, it stops until you plug in again, and the
 keys are read the normal way.
 
-**Nothing here has run on a real keyboard.** It was built and checked in emulators and with a PC model of a finger.
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). The numbers on this page come from emulators and a PC model of a finger.
 
 ## In short
 
-Soul can be installed on 427 keyboards of the list today (358 with the case shut, 69 after opening it once).
-**413 of them have Always reading. 14 don't.** For the 194 keyboards Soul HE has to learn first, it depends on the
+Soul can be installed on 428 keyboards of the list today (359 with the case shut, 69 after opening it once).
+**414 of them have Always reading. 14 don't.** For the 193 keyboards Soul HE has to learn first, it depends on the
 chip and on how much room the maker left: see the second table.
 
 ## New in 4.0: each key learns how surely you press it
@@ -90,7 +90,7 @@ rest of the work on that reading is done.
 | Keychron and Lemokey (all but Q0) | yes | no: 1000 Hz | no |
 | Wooting 60HE+, 80HE | yes | no | no |
 | NuPhy Air75 HE | yes, in its own loop | no: two extra chips read the keys, and the keyboard has to wait for them | yes |
-| Nations N32H (Luminkey), Nuvoton M480 (6) | yes | no: not made | yes |
+| Nations N32H (Luminkey Magger60 HE, MCHOSE Ace 68 Turbo 8K), Nuvoton M480 (6) | yes | no: not made | yes |
 | CH32V, HPM, GD32F303, STM32, N32G43x | yes | no: not made | no |
 | Any AT32F405 through recovery mode, case open | yes | no: no room | no: no room |
 

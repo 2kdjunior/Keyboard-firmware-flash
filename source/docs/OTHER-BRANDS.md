@@ -2,7 +2,7 @@
 
 Research done on 2026-12-15 from public sources only: open-source projects,
 vendor web drivers as others archived them, and reviews. Nothing was run on
-any keyboard. The full notes, with every source link, are in `docs/research/`
+any keyboard. The full notes, with every source link, are in `research/`
 (`vxe-atk.md`, `attackshark.md`, `aula.md`, `others.md`). The program's list
 is `app/devices.mjs` (`KEYBOARDS` for MadLions' USB vendor ID, `OTHER_BOARDS`
 for the rest); `app/tests/brands_check.mjs` and `app/tests/brands_ui.cjs`
@@ -14,12 +14,12 @@ check it.
 
 ## What the program does with each
 
-Updated 2026-12-16 from the "any keyboard" research (`docs/research/any-keyboard/`:
+Updated 2026-12-16 from the "any keyboard" research (`research/any-keyboard/`:
 `big-brands.md`, `chip-families.md`, `melgeek.md`, `nuphy-drunkdeer-others.md`,
 `universal-route.md`; the Wooting, NuPhy and Keychron rows have their own reports
 there). Each row's reason is the one the program shows on the keyboard's card.
 
-Updated again on 2026-12-16 from the round-2 reports in `docs/research/any-keyboard-r2/`
+Updated again on 2026-12-16 from the round-2 reports in `research/any-keyboard-r2/`
 (`melgeek-hpm.md`, `bytech-w669.md`, `steelseries-pulsar-razer.md`, `other-brands.md`,
 `update-mode-entry.md`, `universal-finder.md`, plus `madlions.md` and `attackshark-rongyuan.md`,
 whose rows are handled separately). A board only gets a row in `app/devices.mjs` when a report
@@ -27,7 +27,7 @@ gives its exact USB IDs; boards without one are listed below the table. A maker'
 is never listed when it also covers mice, webcams or motherboards (Logitech, ASUS, Corsair,
 MCHOSE, WLMOUSE, SiGma 1C4F): only the exact keyboard products are.
 
-Updated again on 2026-12-19 for Soul HE 2.16.0 from the round-3 reports in `docs/research/any-keyboard-r3/`
+Updated again on 2026-12-19 for Soul HE 2.16.0 from the round-3 reports in `research/any-keyboard-r3/`
 (`armids.md`, `hpm.md`, `sonix.md`) and the new docs `CH32V.md`, `WCH-ISP.md`, `HPM.md`, `SPARKLINK.md`,
 `NUVOTON.md`, `SONIX.md`, `WOOTING.md`, `BYTECH.md`, `ODD-CHIPS.md`. The rows the round-3 agents proposed
 (`app/routes_identified.mjs`, `routes_wch.mjs`, `routes_nuvoton.mjs`, `routes_sonix.mjs`, `routes_oddchips.mjs`)
@@ -39,12 +39,12 @@ nothing has run on a keyboard.
 |---|---|---|---|---|
 | MadLions MAD68 HE Limited | 373B:105C | Geehy APM32F405 (V1) | Supported (bundled Soul 68 HE) | — |
 | Other MadLions V1 boards | 373B:1053-105D | APM32F405 (V1) | Auto-build from the board's own stock file | — |
-| **MadLions on the Artery updater beyond the V2**: MAD60 HE RGB (ISO) 1202, MAD68 R 10A7, MAD60 / MAD68 Pro, MAD60 Light 10BB / MAD68 Light 10B8, MAD Light 60 / 68 HE, MAG68, Z60 / Z68, MAD63 HE, FIRE68 / NANO68 / NANO68 Pro Artery revisions | 40 boards in `app/casefree.mjs` `ML2_MODELS` (update IDs = MadLions' own Artery list) | Artery AT32 (MadLions' driver lists them as Artery) | **No case opening** (Soul AT32 through MadLions' updater), only once a stock file is saved and checked as AT32F405 | `CASE-FREE.md`, research `any-keyboard-r2/madlions.md` |
-| MadLions MAD60 Light 10BA, MAD68 Light 10B9, MAD Smart | 373B:10BA/10B9/107D/107E | not checked (MadLions' older updater) | Needs a closer look | research `any-keyboard-r2/madlions.md` |
+| **MadLions on the Artery updater beyond the V2**: MAD60 HE RGB (ISO) 1202, MAD68 R 10A7, MAD60 / MAD68 Pro, MAD60 Light 10BB / MAD68 Light 10B8, MAD Light 60 / 68 HE, MAG68, Z60 / Z68, MAD63 HE, FIRE68 / NANO68 / NANO68 Pro Artery revisions | 40 boards in `app/casefree.mjs` `ML2_MODELS` (update IDs = MadLions' own Artery list) | Artery AT32 (MadLions' driver lists them as Artery) | **No case opening** (Soul AT32 through MadLions' updater), only once a stock file is saved and checked as AT32F405 | `CASE-FREE.md`, `research/any-keyboard-r2/madlions.md` |
+| MadLions MAD60 Light 10BA, MAD68 Light 10B9, MAD Smart | 373B:10BA/10B9/107D/107E | not checked (MadLions' older updater) | Needs a closer look | `research/any-keyboard-r2/madlions.md` |
 | MadLions FIRE68 / Pro / Ultra / V2, NANO68 / Pro / Plus / Ultra, MAD68 R 106E/10A8, MAD 68 Pro R | 373B:1038-11A1 ("Fire" class, 32 IDs in `app/devices.mjs`) | WCH RISC-V (CH32V30x class [likely]), maker's bootloader at 0 | **Research (Soul CH32V)**: the chip's own loader, case opened once, after the maker's whole-chip stock file is loaded (the loader can't read the chip back); not offered until the chip is confirmed | `CH32V.md`, `WCH-ISP.md` |
 | MadLions Titan68 Turbo, MAD68 V2 Dual | 28E9:31FD, 28E9:3265 | Cortex-M on GigaDevice's USB ID (maybe GD32) | Needs a closer look | [nuphy-drunkdeer-others](research/any-keyboard/nuphy-drunkdeer-others.md) |
-| ATK68 V2 Pro | 373B:1048 | MadLions controller (DUCKBREAD) | Auto-build | `vxe-atk.md` |
-| ATK RS7 RGB | 373B:1044 | DUCKBREAD, 6 rows x 16 | Possible later: the Soul V1 builds are 5-row | `vxe-atk.md` |
+| ATK68 V2 Pro | 373B:1048 | MadLions controller (DUCKBREAD) | Auto-build | `research/vxe-atk.md` |
+| ATK RS7 RGB | 373B:1044 | DUCKBREAD, 6 rows x 16 | Possible later: the Soul V1 builds are 5-row | `research/vxe-atk.md` |
 | ATK EDGE / RS6 / RS7 V2 / 68 RX / Hex80 | 373B:10xx-13xx | ATK BITYUAN: 480 MHz main chip + 12-15 helper chips | Not possible: Soul can't drive a dozen helper chips | [chip-families](research/any-keyboard/chip-families.md) §5 |
 | ATK68 V2 | 373B:105E, 10C2 (update 2029) | ATK ARBITER (reported WCH CH32V305/307) | **Research (Soul CH32V)**, same route as the MadLions Fire boards | `CH32V.md`, `WCH-ISP.md` |
 | ATK68 / ATK75 first versions, ATK68 Air | 1A81:207E/2083/2075/2082, 373B:1005 | ATK GTECH (two chips) | Not possible | [chip-families](research/any-keyboard/chip-families.md) §6 |
@@ -52,11 +52,11 @@ nothing has run on a keyboard.
 | RongYuan boards without Hall sensors: GVSTONE GV8M-8K / GV10M-8K, FF101 (mechanical), KF109 (optical) | 3151:5033, 39AB:9005; the model number tells | Artery AT32F405 or not known | Never: nothing for Soul to read. RongYuan's own registry says they have no magnetic switches | `app/ry_platforms.mjs` |
 | Older RongYuan boards; MonsGeek MG75S HE, M1W HE; Akko MOD007B V3 HE; Attack Shark K86 HE (first), X85 Pro; Yunzii RT68 | 3151:4010/4015/4035/5002/502C | YiChip YC3121 / YC3123 (ARM Cortex-M0) | Not possible for now: no public USB documents for the chip | `ODD-CHIPS.md` §1 |
 | Newer RongYuan boards: Attack Shark K86 HE (dev 4094), X85, M86, R86 / R96 Ultra, X87 Ultra, AK029 | 3151:5056/504C (the model number tells) | **WCH CH584M marked "RY6602"**; ry6609 most likely a CH585 [guess] | Possible later: RongYuan's updater takes any program with the right chip label (case shut), but Soul needs a CH58x port first; stock file kept first | `ODD-CHIPS.md` §2 |
-| **AULA WIN 60/68 HE (standard) / KP-TE153, Redragon K673 HE / K686 HE / K617 HE / K552-M** | 2E3C:C365 | **Artery AT32F405** (confirmed on the WIN 68 HE by an open firmware that runs on it). Witmod W669 board | **No case opening, beta**: Soul AT32 (W669 build) + the key finder through Witmod's update mode 2E3C:2F00 (boot keys S + G + C on the WIN 68 HE); the stock program from the maker's updater is kept first and is the way back (Witmod W669 box). The BOOT-pad recovery mode may not reach the PC on this board | `W669.md`, research `any-keyboard-r3/armids.md` §2.1 |
+| **AULA WIN 60/68 HE (standard) / KP-TE153, Redragon K673 HE / K686 HE / K617 HE / K552-M** | 2E3C:C365 | **Artery AT32F405** (confirmed on the WIN 68 HE by an open firmware that runs on it). Witmod W669 board | **No case opening, beta**: Soul AT32 (W669 build) + the key finder through Witmod's update mode 2E3C:2F00 (boot keys S + G + C on the WIN 68 HE); the stock program from the maker's updater is kept first and is the way back (Witmod W669 box). The BOOT-pad recovery mode may not reach the PC on this board | `W669.md`, `research/any-keyboard-r3/armids.md` §2.1 |
 | **Bytech "BY" (BeiYing) boards**: AULA HERO HE family, FURYCUBE M68HE v2 / M35HE, Royal Kludge RK68 HE, IPI QBZ65 / AURORA65 / RAIN65, GravaStar K98 Pro | 372E:103E, 10A3, 10BF/10C0, 105C; update 314B:03EC | **Geehy APM32F405 class with Geehy's high-speed USB PHY** (not an APM32E103; round 2 read the stock HERO 68 HE image) | Needs a closer look: unsigned images (UUID check only), update mode entered with `7F AA 55` on report 09. Very likely no case opening; the missing piece is one recording of the maker's updater | [bytech-w669](research/any-keyboard-r2/bytech-w669.md) |
 | Bytech boards, more IDs: IPI QBZ75 / Aurora 75 / G75 (or the AULA 8K receiver), IPI "+" revisions, IPI Flash75, Royal Kludge RK-C60 / R75 Pro / RK_858 | 372E:106C, 10E0, 10F8/10F9, 1058/1042/1043 | same | same | [bytech-w669](research/any-keyboard-r2/bytech-w669.md), [other-brands](research/any-keyboard-r2/other-brands.md) E |
 | AULA WIN 60/68 HE PRO/MAX | 1CA2:1901/1902 | RISC-V "XS105", maybe WCH CH32V30x (not confirmed) | **Research**: a Soul CH32V build for its layout exists; SparkLink's V1 loader commands are now known (SparkLink's own MIT packages), but the chip is not confirmed, so nothing is offered | `CH32V.md`, `SPARKLINK.md` |
-| AULA HERO 68 HE PRO/ULTRA | 1CA5:0407/0409 | not known (SparkLink board; round 2's "XS105" had no source) | Needs a closer look | research `any-keyboard-r3/armids.md` |
+| AULA HERO 68 HE PRO/ULTRA | 1CA5:0407/0409 | not known (SparkLink board; round 2's "XS105" had no source) | Needs a closer look | `research/any-keyboard-r3/armids.md` |
 | **AULA MINI 60 HE PRO** (and Red Square Alumix 68 Yotei on 80A2) | 0C45:80A2/80B2 | Sonix SN34F280 | **No case opening, beta**: Soul features (Quick Stop, Multi-tap) added to AULA's own firmware V1.53 through its update channel; the maker's stock file is kept first and is the way back (Sonix box) | `SONIX.md` |
 | **AULA MINI 60 HE MAX** (round 4) | 0C45:80A1 | Sonix SN34F280 | **No case opening, beta**: as the PRO, on AULA's own firmware V1.52 (recipe read from AULA's public updater; checked in an emulator, not on a keyboard yet) | `SONIX.md` |
 | AULA MINI 60 HE, F75 HE; AJAZZ AK820/AK980 MAX HE; Epomaker HE80; Fantech ATOM HE68; Langtu BOOM68; Red Square Alumix 104 Yotei | 0C45:8032/80B1/8043/8092/80B5/80AC, 38A6:2729/2742, 30FA:1440 | Sonix SN34F280 | Needs a closer look: update and way back to stock work the same way, case shut; Soul features need one stock file of each. A full Soul firmware is not possible (Hall block and USB not documented) | `SONIX.md` |
@@ -79,19 +79,19 @@ nothing has run on a keyboard.
 | ASUS ROG Falchion Ace HFX; HyperX Origins 2 65 | 0B05:1B7E; 03F0:0CC2 | not public | Not known (treated as locked) | [big-brands](research/any-keyboard/big-brands.md) |
 | Endgame Gear KB65HE, Cherry Xtrfy MX 8.2 / K5 Pro TMR, Turtle Beach Vulcan II TKL Pro | not found | not public (Cherry uses TMR sensors, not Hall) | Not in the program's list (no USB IDs); not known | [big-brands](research/any-keyboard/big-brands.md) |
 | Pulsar PCMK 2 HE | not found | not public | Not in the program's list (no USB ID in any report); research: its updater is a UF2 drag-and-drop drive (`PULSARUF2`), standard UF2 checks only the family ID. The firmware-file check reads `.uf2` files and names their chip family, so one stock `.uf2` settles the chip | [big-brands](research/any-keyboard/big-brands.md), [steelseries-pulsar-razer](research/any-keyboard-r2/steelseries-pulsar-razer.md) §2 |
-| **SparkLink XS117 boards**: Everglide AE64 Pro, SU75 Pro (V1 board), WLMOUSE Ying75, Chilkey Slice75 HE | 1CA6:300A, 1CA6:3002, 36A7:F887, 1CA3:0701 | **HPMicro HPM5300 family** (RISC-V; confirmed on the AE64 Pro) | **Beta, case shut (AE64 Pro, SU75 Pro V1)**: Soul HPM through SparkLink's own loader, stock file kept first, the loader's backup brings stock back if Soul does not start; not yet run on a real keyboard. **Research (Ying75, Slice75 HE)**: older file head, loader to be checked | `SPARKLINK.md`, research `any-keyboard-r3/armids.md` |
-| Other **SparkLink / XSYD boards**: AULA AG75; GravaStar Mercury V75 / V75 Pro; AJAZZ AK680 MAX; Everglide SU75 / AE68 Max (other IDs); Weikav EG75 HE; IROK NA87 Pro / ND63 / MU68 Pro / Mercury68 / Mars68; IROK MG75 V2; EWEADN; Royal Kludge HE C-series | 38A6:28DE-28F2; 1CA5:2201/2202; 1CA4:0601; 1CA6:3001-300F (others); 1CA6:5A01; 1CA2:0401/0402/0406, 1CA5:0806; 2F81:3007; 1CA6:5E01; 1CA2:1601-161B; update mode 1C4F:EE88 | ARM (RT-Thread) part not known, or not known at all; Royal Kludge maybe RISC-V [guess] | Needs a closer look: one stock file each | research `any-keyboard-r3/armids.md` |
+| **SparkLink XS117 boards**: Everglide AE64 Pro, SU75 Pro (V1 board), WLMOUSE Ying75, Chilkey Slice75 HE | 1CA6:300A, 1CA6:3002, 36A7:F887, 1CA3:0701 | **HPMicro HPM5300 family** (RISC-V; confirmed on the AE64 Pro) | **Beta, case shut (AE64 Pro, SU75 Pro V1)**: Soul HPM through SparkLink's own loader, stock file kept first, the loader's backup brings stock back if Soul does not start; not yet run on a real keyboard. **Research (Ying75, Slice75 HE)**: older file head, loader to be checked | `SPARKLINK.md`, `research/any-keyboard-r3/armids.md` |
+| Other **SparkLink / XSYD boards**: AULA AG75; GravaStar Mercury V75 / V75 Pro; AJAZZ AK680 MAX; Everglide SU75 / AE68 Max (other IDs); Weikav EG75 HE; IROK NA87 Pro / ND63 / MU68 Pro / Mercury68 / Mars68; IROK MG75 V2; EWEADN; Royal Kludge HE C-series | 38A6:28DE-28F2; 1CA5:2201/2202; 1CA4:0601; 1CA6:3001-300F (others); 1CA6:5A01; 1CA2:0401/0402/0406, 1CA5:0806; 2F81:3007; 1CA6:5E01; 1CA2:1601-161B; update mode 1C4F:EE88 | ARM (RT-Thread) part not known, or not known at all; Royal Kludge maybe RISC-V [guess] | Needs a closer look: one stock file each | `research/any-keyboard-r3/armids.md` |
 | GravaStar Mercury V75 Lite | 1CA2:2201 | RV32 RISC-V, model not known | Needs a closer look (Soul CH32V or HPM might fit) | [other-brands](research/any-keyboard-r2/other-brands.md) F |
-| IPI Flash75 Pro, Everglide SU75 Ultra / SU75 Pro V2 board ("Gemini") | 1CA6:1A08/1A0F/1A10/1A11, 1CA6:3007 | XS125: ARM main chip + helper chips | Not possible for now (several chips) | research `any-keyboard-r3/armids.md` |
+| IPI Flash75 Pro, Everglide SU75 Ultra / SU75 Pro V2 board ("Gemini") | 1CA6:1A08/1A0F/1A10/1A11, 1CA6:3007 | XS125: ARM main chip + helper chips | Not possible for now (several chips) | `research/any-keyboard-r3/armids.md` |
 | **MCHOSE Ace 68 Turbo 8K** | 3837:3028 (update 3837:3029) | Nations N32H48x (from MCHOSE's own update file) | **Beta, case shut**: Soul N32H HE through MCHOSE's own update mode, ready-made key map | `NATIONS.md` |
-| **MCHOSE ARM group**: Mix 87 III, Ace 68 III / Air III / Air 2 / V2 III, Ace 75 8K; Ace 60 | 3837:300D/3003/300A/3024/303C, 41E4:2132 (Ace 68 Air III); 41E4:2101 (update 2102) | **Nations N32H48x class [likely]**; Ace 60 Nations N32G43x [likely] | Needs a closer look: no Nations port yet. M HUB's bootloader checks no signature and stock files are public, so case shut is possible once a port exists | research `any-keyboard-r3/armids.md` |
-| Luminkey Magger60 HE | 19F5:FB49 | Nations N32H48x (confirmed by open-magger60) | Needs a port (open firmware already goes on through Luminkey's own updater) | research `any-keyboard-r3/armids.md` |
+| **MCHOSE ARM group**: Mix 87 III, Ace 68 III / Air III / Air 2 / V2 III, Ace 75 8K; Ace 60 | 3837:300D/3003/300A/3024/303C, 41E4:2132 (Ace 68 Air III); 41E4:2101 (update 2102) | **Nations N32H48x class [likely]**; Ace 60 Nations N32G43x [likely] | Needs a closer look: no Nations port yet. M HUB's bootloader checks no signature and stock files are public, so case shut is possible once a port exists | `research/any-keyboard-r3/armids.md` |
+| Luminkey Magger60 HE | 19F5:FB49 | Nations N32H48x (confirmed by open-magger60) | **Beta, case shut**: Soul N32H HE through Luminkey's own update mode; the whole chip is saved first | `NATIONS.md` |
 | MCHOSE WCH RISC-V first versions: Jet 75 I/II, Zero75X, Ace 68 I / Pro / Air II, Ace 60 Pro / X, Mix 87 I | 41E4:2103/2112/2114/2116/2118/211A/211C/2120/2122/2126, 3837:3002 | WCH RISC-V (app at 0x5000) | **Research (Soul CH32V)**, as the MadLions Fire boards | `CH32V.md` |
 | MCHOSE Ace 68 GT, Ace 68 Turbo 16K, GT75 | 3837:3007/3026/302D | newer WCH RISC-V, two programs (Turbo 16K: CH32H417 class) | Not possible for now | [other-brands](research/any-keyboard-r2/other-brands.md) G |
 | MCHOSE Ace 60 Pro ISO FR, Ace 75 16K, GOD 60, Jet 75 III | 3837:3040/301D/3020/3008 | not known (no image checked) | Needs a closer look | [other-brands](research/any-keyboard-r2/other-brands.md) G |
 | FuryCube M30HE (29-key pad); NuPhy Halo65 HE / Field75 HE | 19F5:FB28 (update FF8B); 19F5:6112/6113, FE70/FE71 | WCH RISC-V, CH32V30x class | **Research (Soul CH32V)**: case opened once, whole-chip stock file first (NuPhy's own files start after its bootloader, so they can't be the way back) | `CH32V.md`, `WCH-ISP.md` |
 | Dareu COOL 68 | 372E:1083 | Geehy APM32F4 class (Bytech board) | Needs a closer look (as the other Bytech boards) | `BYTECH.md` |
-| Dareu EK60 HE / COOL 60 | 260D:0117-0229 (8 IDs) | ARM, part not known | Needs a closer look | research `any-keyboard-r3/armids.md` |
+| Dareu EK60 HE / COOL 60 | 260D:0117-0229 (8 IDs) | ARM, part not known | Needs a closer look | `research/any-keyboard-r3/armids.md` |
 | Keychron Q0-Q6, Q12, K2-K10 HE; Lemokey L1, P1-P3 HE | 3434:0B00-0BC1, 0E20-0EA1; 362D:0510-0630 | ST STM32F401, ROM DFU 0483:DF11 | No case opening, beta (Keychron / Lemokey box) | `KEYCHRON.md` |
 | NuPhy Air75 HE | 19F5:6120 (update 6F10) | Artery AT32F405 | No case opening, beta (NuPhy box) | `CHANGES-2.14.md` |
 | Wooting 80HE, **60HE+** | 31E3:1400-1402 (update 140F), 31E3:1320-1322 (update 132F) | GD32F425, GD32F303 | No case opening, beta (Wooting card); the 60HE+ is new in 2.16.0. 60HE v2 / 80HE+ (signed updates) and the ARM 60HE / Two HE (chip a guess) are not offered | `WOOTING.md` |

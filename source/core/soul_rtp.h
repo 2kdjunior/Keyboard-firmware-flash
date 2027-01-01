@@ -233,8 +233,8 @@ extern rtp_slot_t rtp_slots[SOUL_RTP_SLOTS];
 // The key's slot, or NULL
 rtp_slot_t *rtp_slot(uint32_t key);
 // The key's slot; a key that has none takes a free one and starts fresh
-// (NULL: SOUL_RTP_SLOTS keys have it already). A slot is given back by
-// setting its key1 to 0.
+// (NULL: SOUL_RTP_SLOTS keys have it already, or the key is 255). A slot is
+// given back by setting its key1 to 0.
 rtp_slot_t *rtp_take(uint32_t key);
 // Forget what a slot's key has learned. (A key that is let go by this feature
 // at that moment stays up until the usual rules let it go.)

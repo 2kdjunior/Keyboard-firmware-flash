@@ -1,18 +1,40 @@
-CFLAGS=-std=c11 -O2 -Wall -Wextra -Werror -Wconversion -fsanitize=address,undefined -g
+# Sanitizers when the compiler can link them (some hosts lack libasan / libubsan)
+SANITIZE := $(shell printf 'int main(void){return 0;}\n' | $(CC) -fsanitize=address,undefined -x c - -o /tmp/soul_san_probe >/dev/null 2>&1 && echo 1; rm -f /tmp/soul_san_probe)
+CFLAGS_BASE=-std=c11 -O2 -Wall -Wextra -Werror -Wconversion -g
+ifeq ($(SANITIZE),1)
+CFLAGS=$(CFLAGS_BASE) -fsanitize=address,undefined
+else
+CFLAGS=$(CFLAGS_BASE)
+endif
 
-test: test_soul
+RTP_TMP ?= /tmp/soul_rtp
+WINDOW_TMP ?= /tmp/soul_test_window
+ACC_TMP ?= /tmp/soul_accuracy
+TRAVEL_TMP ?= /tmp/soul_travel
+
+# Same five tests as tools/test_all.py's core group (test_rtp is also found
+# there by the test_*.c glob; here it uses the same warnings as test_soul)
+test: test-soul test-rtp test-window test-filter2 test-travel
+.PHONY: test
+
+test-soul: test_soul
 	./test_soul
+.PHONY: test-soul
 
 test_soul: soul_core.c soul_core.h test_soul.c
 	$(CC) $(CFLAGS) -o $@ soul_core.c test_soul.c -lm
 
+test-rtp: soul_core.c soul_core.h soul_rtp.c soul_rtp.h test_rtp.c
+	$(CC) $(CFLAGS) -o $(RTP_TMP) soul_core.c soul_rtp.c test_rtp.c -lm
+	$(RTP_TMP)
+.PHONY: test-rtp
+
 clean:
 	rm -f test_soul
-.PHONY: test clean
+.PHONY: clean
 
 # SOUL_SPEED_WINDOW 4 (the Keychron HE builds) gives the same speeds as 8 at
 # frames of 0.5 ms or more
-WINDOW_TMP ?= /tmp/soul_test_window
 test-window: soul_core.c soul_core.h test_speed_window.c
 	$(CC) $(CFLAGS) -DSOUL_SPEED_WINDOW=8 -o $(WINDOW_TMP)8 soul_core.c test_speed_window.c
 	$(CC) $(CFLAGS) -DSOUL_SPEED_WINDOW=4 -o $(WINDOW_TMP)4 soul_core.c test_speed_window.c
@@ -56,6 +78,7 @@ bench-accuracy: bench/accuracy_bench.c ../fw/include/matrix_filter2.h $(ACC_TMP)
 .PHONY: bench-accuracy
 
 # The new key filter's own checks, against the filter it replaces
+# ACC_TMP is also the prefix of bench-accuracy's program
 test-filter2: test_matrix_filter2.c ../fw/include/matrix_filter2.h
 	$(CC) $(CFLAGS) -o $(ACC_TMP)_test test_matrix_filter2.c -lm
 	$(ACC_TMP)_test
@@ -73,7 +96,6 @@ bench-ahead: bench/ahead_bench.c bench/accuracy_bench.c soul_core.c soul_core.h 
 # The travel curve (fw/include/distance.h): as before with no switch picked
 TRAVEL_D = -DNUM_PROFILES=4 -DNUM_LAYERS=4 -DNUM_KEYS=68 -DNUM_ADVANCED_KEYS=32 \
   -DNUM_MACRO_NODES=8 -DNUM_DYNAMIC_KEYSTROKE_MAX_BINDINGS=4
-TRAVEL_TMP ?= /tmp/soul_travel
 test-travel: test_travel.c ../fw/include/distance.h bench/distance_lut.h
 	$(CC) -std=gnu17 -O2 -Wall -Wextra $(TRAVEL_D) -I../fw/include -o $(TRAVEL_TMP) test_travel.c -lm
 	$(TRAVEL_TMP)

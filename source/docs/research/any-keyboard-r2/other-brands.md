@@ -1,8 +1,8 @@
 # Other Hall / magnetic / TMR keyboard brands (round 2, 2026-12-16)
 
 Research agent, round 2. **Public sources only.** Nothing was run on any keyboard, no vendor program or downloaded
-binary was executed, and nobody was contacted. This round covers brands that round 1 (`any-keyboard-2026-12-16/*.md`,
-`soul68/docs/OTHER-BRANDS.md`) skipped or left as "unknown". It does not repeat Wooting, MelGeek, Keychron/Lemokey,
+binary was executed, and nobody was contacted. This round covers brands that round 1 (`any-keyboard/*.md`,
+`docs/OTHER-BRANDS.md`) skipped or left as "unknown". It does not repeat Wooting, MelGeek, Keychron/Lemokey,
 NuPhy, DrunkDeer, Akko/MonsGeek/Epomaker/Ajazz, AULA/Sonix/Bytech, VXE/ATK, Razer, SteelSeries or Pulsar, except
 where a new fact changes a round-1 row.
 
@@ -108,7 +108,7 @@ exists (round-1 chip-families.md §4 estimates M effort).
 ## The big table
 
 Columns: brand | model(s) | chip | platform | USB IDs (normal / update) | update route & signing | Soul verdict | source.
-"RY srv" = stock image on RongYuan's firmware server (`soul68/app/ry_models.mjs`), which enables the 2.11.0 case-free
+"RY srv" = stock image on RongYuan's firmware server (`app/ry_models.mjs`), which enables the 2.11.0 case-free
 route. RY5088 rows without "RY srv" are open case once: BOOT pad → 2E3C:DF11, as in `AT32-KEY-FINDER.md`.
 
 ### A. RongYuan RY5088 (Artery AT32F405 + PAN1080) — brands round 1 did not list
@@ -339,7 +339,7 @@ platform put together. The next best ARM targets, in order:
 ## Sources
 
 Local copies of public repos (read as data only):
-- RongYuan catalog: https://github.com/dot-agi/ry5088-flasher (`flasher/data/ry5088_devices.json`, MIT); `soul68/app/ry_models.mjs` (RY srv list)
+- RongYuan catalog: https://github.com/dot-agi/ry5088-flasher (`flasher/data/ry5088_devices.json`, MIT); `app/ry_models.mjs` (RY srv list)
 - HallJoy (https://github.com/PashOK7/HallJoy), `docs/`:
   - Catalogs and lists: `research/protocol-catalogs/rongyuan-oem-records.json` (Womier 3.2.15 catalog); `SUPPORTED_HARDWARE.md`; `research/keyboard-sheet-*.json` (brand lists)
   - MCHOSE: `current/MCHOSE_FAMILY_SURVEY_2026-10-02.md`, `MCHOSE_RISCV_FAMILY_2026-10-02.md`, `MCHOSE_ARM_FAMILY_2026-10-02.md`, `MCHOSE_GT75_2026-11-14.md`
@@ -365,4 +365,4 @@ Web:
 - Machenike K500-M81: https://minixpc.com/blogs/news/machenike-unveils-k500-m81-gaming-mechanical-keyboard-with-magnetic-switch-technology
 - Montech MKey Pro (mechanical): https://techpowerup.com/review/montech-mkey-pro-mechanical-keyboard/7.html
 - Lamzu Atlantis (mouse, CompX CX52850, not a keyboard): https://techpowerup.com/review/lamzu-atlantis/4.html
-- Round 1: `../any-keyboard-2026-12-16/{chip-families,big-brands,nuphy-drunkdeer-others,keychron}.md`, `soul68/docs/OTHER-BRANDS.md`, `soul68/docs/CASE-FREE.md`
+- Round 1: `../any-keyboard/{chip-families,big-brands,nuphy-drunkdeer-others,keychron}.md`, `docs/OTHER-BRANDS.md`, `docs/CASE-FREE.md`
