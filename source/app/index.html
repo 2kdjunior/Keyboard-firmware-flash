@@ -1731,8 +1731,9 @@ async function drawScan(my) {
         } else actions.push([`Install ${fw.name} ${fw.version}`, () => install(k, null)]);
       }
       const built = k.status === "family" ? loadBuilt(k.productId) : null;
-      if (built) actions.push([`Install Soul ${FIRMWARE_V1.version}`, async () => { if (await install(k, await builtNow(built))) keepBuilt(k.productId, null); }]);
-      if (k.status === "family" && loadStockFile(k.pid)) actions.push(["Put the stock MadLions firmware back", () => putStockBack(k)]);
+      if (built && familyStockKept(k.pid)) actions.push([`Install Soul ${FIRMWARE_V1.version}`, async () => { if (await install(k, await builtNow(built))) keepBuilt(k.productId, null); }]);
+      else if (built) state += " Save its stock firmware first. Without that file there is no way back.";
+      if (k.status === "family" && familyStockKept(k.pid)) actions.push(["Put the stock MadLions firmware back", () => putStockBack(k)]);
       if (k.status === "ready" && k.pid === 0x105c && mad68StockKept()) actions.push(["Put the stock MadLions firmware back", () => putStockBack(k)]);
       if (k.status === "ready" || k.status === "family") actions.push(["Install the stock firmware file…", () => pickFile(k)]);
     } else state = STATUS_TEXT[k.status] + ".";
@@ -1850,6 +1851,8 @@ async function install(k, bytes, update = false) {
   if (file.normal[0] !== target.vid || file.normal[1] !== target.pid || file.boot[0] !== target.vid || file.boot[1] !== target.boot)
     throw new Error(`That file is for a different keyboard (USB ${hex4(file.normal[0])}:${hex4(file.normal[1])}), not the ${target.name}. Nothing was changed.`);
   if (target.pid === 0x105c && soulImage(file.image) && !update && !mad68StockKept())
+    throw new Error("Save this keyboard's stock firmware first. Without that file there is no way back, so nothing was written.");
+  if (target.status === "family" && soulImage(file.image) && !update && !familyStockKept(target.pid))
     throw new Error("Save this keyboard's stock firmware first. Without that file there is no way back, so nothing was written.");
   if (!update && !confirm(`Install firmware ${file.version} on the ${target.name}?\n\n` +
     `Keep the keyboard plugged in until it says it is done (under a minute). ` +
@@ -2072,6 +2075,14 @@ $("checkfile").addEventListener("change", async () => {
 });
 
 const mad68StockKept = () => !!keptMad68Stock(loadStockFile(0x105c));
+function familyStockKept(pid) {
+  const bytes = loadStockFile(pid);
+  if (!bytes) return false;
+  try {
+    const got = parseFirmware(bytes);
+    return got.normal[1] === pid && !soulImage(got.image);
+  } catch { return false; }
+}
 function mad68KeepActions(k) {
   const keep = [];
   if (desktop && k.vid === 0x373b) keep.push(["Save the stock firmware first", () => backupStock(k)]);
@@ -2304,7 +2315,7 @@ async function putStockBack(k) {
   const pid = k.kind === "soul" ? (BOARD.generic ? BOARD.stockPid : 0x105c) : k.pid;
   const bytes = loadStockFile(pid);
   // A Soul file, or any file that is not this keyboard's stock firmware, is not the way back.
-  if (!bytes || (pid === 0x105c && !keptMad68Stock(bytes))) return pickFile(k);
+  if (!bytes || (pid === 0x105c ? !keptMad68Stock(bytes) : !familyStockKept(pid))) return pickFile(k);
   localStorage.removeItem(KEYTEST_KEY);
   await install(k, bytes);
 }
