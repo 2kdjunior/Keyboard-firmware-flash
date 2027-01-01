@@ -1075,7 +1075,7 @@ function dirty() {
   for (const k of targets()) held.byKey.set(k, editsFromSliders(k));
   showHeldBar();
 }
-function clean(note = "") { held = null; touched.clear(); $("savekeys").disabled = true; $("savenote").textContent = note; $("savebar").classList.remove("dirty"); $("discard").classList.add("hidden"); paintGlance(); paintPreview(); }
+function clean(note = "") { held = null; touched.clear(); $("savekeys").disabled = true; $("savenote").textContent = note; $("savebar").classList.remove("dirty"); $("discard").classList.add("hidden"); paintGlance(); paintKeys(); }
 $("discard").addEventListener("click", () => { clean(); fillKeyPanel(); status("Changes thrown away. The keys keep what the keyboard has."); });
 window.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && !pressPick) {
@@ -2979,7 +2979,7 @@ const desk = createDeskCheck(ctx208, { recalibrated: () => calib.offer("recal") 
 f208.push(desk); checks.push(desk); pageWatchers.push((name) => desk.page(name));
 // 4.0: Rapid Trigger + on Actuation (rtplus.mjs). rtOn: Rapid Trigger as the page has it for a key, saved or not
 import { createRtPlus } from "./rtplus.mjs";
-rtPlusUi = createRtPlus(Object.create(ctx208, { rtOn: { value: (k) => (touched.has("rton") && targets().includes(k) ? $("rton").checked : rtOf(k)) },
+rtPlusUi = createRtPlus(Object.create(ctx208, { rtOn: { value: (k) => { const h = heldOf(k); if (h) return !!h.act.rtDown; return touched.has("rton") && targets().includes(k) ? $("rton").checked : rtOf(k); } },
   picked: { value: () => (sel.size ? targets().filter((k) => act[k] && soul[k]) : []) }, unsaved: { value: () => touched.has("rtp") || !!(held && held.profile === profile && [...held.byKey].some(([k, e]) => !!e.soul.rtPlus !== !!soul[k]?.rtPlus)) } }));
 f208.push(rtPlusUi); pageWatchers.push(() => rtPlusUi.paint());
 // 4.0: how much the floor under a key gives, reads only (pressurecheck.mjs, Test page)

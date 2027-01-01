@@ -133,6 +133,32 @@ const WITH_PICTURE = ["keys", "keymap", "socd", "extras", "bygame", "light", "li
   ok((await line("Q", /Slow press|Actuation point/)) === qSlow, "the key picked during the failed save is not written");
   await page.click('[data-sel="none"]');
 
+  // A change that does not move the numbers on the cap still has to leave the key name after Discard or Save
+  await only("W");
+  const wBefore = await (await cap(page, "W")).evaluate((d) => ({ title: d.title, aria: d.getAttribute("aria-label") }));
+  await slide(page, "#tdz", 10);
+  await page.waitForTimeout(80);
+  ok(/Not saved yet/.test(await (await cap(page, "W")).getAttribute("title")) && /not saved yet/.test(await (await cap(page, "W")).getAttribute("aria-label")), "a dead zone change is named as not saved");
+  await page.click("#discard"); await page.waitForTimeout(80);
+  const wDiscard = await (await cap(page, "W")).evaluate((d) => ({ title: d.title, aria: d.getAttribute("aria-label") }));
+  ok(wDiscard.title === wBefore.title && !/not saved yet/i.test(wDiscard.aria), "Discard puts the key name back: " + wDiscard.aria);
+  await slide(page, "#tdz", 10);
+  await page.click("#savekeys"); await said(page, /Saved 1 key/);
+  await page.waitForTimeout(80);
+  const wSaved = await (await cap(page, "W")).evaluate((d) => ({ title: d.title, aria: d.getAttribute("aria-label") }));
+  ok(/Dead zones: top/.test(wSaved.title) && !/not saved yet/i.test(wSaved.title) && !/not saved yet/i.test(wSaved.aria), "Save puts the key name back: " + wSaved.aria);
+  await slide(page, "#tdz", 0); await page.click("#savekeys"); await said(page, /Saved 1 key/);
+
+  // Rapid Trigger + follows the held Rapid Trigger change after another key is picked
+  await only("W");
+  if (await page.isChecked("#rton")) await page.click("#rton");
+  await page.waitForTimeout(80);
+  ok(await page.$eval("#rtp", (e) => e.disabled) && /Turn Rapid Trigger on/.test(await page.textContent("#rtpline")), "Rapid Trigger off: Rapid Trigger + waits");
+  await only("Q"); await only("W"); await page.waitForTimeout(80);
+  ok(!(await page.isChecked("#rton")) && await page.$eval("#rtp", (e) => e.disabled) && /Turn Rapid Trigger on/.test(await page.textContent("#rtpline")), "back on W: Rapid Trigger + still follows the unsaved Rapid Trigger change");
+  await page.click("#discard");
+  await page.click('[data-sel="none"]');
+
   // Lights dirty: the top bar says so, and the Actuation save bar stays on other pages
   await go(page, ["light"]); await page.waitForTimeout(200);
   const nowFx = await page.inputValue("#eff");
