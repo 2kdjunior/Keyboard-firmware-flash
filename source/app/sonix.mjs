@@ -214,11 +214,13 @@ export function replyOk(r, cmd) {
 }
 
 // 01 reply: data[8] = 0x20 (SN32 family marker), data[9] = 8 (SN34F280,
-// SonixFlasherC chip table), code security at [12..13] (0xFFFF on the board
-// OpenAula read: unlocked).
+// SonixFlasherC chip table), code security at [12..13]. OpenAula and
+// docs/SONIX.md: CS 0xFFFF is unlocked. Any other word is treated as locked:
+// this program never sends the code-security commands, so a wrong guess
+// could erase a chip it cannot unlock again.
 export function parseVersion(r) {
   const cs = rd16(r, 12);
-  return { family: r[8], chip: r[9], sn34f280: r[8] === 0x20 && r[9] === 0x08, cs, unlocked: cs === 0xffff || cs === 0x0000 };
+  return { family: r[8], chip: r[9], sn34f280: r[8] === 0x20 && r[9] === 0x08, cs, unlocked: cs === 0xffff };
 }
 
 //--------------------------------------------------------------------+

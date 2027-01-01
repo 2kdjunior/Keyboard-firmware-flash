@@ -76,7 +76,7 @@ for (const r of ROUTES_IDENTIFIED) for (const p of pidList(r)) {
 // --- Lookups ---------------------------------------------------------------------------------
 {
   const all = identifiedFor(0x2e3c, 0xc365);
-  ok(all.length >= 5 && all.every((r) => r.route === "at32-romdfu"), `2E3C:C365 has ${all.length} W669 boards, all on the AT32 route`);
+  ok(all.length >= 5 && all.every((r) => r.route === "w669-casefree"), `2E3C:C365 has ${all.length} W669 boards, all on the Witmod case-shut route`);
   const one = identifiedFor(0x2e3c, 0xc365, "W669,01,KB,SI,SI2828HEARGB,V3.14.30");
   ok(one.length === 1 && one[0].model === "WIN 68 HE (standard)" && one[0].chipSure === "confirmed", "the W669 firmware string picks the WIN 68 HE row");
   const kz = identifiedFor(0x2e3c, 0xc365, "W669,01,KB,SI,SI2828KZHEARGB,V3.17.07");

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import {
   CMD, ALLOWED, packet, guardPacket, replyOk, apromPackets, checkStock, checkSoul, planWrite, decodeConfig, partInfo,
-  apromEnd, IspClient, flashNuvoton, M480_PINS, m480PinName, isIspLoader, isWitmodM484,
+  apromEnd, IspClient, flashNuvoton, M480_PINS, m480PinName, isIspLoader, isWitmodM484, hidIo,
 } from "../nuvoton.mjs";
 import { FakeM480 } from "../fake_nuvoton.mjs";
 
@@ -17,6 +17,7 @@ const ok = (c, m) => { n++; console.log(`${c ? "ok  " : "FAIL"} ${m}`); if (!c) 
 const throws = (f, re) => { try { f(); return false; } catch (e) { return re.test(e.message); } };
 const rejects = async (p, re) => { try { await p; return false; } catch (e) { return re.test(e.message); } };
 const put32 = (b, o, v) => { b[o] = v & 255; b[o + 1] = (v >>> 8) & 255; b[o + 2] = (v >>> 16) & 255; b[o + 3] = (v >>> 24) & 255; };
+const le32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
 const sum16 = (b) => b.reduce((s, x) => (s + x) & 0xffff, 0);
 
 // A made-up Witmod-style whole-chip image: a loader's vector table at 0, an
@@ -136,6 +137,55 @@ ok(planWrite({ stock, soul, dev: unlocked }).ok, "stock file + Soul file + unloc
 {
   const c = new IspClient({ request: async () => { throw new Error("x"); } });
   ok(await rejects(c.connect(2), /No Nuvoton ISP loader/), "no loader: a plain message");
+}
+{
+  const sent = [];
+  const listeners = [];
+  const replyFor = (p) => {
+    const r = new Uint8Array(64);
+    const s = sum16(p); r[0] = s & 255; r[1] = s >> 8;
+    put32(r, 4, (le32(p, 4) + 1) >>> 0);
+    return r;
+  };
+  const hid = {
+    addEventListener(_t, fn) { listeners.push(fn); },
+    removeEventListener(_t, fn) { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); },
+    sendReport(_id, p) {
+      sent.push(p);
+      const reply = replyFor(p);
+      queueMicrotask(() => { for (const fn of [...listeners]) fn({ data: reply }); });
+      return Promise.resolve();
+    },
+  };
+  const io = hidIo(hid);
+  const bad = new Uint8Array(64); put32(bad, 0, CMD.ERASE_ALL);
+  ok(await rejects(io.request(bad, 50), /never sent/) && sent.length === 0,
+    "hidIo refuses ERASE_ALL before it is sent");
+  await io.request(packet(CMD.CONNECT, 1), 50);
+  ok(sent.length === 1, "after a refused packet, hidIo still sends the next loader packet");
+}
+{
+  // First CONNECT answers after its timeout. The retry must not take that
+  // late reply, or SYNC_PACKNO sees the retry's own answer and connect stops.
+  const listeners = [];
+  let n = 0;
+  const hid = {
+    addEventListener(_t, fn) { listeners.push(fn); },
+    removeEventListener(_t, fn) { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); },
+    sendReport(_id, p) {
+      n++;
+      const reply = new Uint8Array(64);
+      const s = sum16(p); reply[0] = s & 255; reply[1] = s >> 8;
+      put32(reply, 4, (le32(p, 4) + 1) >>> 0);
+      const delay = n === 1 ? 400 : 0;
+      setTimeout(() => { for (const fn of [...listeners]) fn({ data: reply }); }, delay);
+      return Promise.resolve();
+    },
+  };
+  const c = new IspClient(hidIo(hid));
+  let connected = false;
+  try { await c.connect(3); connected = true; } catch { connected = false; }
+  ok(connected && n >= 3, "a late CONNECT reply is dropped, and the retry still reaches SYNC_PACKNO");
 }
 ok(isIspLoader({ vendorId: 0x0416, productId: 0x3f00 }) && !isIspLoader({ vendorId: 0x0416, productId: 0x7372 }), "0416:3F00 is the ISP loader, 0416:7372 is not");
 ok(isWitmodM484({ vendorId: 0x0416, productId: 0x7372 }), "0416:7372 is a Witmod M484 keyboard");

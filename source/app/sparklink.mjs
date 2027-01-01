@@ -280,6 +280,26 @@ export function parseInfo(r) {
   };
 }
 
+// Shape only. hidIo refuses a report this program never sends. Write order
+// and "validate only after the whole file" stay with the session guard.
+export function guardShape(f) {
+  f = u8(f);
+  if (f.length !== REPORT) refuse(`Not sent: a ${f.length}-byte report (always 64).`);
+  const a = f[0], b = f[1];
+  const rest = (from) => f.subarray(from).every((x) => x === 0);
+  if (a === 0x01 && b === 0x02 && rest(2)) return "info";
+  if (a === 0x08 && b === 0x01 && rest(2)) return "enter";
+  if (a === 0x08 && b === 0x02) {
+    const off = rd32(f, 2), len = f[6] | (f[7] << 8);
+    if (!len || len > CHUNK || off + len > MAX_CONTAINER) refuse("Not sent: a write chunk outside the file.");
+    if (!rest(8 + len)) refuse("Not sent: bytes after the chunk.");
+    return "write";
+  }
+  if (a === 0x08 && b === 0x03 && rest(2)) return "validate";
+  if (a === 0x08 && b === 0x04 && rest(2)) return "restart";
+  refuse(`Not sent: a report this program does not know (${[...f.subarray(0, 8)].map((x) => x.toString(16).padStart(2, "0")).join(" ")}).`);
+}
+
 // The guard: every report this program sends passes here first.
 export function guard() {
   let next = null, end = 0;
@@ -313,6 +333,7 @@ export function guard() {
 export function hidIo(device) {
   let chain = Promise.resolve();
   const request = (f, ms = TIMEOUT.normal) => (chain = chain.catch(() => {}).then(() => new Promise((resolve, reject) => {
+    try { guardShape(f); } catch (e) { reject(e); return; }
     const on = (ev) => {
       const r = new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength).slice();
       if (r[0] === f[0] && r[1] === f[1]) { clearTimeout(t); device.removeEventListener("inputreport", on); resolve(r); }

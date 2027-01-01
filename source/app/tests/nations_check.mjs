@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import {
   L, BOARDS, boardFor, appIdFor, ENTER_UPDATE, stockRequest, guardStock, bootErase, bootChunk, bootFinish, guardBoot, BOOT,
   backupChip, checkDump, checkImage, checkSoul, soulImage, stockImageFromDump, planInstall, writeImage, tailLength,
-  N32H_PINS, n32hPinName, MCHOSE_N32H, isBootloader, isMagger60, OFFERED, boardOfStock, boardOfBoot, pickBootHid,
+  N32H_PINS, n32hPinName, MCHOSE_N32H, isBootloader, isMagger60, OFFERED, boardOfStock, boardOfBoot, pickBootHid, hidIo,
 } from "../nations.mjs";
 import { FakeMagger60, makeChip } from "../fake_nations.mjs";
 
@@ -154,6 +154,17 @@ const block = C.slice(C.indexOf("N32H_PIN_MAP begin"), C.indexOf("N32H_PIN_MAP e
 const pairs = [...block.matchAll(/\{SA_PIN\((\d+), (\d+)\), N32H_PIN\('([A-F])', (\d+)\)\}/g)].map((m) => [+m[1] * 16 + +m[2], `P${m[3]}${m[4]}`]);
 ok(pairs.length === 49 && pairs.length === Object.keys(N32H_PINS).length && pairs.every(([id, name]) => n32hPinName(id) === name), `JS pin names match the C pin map (${pairs.length} pins)`);
 ok(isBootloader({ vendorId: 0x19f5, productId: 0xaf1f }) && isMagger60({ vendorId: 0x19f5, productId: 0xfb49 }) && !isMagger60({ vendorId: 0x19f5, productId: 0x6120 }), "USB IDs: Magger60 FB49, update mode AF1F, NuPhy Air75 HE not taken");
+{
+  const sent = [];
+  const hid = { vendorId: 0x19f5, productId: 0xaf1f, addEventListener() {}, removeEventListener() {}, sendReport(_id, p) { sent.push(p); return Promise.resolve(); } };
+  const io = hidIo(hid, "boot");
+  ok(await rejects(io.request(Uint8Array.from([0x99, ...new Array(63).fill(0)]), 50), /never sent/) && sent.length === 0, "boot hidIo refuses an unknown packet before it is sent");
+  const chunk = new Uint8Array(64); chunk[0] = BOOT.WRITE; chunk[1] = 1;
+  ok(await rejects(io.request(chunk, 50), /checked against the image/) && sent.length === 0, "boot hidIo refuses a write packet until the image is attached");
+  io.image = new Uint8Array(64);
+  await io.request(bootErase(M60), 20).catch(() => null);
+  ok(sent.length === 1 && sent[0][0] === BOOT.ERASE, "boot hidIo sends a guarded erase once the board is known");
+}
 ok(eq(stockImageFromDump(chip0).subarray(0, 8), chip0.subarray(L.app, L.app + 8)) && checkDump(chip0).ok, "a made-up stock chip passes checkDump");
 
 // 11. The MCHOSE Ace 68 Turbo 8K: the same steps under its own IDs

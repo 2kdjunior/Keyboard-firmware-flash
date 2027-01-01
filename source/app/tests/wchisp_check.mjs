@@ -57,7 +57,7 @@ const stock = { name: "ATK68V2-stock-full.bin", bytes: stockImg };
   const uid = makeUid(7);
   const pay = Uint8Array.from([0x1f, 0, 0xa5, 0x5a, 0x3f, 0xc0, 0xff, 0, 0xff, 0, 0xff, 0xff, 0xff, 0xff, 0, 2, 7, 0, ...uid]);
   const c = parseConfig(pay);
-  ok(!c.readProtected && !c.writeProtected && c.uidOk && c.btver === "02.70", `config parsed (RDPR A5, WRP FF, UID check ok, loader ${c.btver})`);
+  ok(!c.readProtected && !c.writeProtected && c.uidOk && c.btver === "02.70" && c.ramKB === 128, `config parsed (RDPR A5, WRP FF, UID check ok, loader ${c.btver}, ${c.sramCode})`);
   ok(parseConfig(Uint8Array.from([...pay.subarray(0, 2), 0x00, 0xff, ...pay.subarray(4)])).readProtected, "RDPR 0x00 = read-protected");
   ok(parseConfig(Uint8Array.from([...pay.subarray(0, 10), 0xfe, ...pay.subarray(11)])).writeProtected, "a WRP bit cleared = write-protected");
   { const u = pay.slice(); u[25] ^= 1; ok(!parseConfig(u).uidOk, "a UID with a wrong check word is caught"); }
@@ -165,7 +165,8 @@ const stock = { name: "ATK68V2-stock-full.bin", bytes: stockImg };
   const dev = fakeWchIsp({ flash: stockImg });
   const isp = new WchIsp(await webUsbIo(dev));
   await isp.identify();
-  ok(isp.blockers().length === 0 && isp.config.sramCode.length > 0, `session: no blockers; USER says ${isp.config.sramCode}`);
+  ok(isp.blockers().length === 0 && isp.config.ramKB === 128 && /128 KB RAM/.test(isp.config.sramCode), `session: no blockers; USER 0x3F is ${isp.config.sramCode}`);
+  ok(parseConfig(Uint8Array.from([0, 0, 0xa5, 0x5a, 0x9f, 0x60, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...makeUid()])).ramKB === 64, "USER 0x9F (bits 7:5 = 100) is 64 KB RAM, same as the firmware table");
   const before = dev.log.length;
   ok(await rejects(isp.req(Uint8Array.from([0xa8, 2, 0, 0x07, 0])), /never sends/) && dev.log.length === before && dev.bad.length === 0, "session: WRITE CONFIG refused before it reaches the device");
   ok(CMD.READ_CONFIG === 0xa7 && !Object.values(CMD).includes(0xa8), "no builder exists for WRITE CONFIG");

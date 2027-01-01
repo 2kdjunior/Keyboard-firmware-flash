@@ -1,6 +1,5 @@
-// Catalogue rows for the Sonix SN34F280 keyboards, to replace the "no" rows
-// (SONIX_NOTE) in app/devices.mjs when the branches are merged. Kept in its own
-// file so devices.mjs is not edited by this branch. See docs/SONIX.md.
+// Catalogue rows for the Sonix SN34F280 keyboards. devices.mjs imports
+// SONIX_ROWS as they are. See docs/SONIX.md.
 //
 // "beta": Soul features go on top of the maker's own firmware, case shut,
 //         after the maker's stock file is kept (app/sonixui.mjs). Not yet run

@@ -11,7 +11,7 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import {
   parseContainer, packContainer, unpackContainer, checkStock, checkSoul, linkCheck, soulInfo, crc32, guard, writeReport, infoReport,
-  enterReport, validateReport, restartReport, parseInfo, hidIo, installSoul, restoreStock, restoreBackup, checkBackupBank,
+  enterReport, validateReport, restartReport, parseInfo, hidIo, guardShape, installSoul, restoreStock, restoreBackup, checkBackupBank,
   writeContainer, sparklinkModel, SparkRefused, MAX_CONTAINER, MAX_PROGRAM, HEADER, CHUNK, SPARKLINK_MODELS, isUpdateChannel, plan,
 } from "../sparklink.mjs";
 import { fakeSparklink, makeStockContainer, makeStockProgram, makeSoulProgram } from "../fake_sparklink.mjs";
@@ -87,6 +87,13 @@ const BOARD = 0x0030000a;
     ok(refusesSync(() => g.check(r), /does not know/), `an unknown report ${a.toString(16).padStart(2, "0")} ${b.toString(16).padStart(2, "0")} is never sent`);
   }
   ok(refusesSync(() => writeReport(0, new Uint8Array(57)), /chunk/) && refusesSync(() => writeReport(MAX_CONTAINER - 10, new Uint8Array(56)), /chunk/), "chunks over 56 bytes or past 256 KB cannot be built");
+  ok(guardShape(infoReport()) === "info" && guardShape(writeReport(0, [1, 2, 3])) === "write", "hidIo shape check allows DeviceInfo and a write chunk without the session order");
+  {
+    const sent = [];
+    const io = hidIo({ sendReport() { sent.push(1); return Promise.resolve(); }, addEventListener() {}, removeEventListener() {} });
+    const odd = new Uint8Array(64); odd[0] = 0x08; odd[1] = 0x05;
+    ok(await rejects(io.request(odd, 20), /does not know/) && sent.length === 0, "hidIo refuses an unknown SparkLink report before it is sent");
+  }
   const w = writeReport(0x12345, [0xaa, 0xbb]);
   ok(eq([...w.subarray(0, 10)], [8, 2, 0x45, 0x23, 0x01, 0, 2, 0, 0xaa, 0xbb]) && w.subarray(10).every((v) => !v), "08 02: LE32 offset, LE16 length, data, zeros");
   const r = new Uint8Array(64); r.set([1, 2, 1, 3, 0x00, 0x30, 0x00, 0x0a, 0, 1, 3, 0, 1, 0, 0, 0, 255]);

@@ -36,6 +36,14 @@ ok(refuses(() => guardPacket(packet(CMD.PROGRAM, 0x1b800, Uint8Array.from([0x51,
 { const e = packet(CMD.ERASE); e[6] = 2; ok(refuses(() => guardPacket(e, id), /settings/), "ERASE that also wipes the settings refused"); }
 { const p = new Uint8Array(64); p[0] = 0x85; ok(refuses(() => guardPacket(p, id), /not known/), "an undocumented command refused"); }
 ok(refuses(() => guardPacket(packet(CMD.PROGRAM, 0, new Uint8Array(33)), id), /1 to 32/), "a 33-byte write refused");
+{
+  const sent = [];
+  const io = hidIo({ sendReport() { sent.push(1); return Promise.resolve(); }, addEventListener() {}, removeEventListener() {} });
+  const odd = new Uint8Array(64); odd[0] = 0x85;
+  let refused = false;
+  await io.request(odd, 20).catch((e) => { refused = /not known/.test(e.message); });
+  ok(refused && sent.length === 0, "hidIo refuses an unknown NuPhy packet before it is sent");
+}
 ok(plan(checkImage(soul).bytes, id).length === 3 + 2 * Math.ceil(SOUL_MAX / 32), "plan: ERASE, PROGRAM x n, VERIFY x n, END, SUCCESS");
 
 // Whole install and way back over the pretend keyboard

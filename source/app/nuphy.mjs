@@ -254,6 +254,7 @@ const good = (r) => r && r[0] === 0 && r[1] === 0;
 export async function flashNuphy(io, check, { pid = PID_AIR75HE, progress = () => {} } = {}) {
   if (!check?.ok) throw new Error("The file did not pass its checks. Nothing was written.");
   const identity = NUPHY_MODELS[pid].identity;
+  if (io) io.identity = identity;
   const pk = plan(check.bytes, identity);
   const chunks = (pk.length - 3) / 2;
   progress(0, "Erasing the program area (from 0x08005000)");
@@ -279,19 +280,34 @@ export async function flashNuphy(io, check, { pid = PID_AIR75HE, progress = () =
 // Request/reply over one HIDDevice (64-byte reports, report ID 0); any reply
 // counts as the answer, as in open-air75he's IAP client.
 export function hidIo(device) {
+  const io = { identity: NUPHY_MODELS[PID_AIR75HE].identity };
   let chain = Promise.resolve();
-  const raw = (p) => device.sendReport(0, p);
-  const request = (p, ms) => (chain = chain.then(() => new Promise((resolve, reject) => {
-    const on = (ev) => {
-      clearTimeout(t); device.removeEventListener("inputreport", on);
-      resolve(new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength).slice());
-    };
-    const t = setTimeout(() => { device.removeEventListener("inputreport", on); reject(new Error("The keyboard's update mode stopped answering. It stays in update mode: unplug it, plug it back in, and write again (or use NuPhy's updater).")); }, ms);
-    device.addEventListener("inputreport", on);
-    raw(p).catch((e) => { clearTimeout(t); device.removeEventListener("inputreport", on); reject(e); });
-  })));
-  const send = (p) => (chain = chain.then(() => raw(p).catch(() => {})));
-  return { request, send };
+  const guard = (p) => guardPacket(p, io.identity);
+  const raw = (p) => { guard(p); return device.sendReport(0, p); };
+  const request = (p, ms) => {
+    const run = () => new Promise((resolve, reject) => {
+      try { guard(p); } catch (e) { reject(e); return; }
+      const on = (ev) => {
+        clearTimeout(t); device.removeEventListener("inputreport", on);
+        resolve(new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength).slice());
+      };
+      const t = setTimeout(() => { device.removeEventListener("inputreport", on); reject(new Error("The keyboard's update mode stopped answering. It stays in update mode: unplug it, plug it back in, and write again (or use NuPhy's updater).")); }, ms);
+      device.addEventListener("inputreport", on);
+      device.sendReport(0, p).catch((e) => { clearTimeout(t); device.removeEventListener("inputreport", on); reject(e); });
+    });
+    const next = chain.then(run, run);
+    chain = next.catch(() => {});
+    return next;
+  };
+  const send = (p) => {
+    const run = () => raw(p).catch(() => {});
+    const next = chain.then(run, run);
+    chain = next.catch(() => {});
+    return next;
+  };
+  io.request = request;
+  io.send = send;
+  return io;
 }
 
 // Restart a normal-mode Air75 HE in NuPhy's update mode: the one report the

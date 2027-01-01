@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  checkImage, extractFromUpdater, stockFromFile, guarded, frame, magicFrame, eraseFrame, programFrame, userModeFrame,
+  checkImage, extractFromUpdater, stockFromFile, guarded, frame, magicFrame, eraseFrame, programFrame, userModeFrame, parseVersion,
   installImage, putStockBack, hidTransport, usbTransport, pickIspHid, applyOverlay, checkPatched, decodeOverlay,
   sha256hex, checksum16, encodeBL, decodeBL, IMAGE_SIZE, CHUNKS, ERASE_PAGES, SonixRefused, sonixModel, overlayFor,
   SONIX_MODELS, LOADER,
@@ -195,6 +195,12 @@ const cmds = (f) => f.log.map((x) => x.cmd);
   const f = new FakeSonix({ stock, cs: 0x5a5a });
   const e = await rejects(installImage(hidTransport(f.asHid()), soulImg, opts()), /code security/);
   ok(e && e.nothingChanged && f.erases.length === 0 && eq(f.running, stock), "a locked chip: refused, nothing changed, the lock is never touched");
+}
+{
+  const f = new FakeSonix({ stock, cs: 0x0000 });
+  const e = await rejects(installImage(hidTransport(f.asHid()), soulImg, opts()), /code security/);
+  ok(e && e.nothingChanged && f.erases.length === 0 && eq(f.running, stock), "code security 0x0000 is not treated as unlocked: refused, nothing changed");
+  ok(parseVersion(Uint8Array.from([0, 0, 0, 0, 0, 0, 0, 0, 0x20, 0x08, 0, 0, 0xff, 0xff])).unlocked, "0xFFFF is the unlocked code-security word");
 }
 {
   const f = new FakeSonix({ stock, flipByte: 0x20000 });

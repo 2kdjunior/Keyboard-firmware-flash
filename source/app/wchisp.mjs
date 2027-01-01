@@ -88,9 +88,12 @@ export const WCH_CHIPS = [
 ].map(([f, id, name, kb]) => ({ ...f, id, name, kb }));
 export const findChip = (type, id) => WCH_CHIPS.find((c) => c.type === type && c.id === id) || null;
 
-// CH32V30x USER byte bits 7:6 (SRAM_CODE_MODE): how much of the flash runs at
-// full speed. Read only, for the record.
-const SRAM_CODE = ["192 KB code + 128 KB RAM", "224 KB code + 96 KB RAM", "256 KB code + 64 KB RAM", "228 KB code + 32 KB RAM"];
+// CH32V30x USER byte bits 7:5 (SRAM_CODE_MODE): RAM in KB, as the firmware
+// and the open-the-case picker read it (fw/src/hardware/ch32v30x/startup.c,
+// app/opencase.mjs). WCH notes that only name bits 7:6 pair the same RAM
+// sizes; where the two readings differ (mode 110) the smaller RAM is taken.
+// Read only, for the record. Never written.
+const SRAM_RAM_KB = [128, 128, 96, 96, 64, 64, 32, 32];
 
 const hex = (v, n = 2) => (v >>> 0).toString(16).toUpperCase().padStart(n, "0");
 const le32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
@@ -180,7 +183,8 @@ export function parseConfig(p) {
     uid, uidText: [...uid].map((x) => hex(x)).join("-"), uidOk,
     readProtected: c[0] !== 0xa5,
     writeProtected: wrp.some((x) => x !== 0xff),
-    sramCode: SRAM_CODE[(c[2] >> 6) & 3],
+    ramKB: SRAM_RAM_KB[(c[2] >> 5) & 7],
+    sramCode: `${SRAM_RAM_KB[(c[2] >> 5) & 7]} KB RAM`,
     raw: [...c.subarray(0, 12)].map((x) => hex(x)).join(" "),
   };
 }
