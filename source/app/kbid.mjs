@@ -95,17 +95,40 @@ function storeKeys(storage) {
   return [];
 }
 
-// The soul-<n> value is what the page last saved under the interim id.
-// An older soul68 value gives way to it. The interim key is removed only
-// after the kept id holds that same value.
+const moveMark = (to) => `soulhe-id-move-${to}`;
+
+function readMove(storage, to) {
+  try { return JSON.parse(storage.getItem(moveMark(to)) || "null"); } catch { return null; }
+}
+
+// The soul-<n> value is what the page last saved under the interim id,
+// unless a failed move left that key behind and the page has since saved
+// again under soul68. The interim key is removed only after the kept id
+// holds the value that should stay.
 function takeKey(storage, from, to) {
   if (!from || from === to) return;
   try {
     const v = storage.getItem(from);
     if (v == null) return;
+    const cur = storage.getItem(to);
+    const pending = readMove(storage, to);
+    // A later soul68 save: the kept value is no longer the one that was
+    // there when the interim copy failed.
+    if (pending && pending.from === from && cur !== pending.kept) {
+      storage.removeItem(from);
+      storage.removeItem(moveMark(to));
+      return;
+    }
     storage.setItem(to, v);
-    if (storage.getItem(to) === v) storage.removeItem(from);
-  } catch { /* full: the interim key stays */ }
+    if (storage.getItem(to) === v) {
+      storage.removeItem(from);
+      try { storage.removeItem(moveMark(to)); } catch { /* none */ }
+    }
+  } catch {
+    // Remember what soul68 held, so a later save there is not replaced
+    // by this leftover interim value on the next connect.
+    try { storage.setItem(moveMark(to), JSON.stringify({ from, kept: storage.getItem(to) })); } catch { /* full */ }
+  }
 }
 
 function rewriteJson(storage, key, fn) {

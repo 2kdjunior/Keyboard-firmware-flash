@@ -99,6 +99,45 @@ ok(f1.via === "model" && /^soul68-fp[0-9a-f]{8}$/.test(f1.id) && f1.id !== f2.id
     "the Windows-key lock last saved under the interim id is kept");
   ok(JSON.parse(stBoth.getItem(`soul-blind:${kept.id}`)).home === 2 && stBoth.getItem(`soul-blind:${moved}`) === null,
     "the blind-test record last saved under the interim id is kept");
+
+  // The move onto soul68 fails, then the page saves again under soul68
+  const stFail = mem();
+  stFail.setItem(REGISTRY, JSON.stringify({ last: moved, boards: {
+    [kept.id]: { name: "80-key board", model: "soul68", via: "chip", first: "2026-01-01T00:00:00.000Z", seen: "2026-01-01T00:00:00.000Z" },
+    [moved]: { name: "80-key board", model: "soul-80", via: "chip", first: "2026-06-01T00:00:00.000Z", seen: "2026-06-01T00:00:00.000Z" },
+  } }));
+  stFail.setItem(kbKey(kept.id, "watch"), JSON.stringify({ on: true, rules: ["old.exe"] }));
+  stFail.setItem(kbKey(moved, "watch"), JSON.stringify({ on: true, rules: ["interim.exe"] }));
+  let block = kbKey(kept.id, "watch");
+  const rawSet = stFail.setItem;
+  stFail.setItem = (k, v) => { if (k === block) throw new Error("full"); rawSet(k, v); };
+  const regFail = createRegistry(stFail);
+  regFail.remember(kept, "80-key board", named);
+  ok(stFail.getItem(kbKey(moved, "watch")) !== null && JSON.parse(stFail.getItem(kbKey(kept.id, "watch"))).rules[0] === "old.exe",
+    "a failed move leaves the interim rules and the older soul68 rules");
+  block = "";
+  stFail.setItem(kbKey(kept.id, "watch"), JSON.stringify({ on: true, rules: ["later.exe"] }));
+  regFail.remember(kept, "80-key board", named);
+  ok(JSON.parse(stFail.getItem(kbKey(kept.id, "watch"))).rules[0] === "later.exe" && stFail.getItem(kbKey(moved, "watch")) === null,
+    "a soul68 save after the failed move is kept, and the older interim rules are not put back");
+
+  // The same failed move, with no later soul68 save: the interim rules still move
+  const stRetry = mem();
+  stRetry.setItem(REGISTRY, JSON.stringify({ last: moved, boards: {
+    [kept.id]: { name: "80-key board", model: "soul68", via: "chip", first: "2026-01-01T00:00:00.000Z", seen: "2026-01-01T00:00:00.000Z" },
+    [moved]: { name: "80-key board", model: "soul-80", via: "chip", first: "2026-06-01T00:00:00.000Z", seen: "2026-06-01T00:00:00.000Z" },
+  } }));
+  stRetry.setItem(kbKey(kept.id, "watch"), JSON.stringify({ on: true, rules: ["old.exe"] }));
+  stRetry.setItem(kbKey(moved, "watch"), JSON.stringify({ on: true, rules: ["interim.exe"] }));
+  let blockRetry = kbKey(kept.id, "watch");
+  const rawRetry = stRetry.setItem;
+  stRetry.setItem = (k, v) => { if (k === blockRetry) throw new Error("full"); rawRetry(k, v); };
+  const regRetry = createRegistry(stRetry);
+  regRetry.remember(kept, "80-key board", named);
+  blockRetry = "";
+  regRetry.remember(kept, "80-key board", named);
+  ok(JSON.parse(stRetry.getItem(kbKey(kept.id, "watch"))).rules[0] === "interim.exe" && stRetry.getItem(kbKey(moved, "watch")) === null,
+    "with no later soul68 save, the next connect still moves the interim rules");
 }
 
 const st = mem(), reg = createRegistry(st);
