@@ -56,12 +56,14 @@ export function savedCopy(ls, { vid, pid, devId, box } = {}) {
   const has = (k) => { try { return ls.getItem(k); } catch { return null; } };
   const json = (k) => { try { return JSON.parse(has(k) || "null"); } catch { return null; } };
   const mine = (v) => !!v && (v.pid == null || v.pid === pid);
+  // MAD68 HE Limited: only this keyboard's kept stock file is the way back.
+  // A learned add-keyboard copy, or a Soul file under the stock key, does not count.
+  if (box === "devs" && vid === 0x373b && pid === 0x105c) {
+    const t = has(`soulhe-stock-file-${pid}`);
+    try { return t && keptMad68Stock(unb64(t)) ? { from: "MadLions" } : null; } catch { return null; }
+  }
   if (has(K.stock(keyOf(vid ?? 0, pid ?? 0)))) return { from: "learned" };
   if (box === "devs" && vid === 0x373b) {
-    if (pid === 0x105c) {
-      const t = has(`soulhe-stock-file-${pid}`);
-      try { return t && keptMad68Stock(unb64(t)) ? { from: "MadLions" } : null; } catch { return null; }
-    }
     return has(stockKey(1, pid)) || has(`soulhe-stock-file-${pid}`) ? { from: "MadLions" } : null;
   }
   if (box === "devs") return devId != null && has(stockKey(2, devId)) ? { from: "RongYuan" } : null;

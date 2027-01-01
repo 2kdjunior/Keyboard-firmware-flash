@@ -42,6 +42,8 @@ const mem = new Map();
 const ls = { getItem: (k) => mem.get(k) ?? null };
 const b64 = (u8) => Buffer.from(u8).toString("base64");
 ok(!savedCopy(ls, { vid: 0x373b, pid: 0x105c, box: "devs" }), "no copy: the wizard has not saved");
+mem.set("soulhe-addkb-stock-373B-105C", JSON.stringify({ b64: b64(stock), sha256: "x" }));
+ok(!savedCopy(ls, { vid: 0x373b, pid: 0x105c, box: "devs" }), "a learned copy alone is not the MAD68 way back");
 mem.set("soulhe-stock-file-4188", b64(soul));
 ok(!savedCopy(ls, { vid: 0x373b, pid: 0x105c, box: "devs" }), "a Soul file under the stock key is not a way back");
 mem.set("soulhe-stock-file-4188", b64(stock));

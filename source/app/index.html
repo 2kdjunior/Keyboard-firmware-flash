@@ -2303,7 +2303,8 @@ function loadStockFile(pid) { try { const t = localStorage.getItem(STOCKFILE_KEY
 async function putStockBack(k) {
   const pid = k.kind === "soul" ? (BOARD.generic ? BOARD.stockPid : 0x105c) : k.pid;
   const bytes = loadStockFile(pid);
-  if (!bytes) return pickFile(k);
+  // A Soul file, or any file that is not this keyboard's stock firmware, is not the way back.
+  if (!bytes || (pid === 0x105c && !keptMad68Stock(bytes))) return pickFile(k);
   localStorage.removeItem(KEYTEST_KEY);
   await install(k, bytes);
 }
