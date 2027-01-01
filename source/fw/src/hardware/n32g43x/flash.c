@@ -99,7 +99,7 @@ bool flash_erase(uint32_t sector) {
 }
 
 bool flash_read(uint32_t addr, void *buf, uint32_t len) {
-  if (addr > FLASH_SIZE || len * 4 > FLASH_SIZE - addr)
+  if (addr > FLASH_SIZE || len > (FLASH_SIZE - addr) / 4)
     return false;
   memcpy(buf, (const void *)(N32G_FLASH_BASE + addr), len * 4);
   return true;

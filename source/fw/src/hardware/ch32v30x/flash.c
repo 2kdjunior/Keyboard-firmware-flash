@@ -45,8 +45,8 @@ static void flash_unlock(void) {
 static void flash_lock(void) { FLASH->CTLR |= FLASH_CTLR_LOCK; }
 
 static bool flash_own(uint32_t addr, uint32_t bytes) {
-  return addr >= FLASH_FIRST_OWN && addr + bytes <= FLASH_SIZE &&
-         addr + bytes > addr;
+  return addr >= FLASH_FIRST_OWN && addr <= FLASH_SIZE &&
+         bytes <= FLASH_SIZE - addr;
 }
 
 bool flash_erase(uint32_t sector) {
@@ -71,14 +71,15 @@ bool flash_erase(uint32_t sector) {
 }
 
 bool flash_read(uint32_t addr, void *buf, uint32_t len) {
-  if (addr + len * 4 > FLASH_SIZE)
+  if (addr > FLASH_SIZE || len > (FLASH_SIZE - addr) / 4)
     return false;
   memcpy(buf, (const void *)(FLASH_BASE + addr), len * 4);
   return true;
 }
 
 bool flash_write(uint32_t addr, const void *buf, uint32_t len) {
-  if ((addr & 1) || !flash_own(addr, len * 4))
+  if ((addr & 1) || addr > FLASH_SIZE || len > (FLASH_SIZE - addr) / 4 ||
+      !flash_own(addr, len * 4))
     return false;
   const uint8_t *src = buf;
   bool ok = true;
