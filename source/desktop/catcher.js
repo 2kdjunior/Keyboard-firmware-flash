@@ -16,6 +16,8 @@ const { BrowserWindow, session, net, app, dialog } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
+const { docsOf, keepFile } = require("./keep");
+const { bytesWithin } = require("./appurl");
 
 const FW_EXT = /\.(bin|hex|fw|dfu|img|upd|ota|uf2|fwpkg|rbl|ebin)(\?|#|$)/i;
 const NOT_FW_MIME = /^(text\/(html|css|javascript)|application\/(javascript|x-javascript|json|wasm)|image\/|font\/|audio\/|video\/)/i;
@@ -111,7 +113,7 @@ async function askWhich(list, win) {
 }
 
 const picker = new Picker();
-let ready = null, listener = null, recording = false;
+let ready = null, listener = null, recording = false, openWin = null;
 // The makers' pages' own session: nothing is kept after the program closes,
 // and all a page may ask for is a USB device
 function catcherSession() {
@@ -138,20 +140,20 @@ function catcherSession() {
 function openCatcher(startUrl, notify, { want = {}, recorder = null } = {}) {
   if (!allowedUrl(startUrl)) throw new Error("Only https:// addresses can be opened.");
   if (recording) throw new Error("A recording is running. Stop it first.");
+  if (openWin && !openWin.isDestroyed()) throw new Error("A maker's page is already open. Close it first.");
   const site = safeName(new URL(startUrl).hostname);
-  const folder = path.join(app.getPath("documents"), "Soul HE", "caught-firmware", site);
+  const folder = path.join(docsOf(app), "Soul HE", "caught-firmware", site);
   fs.mkdirSync(folder, { recursive: true });
   const log = path.join(folder, "caught.txt");
   const seen = new Set();
   const caught = [];
 
   const save = (name, buf, from) => {
+    if (buf.length < MIN || buf.length > MAX) return;
     const sha = crypto.createHash("sha256").update(buf).digest("hex");
     if (seen.has(sha)) return;
     seen.add(sha);
-    let file = path.join(folder, safeName(name));
-    if (fs.existsSync(file)) file = file.replace(/(\.\w+)?$/, `-${sha.slice(0, 8)}$1`);
-    fs.writeFileSync(file, buf);
+    const file = keepFile(folder, safeName(name), buf);
     fs.appendFileSync(log, `${new Date().toISOString()}  ${path.basename(file)}  ${buf.length} bytes  sha256 ${sha}\r\n    from ${from}\r\n`);
     const item = { file, name: path.basename(file), size: buf.length, sha256: sha, from };
     caught.push(item);
@@ -163,10 +165,10 @@ function openCatcher(startUrl, notify, { want = {}, recorder = null } = {}) {
     if (seen.has("url:" + u) || !allowedUrl(u)) return;
     seen.add("url:" + u);
     try {
-      const res = await net.fetch(u);
+      const res = await net.fetch(u, { signal: AbortSignal.timeout(30000) });
       if (!res.ok) return;
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.length >= MIN && buf.length <= MAX) save(path.basename(new URL(u).pathname), buf, u + " (listed by the page)");
+      const buf = await bytesWithin(res, MAX);
+      if (buf) save(path.basename(new URL(u).pathname), buf, u + " (listed by the page)");
     } catch { /* gone or blocked */ }
   };
 
@@ -175,12 +177,18 @@ function openCatcher(startUrl, notify, { want = {}, recorder = null } = {}) {
   picker.win = () => win;
   ses.removeAllListeners("will-download");
   ses.on("will-download", (event, item) => {
+    const said = item.getTotalBytes();
+    if (said > MAX) { item.cancel(); return; }
     item.setSavePath(path.join(folder, safeName(item.getFilename())));
     item.once("done", (e, state) => {
       if (state !== "completed") return;
       const p = item.getSavePath();
-      const buf = fs.readFileSync(p);
-      fs.unlinkSync(p);
+      let buf;
+      try {
+        if (fs.statSync(p).size > MAX) { fs.unlinkSync(p); return; }
+        buf = fs.readFileSync(p);
+        fs.unlinkSync(p);
+      } catch { return; }
       save(item.getFilename(), buf, item.getURL() + " (downloaded)");
     });
   });
@@ -246,7 +254,9 @@ function openCatcher(startUrl, notify, { want = {}, recorder = null } = {}) {
     });
   }
   recording = !!recorder;
+  openWin = win;
   win.on("closed", () => {
+    if (openWin === win) openWin = null;
     if (recorder) recording = false;
     picker.cancel();
     for (const w of [...windows]) if (!w.isDestroyed()) w.destroy();

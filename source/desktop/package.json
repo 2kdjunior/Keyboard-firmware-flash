@@ -4,7 +4,7 @@
   "version": "4.1.0",
   "description": "Soul HE: checks your Hall effect keyboard, installs the Soul firmware and sets it up",
   "main": "main.js",
-  "license": "GPL-3.0-only",
+  "license": "GPL-3.0-or-later",
   "author": "SoulTweaks",
   "scripts": {
     "start": "electron .",
@@ -15,6 +15,7 @@
     "productName": "Soul HE",
     "files": [
       "main.js",
+      "appurl.js",
       "preload.js",
       "catcher.js",
       "record.js",

@@ -68,9 +68,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     up: await fetch("app://soul/../main.js").then((r) => r.status, () => 0), up2: await fetch("app://soul/%2e%2e%2fmain.js").then((r) => r.status, () => 0),
     note: await Notification.requestPermission().catch(() => "denied"), geo: await navigator.permissions.query({ name: "geolocation" }).then((p) => p.state),
     fw: await soulDesktop.readBundled("../main.js").then(() => "in", (e) => e.message), fw2: await soulDesktop.readBundled("index.html").then(() => "in", (e) => e.message),
+    evil: await fetch("app://soul.evil/index.html").then((r) => r.status, () => 0),
+    saved: await soulDesktop.readSaved("/etc/passwd").then(() => "in", (e) => e.message),
     dev: await soulDesktop.allowDevice(0x314b, 0x03ec), dev2: await soulDesktop.allowDevice("x", 1).then(() => "in", () => "out"),
   }));
-  ok(may.web === "out" && may.up !== 200 && may.up2 !== 200 && may.note !== "granted" && may.geo !== "granted" && may.fw !== "in" && may.fw2 !== "in" && may.dev === true && may.dev2 === "out", "the page reaches no website, no file outside, and no permission it does not need", JSON.stringify(may));
+  ok(may.web === "out" && may.up !== 200 && may.up2 !== 200 && may.note !== "granted" && may.geo !== "granted" && may.fw !== "in" && may.fw2 !== "in" && may.evil !== 200 && may.saved !== "in" && may.dev === true && may.dev2 === "out", "the page reaches no website, no file outside, no other app host, and no permission it does not need", JSON.stringify(may));
+  const stayed = await win.evaluate(() => location.href);
+  await win.evaluate(() => { location.href = "app://soul.evil/index.html"; });
+  await sleep(400);
+  ok((await win.evaluate(() => location.href)) === stayed && stayed.startsWith("app://soul/"), "the window does not navigate to a look-alike app host");
+  await win.evaluate(() => { location.href = "app://soul:80/index.html"; });
+  await sleep(400);
+  ok((await win.evaluate(() => location.href)) === stayed, "the window does not navigate to the same host on another port");
 
   // The report, from the menu (the page is asked for the devices), then a crash
   await app.evaluate(({ shell, Menu }) => { shell.showItemInFolder = () => {}; Menu.getApplicationMenu().items[0].submenu.items[0].click(); });

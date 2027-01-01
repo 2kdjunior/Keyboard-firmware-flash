@@ -205,6 +205,19 @@ const hexText = (n) => Array.from({ length: n }, (_, i) => `:10${(i * 16 & 0xfff
     ok(s2.ok && s2.count === 1 && sent.at(-1)[1].type === "stopped", "IPC stop: one file kept, the window is told");
     reg.stop();
   }
+  // Documents missing: copies still go to the next best place, no crash
+  {
+    const handlers = new Map();
+    const ipcMain = { handle: (ch, f) => handlers.set(ch, f) };
+    const win = { isDestroyed: () => false, webContents: { send: () => {} } };
+    const home = R("FallbackHome"), data = R("FallbackData");
+    fs.mkdirSync(home, { recursive: true }); fs.mkdirSync(data, { recursive: true });
+    const app = { getPath: (n) => { if (n === "documents") throw new Error("no Documents"); return ({ home, userData: data, downloads: R("Downloads") })[n]; } };
+    registerUpdWatchIpc(ipcMain, () => win, { app, roots: [R("Temp")], settleMs: 80 });
+    const r = await handlers.get("updwatch-start")({}, null);
+    ok(r.ok && r.folder.startsWith(path.join(home, "Documents", "Soul HE", "caught-firmware")), "IPC start: no Documents folder, copies go to the next best place");
+    await handlers.get("updwatch-stop")();
+  }
 
   fs.rmSync(top, { recursive: true, force: true });
   console.log(`\n${n - fails} of ${n} checks passed`);

@@ -22,6 +22,7 @@ const path = require("node:path");
 const nodeFs = require("node:fs");
 const crypto = require("node:crypto");
 const os = require("node:os");
+const { docsOf } = require("./keep");
 
 const FW_EXT = /\.(bin|hex|fw|dfu|uf2|mg|x1|zip|img|upd|dat)$/i;
 // Files that are never firmware: not even their first bytes are read
@@ -295,7 +296,7 @@ function registerUpdWatchIpc(ipcMain, getWin, { app, dialog, fs = nodeFs, watch,
   ipcMain.handle("updwatch-start", (e, extra = null) => {
     if (extra != null) { const bad = checkExtra(extra, fs); if (bad) return { ok: false, note: bad }; }
     if (w && w.on) return w.start();
-    const docs = path.join(app.getPath("documents"), "Soul HE");
+    const docs = path.join(docsOf(app), "Soul HE");
     w = new UpdaterWatcher({
       roots: roots || defaultRoots(app), destRoot: destRoot || path.join(docs, "caught-firmware"),
       exclude: [docs, (() => { try { return app.getPath("userData"); } catch { return null; } })()],
