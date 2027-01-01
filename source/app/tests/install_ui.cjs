@@ -69,7 +69,17 @@ const mock = () => {
     downloadStock: async (...a) => (window.__dl = a, { folder: "C:\\Users\\you\\Documents\\Soul HE\\stock-backup", files: ["Mad68_list_v1.01.bin"] }),
     openCatcher: async (url) => { window.__catchUrl = url; window.__catcherCb({ type: "opened", url, folder: "C:\\Users\\you\\Documents\\Soul HE\\caught-firmware\\hub.f.gg" }); },
     onCatcher: (cb) => { window.__catcherCb = cb; },
-    readSaved: async () => new Uint8Array(await (await fetch("/firmware/Soul68HE-v2.19.bin")).arrayBuffer()),
+    readSaved: async () => {
+      const image = new Uint8Array(1024);
+      const dv = new DataView(image.buffer);
+      dv.setUint32(0, 0x2001ffe0, true); dv.setUint32(4, 0x08020101, true);
+      const b = new Uint8Array(14 + image.length + 4), hv = new DataView(b.buffer);
+      hv.setUint16(0, 0x373b); hv.setUint16(2, 0x105c); hv.setUint16(4, 0x373b); hv.setUint16(6, 0x2027);
+      b[8] = 1; b[9] = 1; hv.setUint32(10, image.length); b.set(image, 14);
+      let s = 0; for (const x of image) s = (s + x) >>> 0;
+      hv.setUint32(14 + image.length, (0x55555555 - s) >>> 0);
+      return b;
+    },
     saveInfo: async (name, text) => { window.__info = { name, text }; return "C:\\Users\\you\\Documents\\Soul HE\\keyboard-info\\" + name; },
     saveSettings: async (name, text) => { window.__savedSettings = { name, text }; return "C:\\Users\\you\\Documents\\Soul HE\\settings-backup\\" + name; },
   };
@@ -107,9 +117,11 @@ const mock = () => {
   ok(/keyboard-info-VID_373B-PID_105C-.*\.txt/.test(await p.evaluate(() => window.__info.name)), "saved as a .txt file named after the keyboard");
   ok(/Actuation: 1.20 mm/.test(info) && /settings format 9/.test(info), "it also lists the stock firmware's settings");
   await p.screenshot({ path: "/tmp/ui-found.png" });
+  ok(!(await p.$("text=Install Soul 68 HE 2.19")), "Install stays off until the stock firmware is kept");
   await p.click("text=Save the stock firmware first");
-  await p.waitForTimeout(200);
+  await p.waitForSelector("text=Install Soul 68 HE 2.19");
   ok(/Saved 1 stock file/.test(await p.textContent("#status")), "stock backup button reports where it saved");
+  ok(await p.evaluate(() => !!localStorage.getItem("soulhe-stock-file-4188")), "the saved stock file is kept in the program");
   ok(/Supported now: MADLIONS MAD68 HE Limited/.test(await p.textContent("#caught")), "the saved stock file is checked straight away");
   await p.setInputFiles("#checkfile", process.env.STOCK_105C || "/mnt/project-files/madlions-68he/stock-backup/MAD68HE-Limited-105C-stock-v1.01.bin");
   await p.waitForFunction(() => document.querySelectorAll("#caught .dev").length >= 2);

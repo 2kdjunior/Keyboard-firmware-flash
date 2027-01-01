@@ -19,7 +19,16 @@ const mock = new Function(`${src.slice(src.indexOf("const mock ="), src.indexOf(
 const more = () => {
   const T = window.__t;
   T.plain = (vendorId, productId, productName) => T.add({ vendorId, productId, productName, opened: false, collections: [{ usagePage: 1, usage: 6 }], async open() { this.opened = true; }, async close() { this.opened = false; }, addEventListener() {}, removeEventListener() {} });
-  Object.assign(window.soulDesktop, { downloadStock: async () => (T.noStock ? { folder: "", files: [] } : { folder: "C:\\x", files: ["C:\\x\\stock.bin"] }), readSaved: async () => new Uint8Array(4096) });
+  Object.assign(window.soulDesktop, { downloadStock: async () => (T.noStock ? { folder: "", files: [] } : { folder: "C:\\x", files: ["C:\\x\\stock.bin"] }), readSaved: async () => {
+    const image = new Uint8Array(1024), dv = new DataView(image.buffer);
+    dv.setUint32(0, 0x2001ffe0, true); dv.setUint32(4, 0x08020101, true);
+    const b = new Uint8Array(14 + image.length + 4), hv = new DataView(b.buffer);
+    hv.setUint16(0, 0x373b); hv.setUint16(2, 0x105c); hv.setUint16(4, 0x373b); hv.setUint16(6, 0x2027);
+    b[8] = 1; b[9] = 1; hv.setUint32(10, image.length); b.set(image, 14);
+    let s = 0; for (const x of image) s = (s + x) >>> 0;
+    hv.setUint32(14 + image.length, (0x55555555 - s) >>> 0);
+    return b;
+  } });
   // the cable comes out after n more writes to the updater
   T.cutAfter = (n) => {
     const add = T.add; T.add = (d) => {

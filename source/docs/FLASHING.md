@@ -15,13 +15,15 @@ check. If you need the keyboard tonight, wait.
   it does not type.
 - One keyboard of this kind plugged in.
 
-The Windows program can download the stock MadLions file into
-`Documents\Soul HE\stock-backup`. Keep that file somewhere else as well.
+Keep the stock MadLions file on this PC before Soul goes on. The Windows
+program can download it into `Documents\Soul HE\stock-backup`. In Chrome or
+Edge, choose that file. Keep a copy somewhere else as well.
 
 ## Put Soul 68 HE on
 
 1. Open Soul HE and plug in the MAD68 HE Limited.
-2. Save the stock firmware first if the program offers that button.
+2. Save the stock firmware first, or choose the stock file if you already
+   have it. Install stays off until that file is kept.
 3. Press **Install Soul 68 HE 2.19**. Leave the cable in until it says it is
    done. The keyboard restarts as **Soul 68 HE**.
 4. Take your hands off the keyboard and let the key calibration finish.
@@ -37,9 +39,10 @@ the stock file (373B:105C, updater 373B:2027).
 
 ## Go back to the stock firmware
 
-In Soul HE, use **Put the stock MadLions firmware back** and pick the saved
-stock file. Or hold **Esc** while you plug in, then load that file with
-Soul HE or MadLions' updater.
+In Soul HE, use **Put the stock MadLions firmware back**. The kept stock
+file goes back on. If that copy is not in the program, pick the saved file.
+Or hold **Esc** while you plug in, then load that file with Soul HE or
+MadLions' updater.
 
 While it is in the updater the keyboard does not type, and Windows shows a
 MadLions device with ID 373B:2027.
