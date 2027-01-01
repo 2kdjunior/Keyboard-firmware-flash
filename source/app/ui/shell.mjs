@@ -75,6 +75,8 @@ export function createShell({ $, goPage }) {
     clearTimeout(timer);
     if (kind === "bad" && /null \(reading|undefined \(reading|Failed to (?:write|read|execute '\w+' on 'HIDDevice')/.test(text)) text = "The keyboard went away. Plug it in and try again.";   // a click after the cable came out
     s.textContent = text; s.className = kind;
+    if (text) s.setAttribute("aria-label", kind === "bad" ? `${text} Click to dismiss.` : text);
+    else s.removeAttribute("aria-label");
     if (text && kind !== "bad") timer = setTimeout(() => s.classList.add("gone"), Math.max(4000, text.length * 65));
   }
   $("status").addEventListener("click", () => $("status").classList.add("gone"));

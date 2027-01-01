@@ -112,14 +112,13 @@ body:not(.connected) .pagebar, body.nobar .pagebar { display:none; }
 .subtabs button { background:transparent; border:0; border-radius:8px; padding:7px 14px; color:var(--dim); font-size:13.5px; white-space:nowrap; }
 .subtabs button[aria-selected=true] { background:var(--s3); color:var(--text); }
 
-/* What just happened (a toast) */
-#status { position:fixed; z-index:40; left:50%; bottom:20px; transform:translateX(-50%); margin:0; width:max-content; max-width:min(680px, calc(100vw - 48px)); padding:10px 16px; border-radius:10px; background:var(--s3); color:var(--text); font-size:13.5px; box-shadow:0 8px 28px #0009, 0 1px 3px #0006; display:flex; align-items:baseline; gap:10px; cursor:pointer;
-  transition:opacity .18s var(--ease-out), transform .18s var(--ease-out), visibility .18s; }
-body.connected #status { left:calc(50% + var(--railw) / 2); }
+/* What just happened: a bar under the top bar, so it never lies over Try it or the save bar */
+#status { position:fixed; z-index:40; left:0; right:0; top:var(--toph); margin:0; width:auto; max-width:none; padding:8px 16px; border-radius:0; background:var(--s3); color:var(--text); font-size:13.5px; box-shadow:0 8px 28px #0009, 0 1px 3px #0006; display:flex; align-items:baseline; justify-content:center; gap:10px; cursor:pointer;
+  transition:opacity .18s var(--ease-out), visibility .18s; }
 #status::before { content:""; flex:none; width:7px; height:7px; border-radius:50%; background:var(--dim); transform:translateY(-1px); }
 #status.ok::before { background:var(--ok); } #status.bad::before { background:var(--bad); }
-#status.gone, #status:empty { opacity:0; visibility:hidden; transform:translate(-50%, 6px); }
-body[data-page=keys]:has(#savebar.dirty) #status { bottom:88px; }
+#status.gone, #status:empty { opacity:0; visibility:hidden; }
+body:has(#status:not(.gone):not(:empty)) .app { padding-top:36px; }
 
 /* ---- Type ---- */
 h2 { font-size:15px; line-height:1.35; margin:0 0 4px; font-weight:600; letter-spacing:-.005em; }
@@ -336,9 +335,9 @@ body.wizard #home:not(:has(> #addkb > [data-screen=wait])) > #hero { display:non
 .k:active::before { transform:translateY(1px); }
 .k:focus-visible { outline:2px solid var(--accent); outline-offset:1px; z-index:2; }
 .k.sel { background:var(--accent); } .k.sel::before { background:#40507f; }
-.k .lab { position:relative; z-index:1; font-weight:600; font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; }
-.k .sub { position:relative; z-index:1; color:#c3c6cd; font-size:10px; display:block; line-height:1.25; }
-.k .sub2 { display:block; position:relative; z-index:1; color:var(--d-rt); font-size:9.5px; line-height:1.1; }
+.k .lab { position:relative; z-index:1; font-weight:600; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; }
+.k .sub { position:relative; z-index:1; color:#c3c6cd; font-size:11px; display:block; line-height:1.25; }
+.k .sub2 { display:block; position:relative; z-index:1; color:var(--d-rt); font-size:10.5px; line-height:1.1; }
 .k .fill { transform:scaleY(0); transform-origin:bottom; background:#4b5061; box-shadow:none; transition:none; }
 .k.down .fill { background:#5f7fe0; } .k.intentfire .fill { background:#8d68d6; }
 .k .marks { position:absolute; right:6px; bottom:8px; display:flex; flex-direction:column-reverse; gap:3px; z-index:1; }
@@ -536,11 +535,14 @@ th { color:var(--faint); font-weight:500; font-size:12px; vertical-align:bottom;
 /* So low that the rail would hide Settings (200 % on a laptop) */
 @media (max-height:460px) { .tabs { gap:0; padding-top:4px; padding-bottom:4px; } .tabs button { min-height:0; padding:4px 2px; gap:2px; } .tabs button svg { width:16px; height:16px; } }
 
+/* Wizard and blind-test headings take focus: keep the ring those screens had hidden */
+body .akb h2:focus, body #blindbox .bthead:focus, body #blinddlg .btask:focus { outline:2px solid var(--accent); outline-offset:2px; }
+
 /* Motion: fewer and gentler when asked */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration:0s !important; animation:none !important; }
   .bar i { transition-duration:.3s !important; }
-  [popover], #status { transform:none; } #status, #status.gone { transform:translateX(-50%); }
+  [popover], #status { transform:none; }
 }
 /* Keys: a key that no longer is what it came as */
 #kb .k.chg::after { content:""; position:absolute; right:5px; bottom:5px; width:6px; height:6px; border-radius:50%; background:var(--accent); }

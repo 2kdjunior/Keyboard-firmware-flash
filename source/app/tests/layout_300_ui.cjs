@@ -39,14 +39,20 @@ const WITH_PICTURE = ["keys", "keymap", "socd", "extras", "bygame", "light", "li
 
   // ---- Connected
   await connect(page);
+  await page.evaluate(() => { const s = document.querySelector("#status"); s.textContent = ""; s.classList.add("gone"); });
   ok(await page.isVisible('[data-panel="keys"]') && await page.isVisible("#ap"), "connected: Actuation opens by itself");
   ok((await page.$$eval(".tabs button", (b) => b.map((x) => x.textContent.trim()).join())) === "Actuation,Keys,Game keys,Key Print,Lights,Test,Settings", "seven pages in the rail");
+  ok(await page.$$eval(".tabs [role=tab]", (b) => b.every((x) => x.getAttribute("aria-controls") && document.getElementById(x.getAttribute("aria-controls"))?.getAttribute("role") === "tabpanel")), "each rail tab names its panel");
+  await page.click('.tabs button[data-tab="board"]'); await page.click('.subtabs button[data-tab="home"]');
+  ok((await page.textContent("#pagetitle")) === "Firmware", "the Firmware tab is titled Firmware");
+  await page.click('.tabs button[data-tab="keys"]');
   ok(await page.$$eval(".tabs button", (b) => b.every((x) => x.tabIndex === 0 && x.getBoundingClientRect().height >= 44)), "rail buttons: big enough, and Tab reaches them");
   const fits = await page.evaluate(() => ["bothall", "gamebtn", "modes", "itp", "ap", "rton", "rtd"].map((id) => document.getElementById(id).getBoundingClientRect()).every((r) => r.height > 0 && r.bottom <= innerHeight));
   ok(fits, "Actuation: quick setups, press mode, sliders and Rapid Trigger fit 1280x860 without scrolling");
   ok(!(await page.$$eval('[data-panel="keys"] :is(button, input)', (e) => e.filter((x) => x.offsetParent && x.disabled).map((x) => x.id))).filter((x) => !["bothall", "savekeys", "rtp"].includes(x)).length, "nothing on Actuation is greyed out with no key picked");   // (Rapid Trigger + is for up to 8 keys, never for all: its line says "Pick a key first", rtplus_ui)
 
   // The picture stays where it is
+  await page.evaluate(() => { const s = document.querySelector("#status"); s.textContent = ""; s.classList.add("gone"); });
   const at = [], odd = [], wide = [];
   for (const p of PAGES) {
     await go(page, p); await page.waitForTimeout(80);
@@ -59,6 +65,16 @@ const WITH_PICTURE = ["keys", "keymap", "socd", "extras", "bygame", "light", "li
   ok(!odd.length && at.length === WITH_PICTURE.length, "the keyboard picture is on every page about keys, and only there " + odd);
   ok(new Set(at).size === 1, "it never moves between pages: " + [...new Set(at)].join(" / "));
   ok(!wide.length, "no page scrolls sideways " + wide);
+  await go(page, ["keys"]);
+  const toastClear = await page.evaluate(() => {
+    const s = document.querySelector("#status");
+    s.classList.remove("gone"); s.textContent = "Connected to the pretend keyboard.";
+    const st = s.getBoundingClientRect(), tr = document.querySelector("#tryit").getBoundingClientRect();
+    const overlap = st.height > 0 && tr.height > 0 && !(st.bottom < tr.top || st.top > tr.bottom || st.right < tr.left || st.left > tr.right);
+    s.textContent = ""; s.classList.add("gone");
+    return { overlap };
+  });
+  ok(!toastClear.overlap, "the toast stays clear of Try it");
 
   // ---- Nothing picked = every key, and only what you touch changes
   await go(page, ["keys"]);
@@ -77,6 +93,30 @@ const WITH_PICTURE = ["keys", "keymap", "socd", "extras", "bygame", "light", "li
   const rt = (t) => t.split("\n").filter((l) => /Rapid|press again|lets? go/i.test(l)).join();
   ok(rt(w2) === rt(w) && rt(q2) === rt(q) && w2 !== w, "saved on all 68, and W kept its own Rapid Trigger number");
   ok((await page.textContent("#glsaved")) === "Saved", "top bar: Saved");
+  await slide(page, "#ap", 90);
+  await (await cap(page, "W")).click();
+  ok(await page.$eval("#savebar", (e) => e.classList.contains("dirty")) && (await page.textContent("#glsaved")) === "Not saved yet", "picking another key keeps the unsaved Actuation change");
+  await page.click("#discard");
+  await page.click('[data-sel="none"]');
+
+  // Lights dirty: the top bar says so, and the Actuation save bar stays on other pages
+  await go(page, ["light"]); await page.waitForTimeout(200);
+  const nowFx = await page.inputValue("#eff");
+  const otherFx = await page.$$eval("[data-fx]", (l, now) => l.find((e) => e.offsetParent && e.dataset.fx !== now)?.dataset.fx, nowFx);
+  if (otherFx) await page.click(`[data-fx="${otherFx}"]`);
+  else await page.$eval("#val", (e) => { e.value = +e.value === 255 ? 200 : 255; e.dispatchEvent(new Event("input", { bubbles: true })); });
+  await page.waitForTimeout(120);
+  ok(/Not saved yet/.test(await page.textContent("#lightdirty")) && (await page.textContent("#glsaved")) === "Not saved yet", "Lights dirty: the top bar says Not saved yet");
+  await page.keyboard.press("Control+s"); await said(page, /Lights saved/);
+  ok((await page.textContent("#glsaved")) === "Saved", "Ctrl+S on Lights saves the lights");
+  await go(page, ["keys"]);
+  await slide(page, "#ap", 80);
+  ok(await page.isVisible("#savebar"), "a change on Actuation: the save bar is there");
+  await go(page, ["light"]);
+  ok(await page.isVisible("#savebar") && (await page.textContent("#glsaved")) === "Not saved yet", "leaving Actuation: the save bar stays, and the top bar still says Not saved yet");
+  await page.click("#discard");
+  ok(!(await page.isVisible("#savebar")), "Discard from another page puts the Actuation change away");
+  await go(page, ["keys"]);
 
   // Quick setups never lead to a dead end
   await page.click("#presetlow"); await said(page, /Lowest point mode is on/);
@@ -103,6 +143,15 @@ const WITH_PICTURE = ["keys", "keymap", "socd", "extras", "bygame", "light", "li
   await page.click("#addother"); await page.waitForTimeout(300);
   ok(await page.isVisible('[data-panel="home"]') && await page.$eval("#moreways", (e) => e.open) && !(await page.isVisible("#devmenu")), "Add another keyboard, without the wizard: the other ways in are open");
   ok(!page.errors.length, "no page errors " + page.errors.join(" | "));
+  await page.close();
+
+  // ---- The wizard's first screen: Tab follows what is on the page
+  page = await open();
+  await page.waitForSelector("body.wizard #addkb .akb, body.wizard #addkb [data-screen]", { timeout: 8000 }).catch(() => {});
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("Tab");
+  const firstTab = await page.evaluate(() => { const e = document.activeElement; return { inWiz: !!e?.closest("#addkb"), id: e?.id || "", text: (e?.textContent || "").trim().slice(0, 40) }; });
+  ok(firstTab.inWiz, "Tab on the wizard's first screen goes to the wizard before the helper links: " + JSON.stringify(firstTab));
   await page.close();
 
   // ---- The wizard's place (a stand-in for app/addkb)

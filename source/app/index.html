@@ -12,24 +12,24 @@
   <h1 class="brand"><img src="icon.svg" alt="">Soul HE</h1>
   <div class="devpill" id="devpill"><button class="devbtn" id="devbtn" type="button" popovertarget="devmenu"><span class="dot"></span><b id="devname">No keyboard</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
     <div class="menu" id="devmenu" popover><small id="devfw">Plug it in to start</small><small id="devprof"></small>
-      <button type="button" data-go="home">Firmware and the way back</button>
+      <button type="button" data-go="home">Firmware</button>
       <button type="button" id="devother" class="hidden">Show the other Soul keyboard</button>
       <button type="button" id="addother">Add another keyboard</button>
       <button type="button" data-go="board">Settings</button></div></div>
   <span class="hidden" id="pretendbar">Nothing here reaches a real keyboard</span>
   <span class="spacer"></span>
-  <div class="profs"><span id="proflabel">Profile</span><div class="seg" id="profseg" role="group" aria-labelledby="proflabel"></div><select id="profile" aria-label="Profile" tabindex="-1" disabled></select></div>
+  <div class="profs"><span id="proflabel">Profile</span><div class="seg" id="profseg" role="group" aria-labelledby="proflabel"></div><select id="profile" aria-label="Profile" tabindex="-1" aria-hidden="true" disabled></select></div>
   <span class="saved" id="glsaved" role="status">Saved</span>
 </header>
 <div class="app">
 <nav class="tabs" role="tablist" aria-label="Pages" aria-orientation="vertical">
-  <button role="tab" data-tab="keys" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Actuation</span></button>
-  <button role="tab" data-tab="keymap" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="13" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 15h10"/></svg><span>Keys</span></button>
-  <button role="tab" data-tab="socd" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="16" cy="11.5" r=".6"/><circle cx="18" cy="13.5" r=".6"/></svg><span>Game keys</span></button>
-  <button role="tab" data-tab="print" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a8 8 0 0 0-8 8v2M20 11a8 8 0 0 0-4-6.9M8 21a12 12 0 0 1-1-5v-5a5 5 0 0 1 10 0v2M12 11v5a10 10 0 0 0 2 6M17 17v1"/></svg><span>Key Print</span></button>
-  <button role="tab" data-tab="light" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 18h5M10.5 21h3"/><path d="M8.5 14.5a6 6 0 1 1 7 0c-.7.5-1 1.2-1 2h-5c0-.8-.3-1.5-1-2z"/></svg><span>Lights</span></button>
-  <button role="tab" data-tab="live" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Test</span></button>
-  <button role="tab" data-tab="board" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button>
+  <button role="tab" data-tab="keys" aria-controls="panel-keys" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Actuation</span></button>
+  <button role="tab" data-tab="keymap" aria-controls="panel-keymap" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="13" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 15h10"/></svg><span>Keys</span></button>
+  <button role="tab" data-tab="socd" aria-controls="panel-socd" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="16" cy="11.5" r=".6"/><circle cx="18" cy="13.5" r=".6"/></svg><span>Game keys</span></button>
+  <button role="tab" data-tab="print" aria-controls="panel-print" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a8 8 0 0 0-8 8v2M20 11a8 8 0 0 0-4-6.9M8 21a12 12 0 0 1-1-5v-5a5 5 0 0 1 10 0v2M12 11v5a10 10 0 0 0 2 6M17 17v1"/></svg><span>Key Print</span></button>
+  <button role="tab" data-tab="light" aria-controls="panel-light" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 18h5M10.5 21h3"/><path d="M8.5 14.5a6 6 0 1 1 7 0c-.7.5-1 1.2-1 2h-5c0-.8-.3-1.5-1-2z"/></svg><span>Lights</span></button>
+  <button role="tab" data-tab="live" aria-controls="panel-live" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Test</span></button>
+  <button role="tab" data-tab="board" aria-controls="panel-board" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button>
 </nav>
 <main>
   <div class="ribbon kbswap hidden" id="kbswap" role="status"><span id="kbswaptext"></span><button class="small ghost" id="kbswapok">OK</button></div>
@@ -71,14 +71,14 @@
 
   <div class="pagebar" id="pagebar">
     <div class="pagehead"><b id="pagetitle">Soul HE</b><span id="pagedesc"></span></div>
-    <div class="subtabs hidden" data-group="socd" role="tablist" aria-label="Game keys"><button role="tab" data-tab="socd" aria-selected="false" title="Connect a keyboard first" disabled>SOCD</button><button role="tab" data-tab="extras" aria-selected="false" title="Connect a keyboard first" disabled>Quick Stop and more</button><button role="tab" data-tab="bygame" aria-selected="false" title="Connect a keyboard first" disabled>Switch by game</button><button role="tab" data-tab="pad" class="hidden" aria-selected="false" title="Connect a keyboard first" disabled>Controller</button></div>
-    <div class="subtabs hidden" data-group="print" role="tablist" aria-label="Key Print"><button role="tab" data-tab="print" aria-selected="false" title="Connect a keyboard first" disabled>Record and tune</button><button role="tab" data-tab="lowest" aria-selected="false" title="Connect a keyboard first" disabled>Lowest point mode</button><button role="tab" data-tab="practice" aria-selected="false" title="Connect a keyboard first" disabled>Practice</button></div>
-    <div class="subtabs hidden" data-group="live" role="tablist" aria-label="Test"><button role="tab" data-tab="live" aria-selected="false" title="Connect a keyboard first" disabled>Watch keys</button><button role="tab" data-tab="check" aria-selected="false" title="Connect a keyboard first" disabled>Check keys</button><button role="tab" data-tab="fired" aria-selected="false" title="Connect a keyboard first" disabled>What fired</button></div>
-    <div class="subtabs hidden" data-group="board" role="tablist" aria-label="Settings"><button role="tab" data-tab="board" aria-selected="false" title="Connect a keyboard first" disabled>General</button><button role="tab" data-tab="home" aria-selected="false">Firmware</button></div>
+    <div class="subtabs hidden" data-group="socd" role="tablist" aria-label="Game keys"><button role="tab" data-tab="socd" aria-controls="panel-socd" aria-selected="false" title="Connect a keyboard first" disabled>SOCD</button><button role="tab" data-tab="extras" aria-controls="panel-extras" aria-selected="false" title="Connect a keyboard first" disabled>Quick Stop and more</button><button role="tab" data-tab="bygame" aria-controls="panel-bygame" aria-selected="false" title="Connect a keyboard first" disabled>Switch by game</button><button role="tab" data-tab="pad" class="hidden" aria-controls="panel-pad" aria-selected="false" title="Connect a keyboard first" disabled>Controller</button></div>
+    <div class="subtabs hidden" data-group="print" role="tablist" aria-label="Key Print"><button role="tab" data-tab="print" aria-controls="panel-print" aria-selected="false" title="Connect a keyboard first" disabled>Record and tune</button><button role="tab" data-tab="lowest" aria-controls="panel-lowest" aria-selected="false" title="Connect a keyboard first" disabled>Lowest point mode</button><button role="tab" data-tab="practice" aria-controls="panel-practice" aria-selected="false" title="Connect a keyboard first" disabled>Practice</button></div>
+    <div class="subtabs hidden" data-group="live" role="tablist" aria-label="Test"><button role="tab" data-tab="live" aria-controls="panel-live" aria-selected="false" title="Connect a keyboard first" disabled>Watch keys</button><button role="tab" data-tab="check" aria-controls="panel-check" aria-selected="false" title="Connect a keyboard first" disabled>Check keys</button><button role="tab" data-tab="fired" aria-controls="panel-fired" aria-selected="false" title="Connect a keyboard first" disabled>What fired</button></div>
+    <div class="subtabs hidden" data-group="board" role="tablist" aria-label="Settings"><button role="tab" data-tab="board" aria-controls="panel-board" aria-selected="false" title="Connect a keyboard first" disabled>General</button><button role="tab" data-tab="home" aria-controls="panel-home" aria-selected="false">Firmware</button></div>
   </div>
 
   <!-- Plug in your keyboard. With one connected: Settings, Firmware -->
-  <div data-panel="home">
+  <div data-panel="home" id="panel-home" role="tabpanel">
   <div id="settings" class="hidden">
   <div id="caliboffer"></div><!-- 2.08: Check my keys, offered after an install -->
   <section id="keytest" class="auto hidden" aria-labelledby="keytesttitle">
@@ -104,6 +104,7 @@
   </section>
   </div>
   <section id="home" class="empty" aria-labelledby="hometitle">
+    <section id="addkb"></section><!-- the wizard for any other keyboard (app/addkb) mounts here; first so Tab matches the screen -->
     <div class="hero" id="hero">
       <div class="heroart" aria-hidden="true"><div class="mini" id="herokb"></div></div>
       <h2>Plug in your keyboard</h2>
@@ -119,7 +120,7 @@
       <div class="step" id="step2"><b><i>2</i>Put Soul on it</b></div>
       <div class="step" id="step3"><b><i>3</i>Pick a setup</b></div>
     </div>
-    <div id="flashbox" class="hidden" role="group" aria-label="Installing">
+    <div id="flashbox" class="hidden" role="group" aria-label="Installing" aria-live="polite">
       <b id="flashtitle">Installing</b>
       <div class="bar"><i id="flashbar"></i></div>
       <span id="flashtext" style="color:var(--dim)"></span>
@@ -147,7 +148,6 @@
         <p class="note"><b>Put the stock MadLions firmware back</b> above does it in one go. By hand: press <b>Open the MadLions updater</b> (or hold Esc while you plug the keyboard in), then load your stock backup file (<span id="stockname">MAD68HE-Limited-105C-stock-v1.01.bin</span>) in the MadLions web updater. The keyboard also goes to the updater by itself if this firmware crashes, hangs, or fails to start twice in a row.</p>
       </details>
     </div>
-    <section id="addkb"></section><!-- the wizard for any other keyboard (app/addkb) mounts here -->
     <div id="kbboxes"><!-- every maker's own box; the wizard may move them out of here -->
     <div class="devs" id="wootingbox"></div>
     <div id="nuphybox"></div>
@@ -197,7 +197,7 @@
   </div>
 
   <!-- Actuation -->
-  <section data-panel="keys" class="hidden">
+  <section data-panel="keys" id="panel-keys" class="hidden" role="tabpanel">
     <h2 class="sr" id="keystitle">Actuation</h2>
     <div class="ribbon hidden" id="fastbar" role="region" aria-label="A faster polling rate"><span id="fasttext"></span><button class="small primary" id="fastgo">Use 8000 Hz</button><button class="small ghost" id="fastno">Don't ask again</button></div><!-- usbspeed.mjs -->
     <div id="firstrun" class="hidden" role="group" aria-label="First steps"></div><!-- after an install (firstrun.mjs) -->
@@ -269,11 +269,10 @@
       <details id="onnowbox"><summary id="onnowtitle">Everything that is on</summary>
         <div class="onnow" id="onnow"></div></details>
     </div>
-    <div class="savebar" id="savebar" role="group" aria-label="Changes"><span id="savenote"></span><button id="discard" class="ghost hidden">Discard</button><button id="savekeys" class="primary" disabled>Save to the keyboard <kbd>Ctrl S</kbd></button></div>
   </section>
 
   <!-- SOCD -->
-  <section data-panel="socd" class="hidden">
+  <section data-panel="socd" id="panel-socd" class="hidden" role="tabpanel">
     <h3 class="sr">SOCD (two keys pressed at once)</h3>
     <p class="note">When both keys of a pair are down, SOCD decides which one the game gets. <b>CS2 kicks you for it;</b> Valorant allows it.</p>
     <div class="pickhint" id="socdpick" data-caps>Click two keys on the keyboard above (for example A and D).</div>
@@ -300,7 +299,7 @@
   </section>
 
   <!-- Games: extra keys -->
-  <section data-panel="extras" class="hidden">
+  <section data-panel="extras" id="panel-extras" class="hidden" role="tabpanel">
     <h3 class="sr">Extra keys</h3>
     <p class="note">All off until you turn them on, in profile <span id="gameprof">1</span>. Some games count these as automation, so check your game's rules.</p>
     <div class="cards" id="gamecards">
@@ -321,20 +320,20 @@
   </section>
 
   <!-- Games: switch by game -->
-  <section data-panel="bygame" class="hidden">
+  <section data-panel="bygame" id="panel-bygame" class="hidden" role="tabpanel">
     <h3 class="sr">Switch by game</h3>
     <div class="auto f8-box" id="watchbox"></div><!-- switch by game (watcher.mjs) -->
     <div class="auto f8-box" id="winlockbox"></div><!-- 2.25: Windows key lock (winlock.mjs) -->
   </section>
 
   <!-- Games: controller -->
-  <section data-panel="pad" class="hidden">
+  <section data-panel="pad" id="panel-pad" class="hidden" role="tabpanel">
     <h3 class="sr">Controller</h3>
     <div id="padbox"></div><!-- gamepad page (padui.mjs) -->
   </section>
 
   <!-- Key Print -->
-  <section data-panel="print" class="hidden">
+  <section data-panel="print" id="panel-print" class="hidden" role="tabpanel">
     <h3 class="sr">Key Print</h3>
     <div class="stepline" id="kpsteps" aria-label="How a recording works"><span><i>1</i>Start a recording</span><span><i>2</i>Play until it says enough</span><span><i>3</i>Stop</span><span><i>4</i>Auto optimise</span></div>
     <div class="recbar" id="recbar">
@@ -391,7 +390,7 @@
   </section>
 
   <!-- Key Print: Lowest point mode -->
-  <section data-panel="lowest" class="hidden">
+  <section data-panel="lowest" id="panel-lowest" class="hidden" role="tabpanel">
     <h3 class="sr">Lowest point mode</h3>
     <div class="auto" id="lpbox">
       <h4><span>Lowest point mode</span> <span class="chip ok hidden" id="lpchip">on in profile 1</span><label class="switch"><span class="sr">Lowest point mode</span><input type="checkbox" id="lpon" disabled></label></h4>
@@ -421,7 +420,7 @@
   </section>
 
   <!-- Key Print: practice -->
-  <section data-panel="practice" class="hidden">
+  <section data-panel="practice" id="panel-practice" class="hidden" role="tabpanel">
     <h3 class="sr">Practice</h3>
     <div class="auto hidden" id="blindbox"></div><!-- Blind test: which of two profiles is better for you (blindtest.mjs) -->
     <div class="auto hidden" id="strafebox"></div><!-- counter-strafe practice (strafe.mjs) -->
@@ -431,7 +430,7 @@
   </section>
 
   <!-- Live -->
-  <section data-panel="live" class="hidden">
+  <section data-panel="live" id="panel-live" class="hidden" role="tabpanel">
     <h3 class="sr">Test keys</h3>
     <div id="travelbox" class="f8-box"></div><!-- travel graph (travel.mjs) -->
     <button id="livebtn" class="small" disabled>Start live view</button>
@@ -439,7 +438,7 @@
   </section>
 
   <!-- Test: check keys -->
-  <section data-panel="check" class="hidden">
+  <section data-panel="check" id="panel-check" class="hidden" role="tabpanel">
     <h3 class="sr">Check keys</h3>
     <div class="lrow"><div><b>Does every key work?</b><small id="keytestverdict">Press each key once and watch it turn green.</small></div><button id="keytestopen" disabled>Test every key</button></div>
     <div class="f8-box" id="calibbox"></div><!-- is any key noisy or weak (calib.mjs) -->
@@ -452,13 +451,13 @@
   </section>
 
   <!-- Test: what fired and why -->
-  <section data-panel="fired" class="hidden">
+  <section data-panel="fired" id="panel-fired" class="hidden" role="tabpanel">
     <h3 class="sr">What fired</h3>
     <div id="evbox" class="auto f8-box"></div><!-- 2.10: what fired and why (eventlog.mjs) -->
   </section>
 
   <!-- Keys -->
-  <section data-panel="keymap" class="hidden">
+  <section data-panel="keymap" id="panel-keymap" class="hidden" role="tabpanel">
     <h2 class="sr">Keys</h2>
     <div class="kmbar"><span class="note" id="layerlabel">Layer</span><span class="seg" id="layerseg" role="group" aria-labelledby="layerlabel"></span><select id="layer" class="hidden"></select><button class="q" type="button" popovertarget="h-layer" aria-label="What layers are">?</button>
       <div class="pop" id="h-layer" popover><p>Hold Fn and every key does what the Fn layer says. Pick a layer, click a key on the picture, then click what it should do.</p></div>
@@ -471,7 +470,7 @@
   </section>
 
   <!-- Lights -->
-  <section data-panel="light" class="hidden">
+  <section data-panel="light" id="panel-light" class="hidden" role="tabpanel">
     <h2 class="sr">Lights</h2>
     <div class="lightgrid">
       <div>
@@ -493,7 +492,7 @@
   </section>
 
   <!-- Keyboard -->
-  <section data-panel="board" class="hidden">
+  <section data-panel="board" id="panel-board" class="hidden" role="tabpanel">
     <h3 class="sr">Settings</h3>
     <div class="lgroup">
       <div class="lrow hidden" id="pollrow"><div><b>Polling rate</b><small id="pollwhy"></small><small id="pollreads"></small></div><div class="pollctl"><select id="pollrate" aria-label="Polling rate" disabled></select><button id="pollsave" disabled>Use this rate</button></div></div>
@@ -514,6 +513,7 @@
     <details class="tech"><summary>About this keyboard</summary><div class="facts" id="facts"></div><div id="techfacts"></div></details>
   </section>
   </div>
+  <div class="savebar" id="savebar" role="group" aria-label="Changes"><span id="savenote"></span><button id="discard" class="ghost hidden">Discard</button><button id="savekeys" class="primary" disabled>Save to the keyboard <kbd>Ctrl S</kbd></button></div>
 </main>
 </div>
 
@@ -657,6 +657,21 @@ const keyName = (k) => { const c = (keymap[0] || BOARD.defaultKeymap[0])[k]; ret
 
 // The same key in words, for a screen reader: "Comma", "Right shift"
 const sayKey = (k) => { const c = (keymap[0] || BOARD.defaultKeymap[0])[k], t = (kcName.get(c) || "").replace(/^KC_|^SP_/, "").replace(/_/g, " ").toLowerCase(); return c > 1 && t ? t[0].toUpperCase() + t.slice(1) : keyName(k); };
+// What a screen reader hears on a key: its name, the numbers on the cap, and whether it is picked
+function sayKeyFull(k) {
+  const bits = [sayKey(k)];
+  if (page === "keys" && act[k] && soul[k]) {
+    const dirtyHere = !!heldOf(k);
+    const n = dirtyHere ? (() => { const x = edits(k); return keyNumbers(k, x.act, x.soul); })() : keyNumbers(k, act[k], soul[k]);
+    bits.push(`fires at ${n.sub} mm`);
+    if (n.sub2) bits.push(`Rapid Trigger ${n.sub2} mm`);
+    if (n.m === "intent") bits.push("Intent Trigger");
+    else if (n.m === "ultra") bits.push("Ultra Click");
+    else if (n.m === "lp") bits.push("Lowest point mode");
+  } else if (page === "keymap") bits.push(label((keymap[+$("layer")?.value || 0] || [])[k]) || keyName(k));
+  if (sel.has(k)) bits.push("picked");
+  return bits.join(", ");
+}
 
 // Keyboard drawing (app/ui/layout.mjs says where each key sits)
 const keyEls = [];
@@ -790,11 +805,12 @@ function setupName() {
 }
 const SETUP_BTN = { Competitive: "pr-comp", "Movement keys": "pr-move", "Lowest point": "pr-low", Typing: "pr-type" };
 const SETUP_NOTE = { "pr-move": "Valorant only" };
+const lightsDirty = () => !!lights?.dirty;
 function paintGlance() {
   if (!kb || !act.length) return;
-  const dirtyNow = $("savebar").classList.contains("dirty"), name = setupName();
+  const actDirty = $("savebar").classList.contains("dirty"), litDirty = lightsDirty(), dirtyNow = actDirty || litDirty, name = setupName();
   $("glsaved").textContent = dirtyNow ? "Not saved yet" : "Saved";
-  $("glsaved").title = dirtyNow ? "" : "Everything you see is on the keyboard";
+  $("glsaved").title = dirtyNow ? (actDirty && litDirty ? "Actuation and Lights are not saved yet" : actDirty ? "An Actuation change is not saved yet" : "A Lights change is not saved yet") : "Everything you see is on the keyboard";
   $("glsaved").classList.toggle("not", dirtyNow);
   $("devprof").textContent = `Profile ${profile + 1}: ${name === "Custom" ? "your own setup" : name}`;
   for (const [t, id] of Object.entries(SETUP_BTN)) {
@@ -821,7 +837,7 @@ function paintPreview() {
   requestAnimationFrame(() => {
     previewDue = false;
     if (page !== "keys") return;
-    const edited = $("savebar").classList.contains("dirty") ? new Set(targets()) : new Set();
+    const edited = held && held.profile === profile ? new Set(held.byKey.keys()) : new Set();
     for (let k = 0; k < act.length; k++) {
       const d = keyEls[k];
       if (!d || !soul[k] || (!edited.has(k) && !d.classList.contains("unsaved"))) continue;
@@ -832,6 +848,7 @@ function paintPreview() {
       if (next && w.sub === now.sub && next.act.point !== act[k].point) w.sub = mmText(next.act.point, travelUm);
       d.classList.toggle("unsaved", w.sub !== now.sub || w.sub2 !== now.sub2 || w.m !== now.m);
       d.querySelector(".sub").textContent = w.sub; d.querySelector(".sub2").textContent = w.sub2;
+      d.setAttribute("aria-label", sayKeyFull(k));
     }
   });
 }
@@ -852,7 +869,7 @@ function paintKeys() {
     if (rtOf(k)) d.classList.add("m-rt");
     d.classList.toggle("m-socd", socdAll.some((x) => x.a === k || x.b === k));
     d.classList.toggle("chg", page === "keymap" && BOARD.defaultKeymap[L]?.[k] !== undefined && keymap[L] !== undefined && keymap[L][k] !== BOARD.defaultKeymap[L][k]);
-    d.title = keyTitle(k); d.setAttribute("aria-label", sayKey(k));
+    d.title = keyTitle(k); d.setAttribute("aria-label", sayKeyFull(k));
     const lab = d.querySelector(".lab"); lab.textContent = label(km[k]) || (km[k] === 42 ? "Space" : ""); lab.classList.toggle("long", lab.textContent.length > 4 && parseFloat(d.style.width) < 60);
     let sub = "";
     if (act[k] && soul[k]) sub = keyNumbers(k, act[k], soul[k]).sub;
@@ -904,7 +921,7 @@ document.querySelectorAll("[data-sel]").forEach((b) => b.addEventListener("click
 // "home" is the plug-in screen, and Settings, Firmware once connected.
 let liveOn = false, page = "home";
 const PAGES = {
-  home: "Settings", keys: "Actuation", keymap: "Keys", socd: "Game keys", extras: "Game keys", bygame: "Game keys", pad: "Game keys",
+  home: "Firmware", keys: "Actuation", keymap: "Keys", socd: "Game keys", extras: "Game keys", bygame: "Game keys", pad: "Game keys",
   print: "Key Print", lowest: "Key Print", practice: "Key Print", light: "Lights", live: "Test", check: "Test", fired: "Test", board: "Settings",
 };
 // Pages with small tabs: the rail button opens the first one
@@ -927,11 +944,12 @@ function goPage(name) {
   const was = page;
   page = name;
   document.body.dataset.page = name;
-  document.querySelectorAll(".tabs [data-tab]").forEach((x) => x.setAttribute("aria-selected", x.dataset.tab === groupOf(name)));
+  document.querySelectorAll(".tabs [data-tab]").forEach((x) => { const on = x.dataset.tab === groupOf(name); x.setAttribute("aria-selected", on); x.setAttribute("aria-controls", "panel-" + (on ? name : x.dataset.tab)); });
   document.querySelectorAll(".subtabs").forEach((x) => x.classList.toggle("hidden", x.dataset.group !== groupOf(name)));
   document.querySelectorAll(".subtabs [data-tab]").forEach((x) => x.setAttribute("aria-selected", x.dataset.tab === name));
   document.querySelectorAll("[data-panel]").forEach((p) => p.classList.toggle("hidden", p.dataset.panel !== name));
   $("pagetitle").textContent = PAGES[name];
+  paintGlance();
   if (name !== "home") document.body.classList.remove("adding");
   if (name !== "live" && liveOn) toggleLive();
   if (!PICK_PAGES.has(name) && pressPick) togglePressPick();
@@ -1019,20 +1037,38 @@ document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener(
 // One number for both ways of Rapid Trigger, unless you ask for two
 $("rtd").addEventListener("input", () => { if (!filling && !$("rtsplit").checked) { $("rtu").value = $("rtd").value; fillRange($("rtu")); $("rtu").dispatchEvent(new Event("input")); } });
 $("rtsplit").addEventListener("change", () => { showMode(); if (!$("rtsplit").checked && $("rtu").value !== $("rtd").value) $("rtd").dispatchEvent(new Event("input")); });
-function dirty() {
-  editNo++;
-  const d = !!kb && act.length > 0, n = sel.size || act.length;
-  $("savekeys").disabled = !d;
-  $("savenote").innerHTML = d ? `<b>${sel.size ? `${n} key${n > 1 ? "s" : ""}` : `All ${n} keys`} changed</b> <span>not saved yet</span>` : "";
-  $("savebar").classList.toggle("dirty", d); $("discard").classList.toggle("hidden", !d);
+// Unsaved Actuation edits stay when another key or profile is picked. They
+// belong to the profile and keys they were made for, until Save or Discard.
+let held = null;   // { profile, touched, byKey: Map(k, edits) }
+const heldOf = (k) => (held && held.profile === profile ? held.byKey.get(k) : null);
+function showHeldBar() {
+  const n = held?.byKey.size || 0, all = n === act.length;
+  $("savekeys").disabled = !kb || !n;
+  $("savenote").innerHTML = n ? `<b>${all ? `All ${n} keys` : `${n} key${n > 1 ? "s" : ""}`} changed</b> <span>not saved yet</span>` : "";
+  $("savebar").classList.toggle("dirty", !!n); $("discard").classList.toggle("hidden", !n);
   paintGlance(); paintPreview();
 }
-function clean(note = "") { touched.clear(); $("savekeys").disabled = true; $("savenote").textContent = note; $("savebar").classList.remove("dirty"); $("discard").classList.add("hidden"); paintGlance(); paintPreview(); }
+function dirty() {
+  if (held && held.profile !== profile) {
+    status(`Profile ${held.profile + 1} still has an Actuation change that is not saved. Save or discard it first.`);
+    fillKeyPanel();
+    return;
+  }
+  editNo++;
+  if (!kb || !act.length) return showHeldBar();
+  if (!held) held = { profile, touched: new Set(), byKey: new Map() };
+  held.touched = new Set(touched);
+  for (const k of targets()) held.byKey.set(k, editsFromSliders(k));
+  showHeldBar();
+}
+function clean(note = "") { held = null; touched.clear(); $("savekeys").disabled = true; $("savenote").textContent = note; $("savebar").classList.remove("dirty"); $("discard").classList.add("hidden"); paintGlance(); paintPreview(); }
 $("discard").addEventListener("click", () => { clean(); fillKeyPanel(); status("Changes thrown away. The keys keep what the keyboard has."); });
 window.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && !pressPick) {
     e.preventDefault();
-    if (page === "keys" && !$("savekeys").disabled) $("savekeys").click();
+    if (page === "light" && !$("rgbsave").disabled && lightsDirty()) $("rgbsave").click();
+    else if (!$("savekeys").disabled) $("savekeys").click();
+    else if (lightsDirty()) status("Lights are not saved yet. Open Lights and press Save lights, or press Ctrl+S there.");
   }
 });
 function showMode() {
@@ -1063,7 +1099,7 @@ function commonKey(keys) {
   for (const k of keys) { const v = [ownMode(k), rtOf(k), ...Object.values(FIELDS).map((f) => f(k))].join(); n.set(v, [...(n.get(v) || []), k]); }
   return [...n.values()].sort((a, b) => b.length - a.length)[0]?.[0];
 }
-// A change that was never saved is about to go: other keys, another profile
+// A change that was never saved is about to go: the cable, or another keyboard
 const lost = () => ($("savebar").classList.contains("dirty") ? "Your last change was not saved, so it is gone." : "");
 // The line over the settings when the keyboard plays with what it learned
 // (Lowest point mode, or every key adjusts itself) and not with the numbers here
@@ -1076,31 +1112,39 @@ function paintLpNote() {
 // keep: the page only read its keys again, so what you changed and have not saved stays
 function fillKeyPanel(keep = false) {
   keep &&= !!lost();
-  if (lost() && !keep && editNo !== savingNo) status(`${lost()} Press Save first next time.`);
   paintLpNote();
   const keys = targets().filter((k) => act[k] && soul[k]), k = sel.size ? [...sel].find((x) => act[x]) : commonKey(keys);
   $("keystitle").textContent = !sel.size ? "Actuation, every key" : sel.size === 1 ? `Actuation, ${keyName(k)}` : `Actuation, ${sel.size} keys`;
-  if (k === undefined) { showMode(); clean(); return; }
-  if (!keep || !touched.has("mode")) document.querySelector(`input[name=mode][value=${ownMode(k)}]`).checked = true;
-  if (!keep || !touched.has("rton")) $("rton").checked = rtOf(k);
+  if (k === undefined) { showMode(); if (!held) clean(); else showHeldBar(); return; }
+  const heldHere = held && held.profile === profile;
+  if (heldHere) touched.clear(), held.touched.forEach((id) => touched.add(id));
+  const srcA = (x) => heldOf(x)?.act || act[x], srcS = (x) => (heldOf(x) ? { ...soul[x], ...heldOf(x).soul } : soul[x]);
+  const modeOf = (x) => { const s = srcS(x); return s.ultra ? "ultra" : s.intent ? "intent" : "normal"; };
+  const rtOn = (x) => !!srcA(x).rtDown;
+  const field = (id, x) => ({ ap: srcA(x).point, rtd: srcA(x).rtDown || 11, rtu: srcA(x).rtUp || srcA(x).rtDown || 11, itp: srcS(x).itPoint, its: srcS(x).itSpeed,
+    itl: srcS(x).itLift, tdz: srcS(x).topDz, bdz: srcS(x).bottomDz, cont: !!srcA(x).continuous, kp: !!srcS(x).keyPrint, rtp: !!srcS(x).rtPlus }[id]);
+  if (!keep || !touched.has("mode")) document.querySelector(`input[name=mode][value=${modeOf(k)}]`).checked = true;
+  if (!keep || !touched.has("rton")) $("rton").checked = rtOn(k);
   filling = true;
-  for (const [id, f] of Object.entries(FIELDS)) {
-    if (keep && touched.has(id)) continue;
-    const v = f(k), same = keys.every((x) => f(x) === v || ((id === "rtd" || id === "rtu") && !rtOf(x)));
+  for (const id of Object.keys(FIELDS)) {
+    if (keep && touched.has(id) && !heldHere) continue;
+    const v = field(id, k), same = keys.every((x) => field(id, x) === v || ((id === "rtd" || id === "rtu") && !rtOn(x)));
     if (typeof v === "boolean") $(id).checked = v;
     else { $(id).max = Math.max(+$(id).dataset.max, v); $(id).value = v; $(id).dispatchEvent(new Event("input")); }
     $(id).closest(".row").classList.toggle("mixed", !same);
   }
   filling = false;
-  if (!keep) $("rtsplit").checked = keys.some((x) => rtOf(x) && act[x].rtUp && act[x].rtUp !== act[x].rtDown);
-  $("modes").classList.toggle("mixed", keys.some((x) => ownMode(x) !== ownMode(k))); $("rtmode").classList.toggle("mixed", keys.some((x) => rtOf(x) !== rtOf(k)));
+  if (!keep || heldHere) $("rtsplit").checked = keys.some((x) => rtOn(x) && srcA(x).rtUp && srcA(x).rtUp !== srcA(x).rtDown);
+  $("modes").classList.toggle("mixed", keys.some((x) => modeOf(x) !== modeOf(k))); $("rtmode").classList.toggle("mixed", keys.some((x) => rtOn(x) !== rtOn(k)));
   showMode();
-  if (keep) { editNo--; dirty(); } else clean();
+  if (held) showHeldBar();
+  else if (keep) { editNo--; dirty(); }
+  else clean();
   paintRanges();
   rtPlusUi?.paint();   // (after what was touched is known again)
 }
 // Key k's settings with what you changed on the page, not saved yet
-function edits(k) {
+function editsFromSliders(k) {
   const at = (id, old) => (touched.has(id) ? +$(id).value : old), a = act[k], s = soul[k];
   const mode = touched.has("mode") ? document.querySelector("input[name=mode]:checked").value : ownMode(k), rt = touched.has("rton") ? $("rton").checked : rtOf(k);
   return { act: { point: at("ap", a.point), rtDown: rt ? at("rtd", a.rtDown || +$("rtd").value) : 0, rtUp: rt ? at("rtu", a.rtUp || a.rtDown || +$("rtu").value) : 0,
@@ -1109,13 +1153,17 @@ function edits(k) {
       bottomDz: at("bdz", s.bottomDz), itSpeed: at("its", s.itSpeed), itPoint: at("itp", s.itPoint), itLift: at("itl", s.itLift),
       rtPlus: touched.has("rtp") ? $("rtp").checked : !!s.rtPlus } };
 }
+function edits(k) {
+  if (held?.byKey.has(k) && (held.profile !== profile || !targets().includes(k))) return held.byKey.get(k);
+  return editsFromSliders(k);
+}
 $("savekeys").addEventListener("click", () => save(async () => {
-  const keys = targets(), mine = savingNo = editNo;
+  const writeProf = held?.profile ?? profile, keys = held ? [...held.byKey.keys()].sort((a, b) => a - b) : targets(), mine = savingNo = editNo;
   let wrote = false;
   try {
     // worked out first, so nothing is written when a number can't be right
     const next = keys.map((k) => {
-      const n = edits(k);
+      const n = held?.byKey.get(k) || edits(k);
       if (n.soul.topDz + n.soul.bottomDz > 200) throw new Error("The two dead zones together cover too much of the key");
       return n;
     });
@@ -1125,8 +1173,8 @@ $("savekeys").addEventListener("click", () => save(async () => {
     for (let i = 0; i < keys.length;) {
       let j = i;
       while (j + 1 < keys.length && keys[j + 1] === keys[j] + 1) j++;
-      await kb.setActuations(profile, keys[i], acts.slice(keys[i], keys[j] + 1));
-      await kb.setSoulKeys(profile, keys[i], souls.slice(keys[i], keys[j] + 1));
+      await kb.setActuations(writeProf, keys[i], acts.slice(keys[i], keys[j] + 1));
+      await kb.setSoulKeys(writeProf, keys[i], souls.slice(keys[i], keys[j] + 1));
       i = j + 1;
     }
     // Read everything back, so the picture shows what the keyboard really has
@@ -1135,9 +1183,9 @@ $("savekeys").addEventListener("click", () => save(async () => {
     if (!newer()) $("savebar").classList.remove("dirty");   // (written: not a change that is lost)
     await loadProfile();
     if (!newer()) clean("Saved");
-    const other = keys.filter((k) => JSON.stringify([act[k], soul[k]]) !== JSON.stringify([acts[k], souls[k]])).length;
+    const other = writeProf === profile ? keys.filter((k) => JSON.stringify([act[k], soul[k]]) !== JSON.stringify([acts[k], souls[k]])).length : 0;
     if (other) status(`Saved, but the keyboard kept its own number on ${other} key${other > 1 ? "s" : ""}. The picture shows what it has now.`);
-    else status(`Saved ${keys.length} key${keys.length > 1 ? "s" : ""} in profile ${profile + 1}.${newer() ? " What you changed after that is not saved yet: press Save again." : ""}`, newer() ? "" : "ok");
+    else status(`Saved ${keys.length} key${keys.length > 1 ? "s" : ""} in profile ${writeProf + 1}.${newer() ? " What you changed after that is not saved yet: press Save again." : ""}`, newer() ? "" : "ok");
   } catch (e) {
     status(wrote ? `Sent, but not checked: ${goneWords(e)}. Look at the keys, or press Save again.` : `Not saved: ${goneWords(e)}.${kb && touched.size ? " Your change is still here: press Save again." : ""}`, "bad");
     if (touched.size && (kb || !wrote)) { editNo--; dirty(); $("savebar").classList.add("dirty"); }   // (nothing touched: other keys were picked meanwhile)
@@ -1776,6 +1824,14 @@ if ("hid" in navigator) {
   navigator.hid.addEventListener("disconnect", (e) => { if (e.device && e.device === kbDevice) unplugged(); setTimeout(scan, 300); });
 }
 
+function flashLock(on) {
+  const flash = $("flashbox"), mark = (el) => { if (!el || el === flash || el.contains(flash)) return; if (on) el.setAttribute("inert", ""); else el.removeAttribute("inert"); };
+  mark(document.querySelector("header.top")); mark(document.querySelector("nav.tabs"));
+  document.querySelectorAll("main > *").forEach((el) => { if (el.id !== "pages") mark(el); });
+  document.querySelectorAll("#pages > *").forEach((el) => mark(el));
+  const walk = (root) => { for (const el of root.children) { if (el === flash) continue; if (el.contains(flash)) walk(el); else mark(el); } };
+  const home = document.querySelector('[data-panel="home"]'); if (home) walk(home);
+}
 function flashShow(on, title = "", frac = 0, text = "") {
   const appearing = on && $("flashbox").classList.contains("hidden");
   $("flashbox").classList.toggle("hidden", !on);
@@ -1783,6 +1839,7 @@ function flashShow(on, title = "", frac = 0, text = "") {
   document.body.classList.toggle("flashing", on);
   document.querySelectorAll("#home button, #settings button").forEach((b) => { if (on) { b.dataset.was ??= b.disabled; b.disabled = true; } else if (b.dataset.was !== undefined) { b.disabled = b.dataset.was === "true"; delete b.dataset.was; } });
   $("flashtitle").textContent = title; $("flashbar").style.width = Math.round(frac * 100) + "%"; $("flashtext").textContent = text;
+  flashLock(on);
 }
 
 async function pickFile(k) {
@@ -2802,7 +2859,7 @@ const ctx208 = {
   get kbId() { return kbId; }, get kbName() { return kbName; }, get pretend() { return pretend; },
   get rtPlus() { return rtPlusSlots > 0; }, get rtPlusSlots() { return rtPlusSlots; },   // 4.0: Rapid Trigger +
   get rtPlusStiff() { return !!rtPlusUi?.hasStiff; },   // 4.1: its pressure part works on a stiff floor too (the 0xBF answer says so)
-  keyName, label, lowestOn, lpPoint, lpSlow, loadProfile, goPage, undoAll, edits: (k) => ($("savebar").classList.contains("dirty") && targets().includes(k) ? edits(k) : null),
+  keyName, label, lowestOn, lpPoint, lpSlow, loadProfile, goPage, undoAll, edits: (k) => (heldOf(k) || ($("savebar").classList.contains("dirty") && targets().includes(k)) ? edits(k) : null),
   page: () => page, keyEls: () => keyEls, mark: markKeys,
   exampleKey: () => Math.max(0, keyWith("KC_W")),
   // Actuation with this one key picked
@@ -2819,7 +2876,7 @@ const ctx208 = {
   async showProfile(p) { if (p !== profile && $("savebar").classList.contains("dirty")) return false; await showProfile(p); return true; },
   save, inTurn, get learnsBottom() { return learnsBottomOn; },
 };
-lights = createLights(Object.create(ctx208, { repaint: { value: () => { showKb(); if (page === "light") paintSelInfo(); } } }));
+lights = createLights(Object.create(ctx208, { repaint: { value: () => { showKb(); if (page === "light") paintSelInfo(); paintGlance(); } } }));
 pageWatchers.push((name) => lights.page(name));
 const travel = createTravelGraph(ctx208), calib = createCalib(ctx208);
 // 2.25: the Windows key lock, which Switch by game can set per game
@@ -3373,9 +3430,9 @@ async function connected(transport, isPretend, device = null) {
 }
 $("profile").addEventListener("change", async () => { const p = +$("profile").value, lost = $("savebar").classList.contains("dirty");
   try { await showProfile(p); } catch (e) { return status(`Profile ${p + 1} could not be read: ${goneWords(e)}.${kb ? ` Still on profile ${profile + 1}: try again.` : ""}`, "bad"); }
-  const gone = lost && !$("savebar").classList.contains("dirty") ? " The change you had not saved is gone." : "";
-  if (missed) return status(`Showing profile ${p + 1}. What you pressed while it was changing was not done. Press it again.${gone}`, "bad");
-  status(gone ? `Showing profile ${p + 1}.${gone}` : `Showing profile ${p + 1}. Switch the active profile on the keyboard with your profile key.`); });
+  const kept = lost && $("savebar").classList.contains("dirty") ? " The Actuation change is still not saved." : "";
+  if (missed) return status(`Showing profile ${p + 1}. What you pressed while it was changing was not done. Press it again.${kept}`, "bad");
+  status(kept ? `Showing profile ${p + 1}.${kept}` : `Showing profile ${p + 1}. Switch the active profile on the keyboard with your profile key.`); });
 // ?pretend=2.07 starts a pretend keyboard on the older firmware (tests)
 // ?pretend=2.07 etc.: an older pretend firmware; ?ghost=5: the pretend
 // keyboard carries 5% of a key's reading into the next key (ghostcheck.mjs);

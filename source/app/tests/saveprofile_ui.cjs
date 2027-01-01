@@ -112,7 +112,8 @@ const SET_ACT = 131, GET_ACT = 130, SET_MACROS = 141, GET_AK = 132;
 
   // 8. An unsaved change and another profile: said, never silent
   await edit(50, 25); await prof(2);
-  ok(await has(/Showing profile 3\. The change you had not saved is gone/), "a change left behind is said");
+  ok(await has(/Showing profile 3\. The Actuation change is still not saved/) && (await page.textContent("#glsaved")) === "Not saved yet", "a change left behind stays, and is said");
+  await page.click("#discard");
 
   // 9. The Keys page knows a new full press by the time it says done
   await page.click('[data-sel="none"]'); await page.locator("#kb .k").nth(36).click();
