@@ -533,6 +533,7 @@ import { checkFirmwareFile } from "./fwcheck.mjs";
 import "./sendguard.mjs";   // never sends a forbidden command (e.g. anything to Razer)
 import { newcomer, onlyOne, isWriting, kept as keptCopy } from "./safewrite.mjs";   // no sleep, no closing while a keyboard is written; one keyboard at a time
 import { keptMad68Stock, readMad68Stock } from "./mad68stock.mjs";
+import { familyCopyKept, familyStockFileOk, mad68KeepDownload } from "./stockkeep.mjs";
 import { readStockBoard } from "./boardread.mjs";
 import { blockFromRead, patchFirmware, parseBlock, boardFromBlock, blockOf } from "./boardpatch.mjs";
 import { FIRMWARE_V1, FIRMWARE_AT32, FIRMWARE_CASEFREE } from "./devices.mjs";
@@ -1647,6 +1648,7 @@ async function drawScan(my) {
   }
   box.innerHTML = "";
   for (const k of list) {
+    if (k.status === "family" && k.pid) await loadFamilyStock(k.pid);
     const div = document.createElement("div");
     div.className = "dev " + k.status;
     const fw = FIRMWARE[k.kind !== "soul" ? k.pid : isMad68(k) ? 0x105c : 0];
@@ -1852,8 +1854,11 @@ async function install(k, bytes, update = false) {
     throw new Error(`That file is for a different keyboard (USB ${hex4(file.normal[0])}:${hex4(file.normal[1])}), not the ${target.name}. Nothing was changed.`);
   if (target.pid === 0x105c && soulImage(file.image) && !update && !mad68StockKept())
     throw new Error("Save this keyboard's stock firmware first. Without that file there is no way back, so nothing was written.");
-  if (target.status === "family" && soulImage(file.image) && !update && !familyStockKept(target.pid))
-    throw new Error("Save this keyboard's stock firmware first. Without that file there is no way back, so nothing was written.");
+  if (target.status === "family" && soulImage(file.image) && !update) {
+    await loadFamilyStock(target.pid);
+    if (!familyStockKept(target.pid))
+      throw new Error("Save this keyboard's stock firmware first. Without that file there is no way back, so nothing was written.");
+  }
   if (!update && !confirm(`Install firmware ${file.version} on the ${target.name}?\n\n` +
     `Keep the keyboard plugged in until it says it is done (under a minute). ` +
     `If anything goes wrong, the keyboard stays in update mode and you can install again, or put the stock firmware back.`)) return;
@@ -2075,17 +2080,42 @@ $("checkfile").addEventListener("change", async () => {
 });
 
 const mad68StockKept = () => !!keptMad68Stock(loadStockFile(0x105c));
-function familyStockKept(pid) {
-  const bytes = loadStockFile(pid);
-  if (!bytes) return false;
+// Family stock kept on this PC: the in-program copy, or the Documents copy
+// autoInstall accepted when the program had no room for the file.
+const familyHere = new Map();
+const STOCKDISK_KEY = (pid) => `soulhe-stock-disk-${pid}`;
+function familyDiskWhere(pid) {
+  try { const s = sessionStorage.getItem(STOCKDISK_KEY(pid)); if (s) return s; } catch { /* none */ }
+  try { return localStorage.getItem(STOCKDISK_KEY(pid)) || ""; } catch { return ""; }
+}
+function rememberFamilyStock(pid, bytes, where) {
+  if (!familyStockFileOk(bytes, pid)) return;
+  familyHere.set(pid, bytes);
+  if (!where || !desktop?.saveFirmware) return;
+  try { sessionStorage.setItem(STOCKDISK_KEY(pid), where); } catch { /* this session still has the bytes */ }
+  try { localStorage.setItem(STOCKDISK_KEY(pid), where); } catch { /* full: the path may still be in this session */ }
+}
+async function loadFamilyStock(pid) {
+  const held = loadStockFile(pid);
+  if (familyStockFileOk(held, pid)) return held;
+  if (familyStockFileOk(familyHere.get(pid), pid)) return familyHere.get(pid);
+  const where = familyDiskWhere(pid);
+  if (!where || !desktop?.readSaved) return null;
   try {
-    const got = parseFirmware(bytes);
-    return got.normal[1] === pid && !soulImage(got.image);
-  } catch { return false; }
+    const raw = await desktop.readSaved(where);
+    const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+    if (!familyStockFileOk(bytes, pid)) return null;
+    familyHere.set(pid, bytes);
+    return bytes;
+  } catch { return null; }
+}
+function familyStockKept(pid) {
+  return familyCopyKept({ inProgram: loadStockFile(pid), session: familyHere.get(pid), disk: familyHere.get(pid), pid });
 }
 function mad68KeepActions(k) {
   const keep = [];
-  if (desktop && k.vid === 0x373b) keep.push(["Save the stock firmware first", () => backupStock(k)]);
+  const from = mad68KeepDownload(k);
+  if (desktop && from) keep.push(["Save the stock firmware first", () => backupStock(from)]);
   keep.push(["Choose the stock firmware", () => chooseMad68Stock()]);
   return keep;
 }
@@ -2115,6 +2145,8 @@ function chooseMad68Stock() {
 }
 
 async function backupStock(k) {
+  const from = mad68KeepDownload(k);
+  if (from) k = from;
   status("Asking MadLions for this keyboard's stock firmware…");
   try {
     const r = await desktop.downloadStock(k.vid, k.boot, k.name, stockMarks(k.pid));
@@ -2313,7 +2345,7 @@ function saveStockFile(pid, bytes) { try { localStorage.setItem(STOCKFILE_KEY(pi
 function loadStockFile(pid) { try { const t = localStorage.getItem(STOCKFILE_KEY(pid)); return t ? unb64(t) : null; } catch { return null; } }
 async function putStockBack(k) {
   const pid = k.kind === "soul" ? (BOARD.generic ? BOARD.stockPid : 0x105c) : k.pid;
-  const bytes = loadStockFile(pid);
+  const bytes = pid === 0x105c ? loadStockFile(pid) : await loadFamilyStock(pid);
   // A Soul file, or any file that is not this keyboard's stock firmware, is not the way back.
   if (!bytes || (pid === 0x105c ? !keptMad68Stock(bytes) : !familyStockKept(pid))) return pickFile(k);
   localStorage.removeItem(KEYTEST_KEY);
@@ -2404,6 +2436,7 @@ async function autoInstall() {
     a.href = URL.createObjectURL(new Blob([bytes])); a.download = where = stockName; a.click();
   }
   keptCopy({ where, inProgram, desktop: !!desktop, name: stockName });   // throws: no way back, so nothing goes on
+  rememberFamilyStock(pid, bytes, where);
   if (desktop?.saveFirmware) {
     await desktop.saveFirmware("built", `Soul-${name.replace(/\W+/g, "-")}-${hex4(pid)}-v${FIRMWARE_V1.version}.bin`, built).catch(() => {});
   }
