@@ -354,7 +354,7 @@ def document(rows: list[dict]) -> str:
     def tool(name: str) -> str:
         r = subprocess.run([name, "--version"], capture_output=True, text=True)
         return r.stdout.splitlines()[0]
-    out = ["# The Soul firmware files in Soul HE 3.0", "",
+    out = ["# The Soul firmware files in Soul HE 4.1", "",
            "Made by `tools/build_all.py`; don't edit. The versions come from `tools/fwversions.py`.", "",
            "- Soul " + fwversions.SOUL + ": boards whose wiring is built in or read from their stock firmware.",
            "- Soul AT32 " + fwversions.AT32 + ": the key finder learns the wiring. The same version number on every chip"
