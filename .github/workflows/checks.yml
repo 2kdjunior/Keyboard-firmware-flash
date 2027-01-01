@@ -1,16 +1,35 @@
 # The quick checks (source/tools/test_all.py --quick) on every pull request
-# that is ready for review: the program's own code, the press logic and the
-# firmware's files on the PC, and a few pages in Chromium. No firmware is
-# built and no emulator runs here: do that with
+# that is ready for review, and on a push to main: the program's own code,
+# the press logic and the firmware's files on the PC, and a few pages in
+# Chromium. No firmware is built and no emulator runs here: do that with
 #   python3 source/tools/test_all.py --all
 # before a release. release.yml runs the same checks on the commit it is about
 # to release (workflow_call). Needs no secrets.
+#
+# Tags are fetched so olddata_check can read the 3.1.1 tree. --quick fails
+# when a required check is skipped. flasher_check still needs the MAD68 stock
+# file, which is not in this repository.
 name: Checks
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths: ["source/**", ".github/workflows/checks.yml", ".github/workflows/release.yml"]
+    paths:
+      - "source/**"
+      - "firmware/**"
+      - "guide/**"
+      - "README.md"
+      - ".github/workflows/checks.yml"
+      - ".github/workflows/release.yml"
+  push:
+    branches: [main]
+    paths:
+      - "source/**"
+      - "firmware/**"
+      - "guide/**"
+      - "README.md"
+      - ".github/workflows/checks.yml"
+      - ".github/workflows/release.yml"
   workflow_call:
     inputs:
       ref:
@@ -32,7 +51,7 @@ env:
 
 jobs:
   quick:
-    if: ${{ !github.event.pull_request.draft }}   # (a release has no pull request: never skipped)
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}   # (a release or a push to main: never skipped)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -40,9 +59,12 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.ref }}   # empty on a pull request: its own
+          fetch-depth: 0
+          fetch-tags: true
           # .github: feedback_check compares the page with the issue form
           sparse-checkout: |
             source
+            firmware
             .github
       - uses: actions/setup-node@v4
         with:
@@ -53,7 +75,7 @@ jobs:
             ~/.npm
             ~/.cache/ms-playwright
             ~/deps
-          key: checks-${{ runner.os }}-${{ env.PLAYWRIGHT }}-${{ env.TINYUSB_VERSION }}
+          key: checks-${{ runner.os }}-${{ env.PLAYWRIGHT }}-${{ env.TINYUSB_VERSION }}-${{ hashFiles('.github/workflows/checks.yml') }}
       - name: Playwright, Unicorn, pydantic, TinyUSB's headers
         run: |
           set -eu

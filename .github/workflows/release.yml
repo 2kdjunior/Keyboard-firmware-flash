@@ -34,13 +34,15 @@ permissions:
 
 jobs:
   which:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       commit: ${{ steps.which.outputs.commit }}
       check: ${{ steps.which.outputs.check }}
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           sparse-checkout: upload/*.sha256
           sparse-checkout-cone-mode: false
       - name: Which version, on which commit
@@ -77,11 +79,16 @@ jobs:
     needs: [which, checks]
     # Also after checks that did not pass or were not needed: the script decides
     if: ${{ !cancelled() && needs.which.result == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            upload
       - name: Join, check and publish
         env:
           GH_TOKEN: ${{ github.token }}

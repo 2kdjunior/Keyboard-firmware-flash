@@ -1,6 +1,6 @@
 # Soul HE 3.3.0: less delay on nearly every keyboard, safer installs, a blind test
 
-**Read this first:** the new firmware was measured in a simulation, and the program with pretend keyboards. Nothing has run on a real keyboard yet, and not on Windows. If you need your keyboard tonight, wait.
+**Read this first:** the new firmware was measured in a simulation, and the program with pretend keyboards. Soul has run on three real keyboards: MadLions MAD68 HE Limited, MadLions MAD Light 60 HE and Attack Shark X68 HE (case opened once). The new work in this version has not run on a real keyboard yet, and not on Windows. If you need your keyboard tonight, wait.
 
 There was no 3.2 on this page. Everything made for it is in here.
 

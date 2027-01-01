@@ -3,17 +3,18 @@
 #
 #   source/tools/package_all.sh [--deps DIR] [--out DIR] [--electron BIN] [--no-checks]
 #
-# 1. with --deps: the bundled firmware is what the sources build (build_all.py --check)
-# 2. desktop/build-web.sh: the pages, and nothing they load is missing
-# 3. electron-builder: dist/Soul-HE-<version>.exe (version: desktop/package.json)
-# 4. the packed program: its files are the ones from step 2, and it starts,
+# 1. generated tables, Instant images and firmware hashes still match
+# 2. with --deps: the bundled firmware is what the sources build (build_all.py --check)
+# 3. desktop/build-web.sh: the pages, and nothing they load is missing
+# 4. electron-builder: dist/Soul-HE-<version>.exe (version: desktop/package.json)
+# 5. the packed program: its files are the ones from step 3, and it starts,
 #    records, hides in the tray and quits (Electron on Linux, under xvfb-run)
-# 5. the .exe in parts under 100 MB with its sha256, as .github/workflows/release.yml
+# 6. the .exe in parts under 100 MB with its sha256, as .github/workflows/release.yml
 #    joins them, and the README's table
 #
-# --out DIR: a rehearsal. Step 5 writes into DIR instead of upload/ and leaves
+# --out DIR: a rehearsal. Step 6 writes into DIR instead of upload/ and leaves
 # the README alone. The release notes upload/Soul-HE-<version>.md are yours to
-# write: without them step 5 stops (a rehearsal only says so).
+# write: without them step 6 stops (a rehearsal only says so).
 # Needs: node, `npm ci` done in desktop/. No wine.
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -45,6 +46,12 @@ if [ ! -f "$REPO/upload/Soul-HE-$V.md" ]; then
   echo "upload/Soul-HE-$V.md (the release notes) is not there yet"
   [ -n "$REHEARSAL" ] || exit 1
 fi
+for f in "$REPO/guide/Soul-HE-guide.md" "$REPO/guide/Discord-posts.md"; do
+  if [ -f "$f" ] && ! grep -q "Soul-HE-$V.exe" "$f"; then
+    echo "$f does not name $EXE"
+    [ -n "$REHEARSAL" ] || exit 1
+  fi
+done
 if [ -z "$REHEARSAL" ] && git -C "$REPO" cat-file -e "HEAD:upload/$EXE.sha256" 2>/dev/null; then
   echo "$V is already in upload/: the workflow never replaces a release. Raise the version in desktop/package.json"
   exit 1
@@ -53,6 +60,16 @@ if [ -n "$CHECKS" ] && [ ! -x "$ELECTRON" ]; then
   echo "No Electron to check the packed program with: node node_modules/electron/install.js, or --electron BIN"
   exit 1
 fi
+
+step "generated tables still match their sources"
+python3 "$HERE/tools/gen_app_data.py" --check
+python3 "$HERE/tools/gen_ui_boards.py" --check
+python3 "$HERE/tools/gen_ry_models.py" --check
+python3 "$HERE/tools/gen_at32_builds.py" --check
+python3 "$HERE/tools/he_coverage.py" --check
+python3 "$HERE/tools/tests/test_instant_reader.py"
+python3 "$HERE/tools/tests/test_instant_bundle.py"
+python3 "$HERE/tools/tests/test_firmware_hashes.py"
 
 if [ -n "$DEPS" ]; then
   step "firmware: are the bundled files what the sources build?"

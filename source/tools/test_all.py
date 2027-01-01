@@ -30,6 +30,9 @@ What a test may need, else it is skipped and says why:
   ELECTRON      an Electron 45 binary (else desktop/node_modules, DEPS/electron)
   UNICORN214    a folder with Python's unicorn 2.1.4, for Soul Instant's whole board
 A test that is skipped is never counted as passed. Exit code 1 = one failed.
+With --quick, a skip is a failure, except a test that needs the MAD68 HE
+Limited stock file: that file is not in this repository, and putting it in CI
+is a separate decision.
 """
 from __future__ import annotations
 
@@ -199,6 +202,34 @@ def rel(p: Path) -> str:
     return p.relative_to(ROOT).as_posix()
 
 
+def stock_skip(why: str) -> bool:
+    """The stock file is not in the repository. CI has no copy of it."""
+    return why.startswith("no stock file")
+
+
+_CORE_CFLAGS = None
+
+
+def core_cflags() -> str:
+    """Warnings the core tests use. Sanitizers when this compiler can link them."""
+    global _CORE_CFLAGS
+    if _CORE_CFLAGS is None:
+        flags = "-std=c11 -O2 -Wall -Wextra -Werror -Wconversion -g"
+        probe = subprocess.run(["cc", "-fsanitize=address,undefined", "-x", "c", "-", "-o", "/dev/null"],
+                               input="int main(void){return 0;}", capture_output=True, text=True)
+        if probe.returncode == 0:
+            flags += " -fsanitize=address,undefined"
+        _CORE_CFLAGS = flags
+    return _CORE_CFLAGS
+
+
+def ubsan_flag() -> str:
+    """Empty when this compiler cannot link UndefinedBehaviorSanitizer."""
+    probe = subprocess.run(["cc", "-fsanitize=undefined", "-x", "c", "-", "-o", "/dev/null"],
+                           input="int main(void){return 0;}", capture_output=True, text=True)
+    return "-fsanitize=undefined" if probe.returncode == 0 else ""
+
+
 # --- Finding the tests ---------------------------------------------------
 
 def find_tests() -> list[Test]:
@@ -226,7 +257,7 @@ def find_tests() -> list[Test]:
     add(Test("protocol_vs_firmware", "emu", ["node", "app/tests/protocol_vs_firmware.mjs", E % "mad68he-limited"],
              "app/tests/protocol_vs_firmware.mjs", builds=["mad68he-limited"], needs=["py:unicorn"], tree=True))
     add(Test("n32h_stub_check", "app", ["python3", "app/tests/n32h_stub_check.py"], "app/tests/n32h_stub_check.py",
-             needs=["py:unicorn"]))
+             needs=["py:unicorn"], quick=True))
 
     for f in sorted((ROOT / "app/tests").glob("*_ui.cjs")):
         n = f.stem
@@ -262,14 +293,15 @@ def find_tests() -> list[Test]:
     # core/ and tools/
     out = "{tmp}/"
     add(Test("core/test", "core", ["sh", "-c", f'cc $CFLAGS -o "$TMPDIR/t" core/soul_core.c core/test_soul.c -lm && "$TMPDIR/t"'],
-             "core/test_soul.c", env={"CFLAGS": "-std=c11 -O2 -Wall -Wextra -Werror -Wconversion -fsanitize=address,undefined -g"}, quick=True))
-    add(Test("core/test-window", "core", ["make", "-C", "core", "test-window", f"WINDOW_TMP={out}w"], "core/test_speed_window.c", quick=True))
-    add(Test("core/test-filter2", "core", ["make", "-C", "core", "test-filter2", f"ACC_TMP={out}a"], "core/test_matrix_filter2.c", quick=True))
+             "core/test_soul.c", env={"CFLAGS": "{core_cflags}"}, quick=True))
+    add(Test("core/test-window", "core", ["make", "-C", "core", "test-window", f"WINDOW_TMP={out}w", "CFLAGS={core_cflags}"], "core/test_speed_window.c", quick=True))
+    add(Test("core/test-filter2", "core", ["make", "-C", "core", "test-filter2", f"ACC_TMP={out}a", "CFLAGS={core_cflags}"], "core/test_matrix_filter2.c", quick=True))
     add(Test("core/test-travel", "core", ["make", "-C", "core", "test-travel", f"TRAVEL_TMP={out}t"], "core/test_travel.c", quick=True))
     known = {"core/test_soul.c", "core/test_speed_window.c", "core/test_matrix_filter2.c", "core/test_travel.c"}
     for f in sorted((ROOT / "core").glob("test_*.c")):       # a new one: built on its own, with the core
         if rel(f) not in known:
-            add(Test("core/" + f.stem, "core", ["sh", "-c", f'cc -std=gnu11 -O1 -g -Icore -Ifw/include -o "$TMPDIR/t" {rel(f)} core/soul_core.c core/soul_rtp.c -lm && "$TMPDIR/t"'], rel(f), quick=True))
+            add(Test("core/" + f.stem, "core", ["sh", "-c", f'cc $CFLAGS -Icore -Ifw/include -o "$TMPDIR/t" {rel(f)} core/soul_core.c core/soul_rtp.c -lm && "$TMPDIR/t"'],
+                     rel(f), env={"CFLAGS": "{core_cflags}"}, quick=True))
     for f in sorted((ROOT / "tools/tests").glob("test_*.py")):
         add(Test("tools/" + f.stem, "core", ["python3", rel(f)], rel(f), needs=["py:unicorn"] if "unicorn" in f.read_text() else [], quick=True))
 
@@ -315,7 +347,7 @@ def find_tests() -> list[Test]:
     # Soul Instant 68: the frames, the loader's debug wires, the readers' program
     # in their chip, the talker's in its own, and all of it together
     I = "fw/keyboards/soul-instant/tests"
-    add(Test("host/instant_core", "host", ["sh", "-c", f'cc -O2 -Wall -Wextra -Werror -fsanitize=undefined -Ifw/include {I}/core_test.c -o "$TMPDIR/t" && "$TMPDIR/t" {I}/../keys.csv'],
+    add(Test("host/instant_core", "host", ["sh", "-c", f'cc -O2 -Wall -Wextra -Werror {ubsan_flag()} -Ifw/include {I}/core_test.c -o "$TMPDIR/t" && "$TMPDIR/t" {I}/../keys.csv'],
              f"{I}/core_test.c", quick=True))
     add(Test("host/instant_loader", "slow", ["make", "-C", "instant/loader/test", "test"], "instant/loader/test/test_loader.c", tree=True, timeout=1500))
     add(Test("instant/reader", "slow", ["make", "-C", "instant/reader", "build/reader.elf", "test"], "instant/reader/tests/test_chip.py",
@@ -667,7 +699,8 @@ class Runner:
 
                 def fill(s: str) -> str:
                     s = re.sub(r"\{b:([\w-]+)\}", lambda m: str(TREE / "build" / m.group(1)), s)
-                    for k, v in {"tmp": str(tmp), "deps": str(self.deps), "electron": self.electron(), **self.files}.items():
+                    for k, v in {"tmp": str(tmp), "deps": str(self.deps), "electron": self.electron(),
+                                 "core_cflags": core_cflags(), **self.files}.items():
                         s = s.replace("{" + k + "}", v)
                     return s
 
@@ -712,7 +745,7 @@ def main() -> int:
     ap.add_argument("--all", action="store_true", help='the group "slow" too')
     ap.add_argument("--group", help="these groups, with commas: " + " ".join(GROUPS))
     ap.add_argument("--only", action="append", default=[], help="part of a name, or a regex; may be given again")
-    ap.add_argument("--failed", action="store_true", help="only what failed or never ran to its end last time")
+    ap.add_argument("--failed", action="store_true", help="only what failed last time")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--jobs", "-j", type=int, default=max(2, os.cpu_count() or 4), help="tests at the same time (default: processors)")
     ap.add_argument("--pages", type=int, default=0, help="page tests at the same time (default: half of --jobs)")
@@ -845,11 +878,17 @@ def main() -> int:
         for t in failed:
             print(f"  {t.name}  {t.file}\n      {t.why}")
     print(f"\n{len(ran) - len(failed) - len(skipped)} passed, {len(failed)} failed, {len(skipped)} skipped in {time.time() - t0:.0f} s")
+    required_skips = [t for t in skipped if a.quick and not stock_skip(t.why)]
+    if required_skips:
+        print("\nrequired checks skipped:")
+        for t in required_skips:
+            print(f"  {t.name}  {t.why}")
     if out := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(out, "a") as f:
             f.write("| group | ok | failed | skipped |\n|---|---|---|---|\n" + "".join(f"| {g} | {o} | {x} | {s} |\n" for g, o, x, s, _, _ in rows))
             f.write("".join(f"\n- **{t.name}** `{t.why}`" for t in failed) + "\n")
-    return 1 if failed or len(ran) < len(pick) else 0
+            f.write("".join(f"\n- skipped **{t.name}** `{t.why}`" for t in required_skips) + "\n")
+    return 1 if failed or required_skips or len(ran) < len(pick) else 0
 
 
 if __name__ == "__main__":

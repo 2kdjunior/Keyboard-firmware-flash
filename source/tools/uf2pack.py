@@ -111,17 +111,20 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     if a.cmd == "info":
-        r = read(open(a.file, "rb").read())
+        with open(a.file, "rb") as f:
+            r = read(f.read())
         fam = "none" if r["family"] is None else "0x%08X" % r["family"]
         print("blocks %d, family %s, writes 0x%08X..0x%08X" % (len(r["blocks"]), fam, r["start"] or 0, r["end"] or 0))
         for pr in r["problems"]:
             print("problem:", pr)
         return 1 if r["problems"] else 0
 
-    data = open(a.bin, "rb").read()
+    with open(a.bin, "rb") as f:
+        data = f.read()
     base, family = a.base, a.family
     if a.like:
-        s = read(open(a.like, "rb").read())
+        with open(a.like, "rb") as f:
+            s = read(f.read())
         if s["problems"] or s["family"] is None:
             print("stock file is not usable:", "; ".join(s["problems"]) or "no family ID", file=sys.stderr)
             return 2
@@ -142,7 +145,8 @@ def main(argv=None):
         print("the program is not linked for 0x%X (its reset vector points elsewhere)" % base, file=sys.stderr)
         return 2
     out = pack(data, base, family, a.payload)
-    open(a.out, "wb").write(out)
+    with open(a.out, "wb") as f:
+        f.write(out)
     print("wrote %s: %d blocks, family 0x%08X, 0x%08X..0x%08X" % (a.out, len(out) // 512, family, base, base + len(data)))
     return 0
 

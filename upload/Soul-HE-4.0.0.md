@@ -1,6 +1,6 @@
 # Soul HE 4.0.0: every setting adjusts itself while you play
 
-**Read this first:** the new firmware was measured with made-up players on a PC and with the real firmware files in an emulator. Nothing has run on a real keyboard yet, and not on Windows. If you need your keyboard tonight, wait.
+**Read this first:** the new firmware was measured with made-up players on a PC and with the real firmware files in an emulator. Soul has run on three real keyboards: MadLions MAD68 HE Limited, MadLions MAD Light 60 HE and Attack Shark X68 HE (case opened once). The new work in this version has not run on a real keyboard yet, and not on Windows. If you need your keyboard tonight, wait.
 
 ## Keys that tune themselves
 
