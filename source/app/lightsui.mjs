@@ -46,8 +46,9 @@ addStyle("f30-lights", `
   .fxlist { display:flex; flex-wrap:wrap; gap:6px; align-content:flex-start; min-height:112px; }
   .fxlist button { padding:6px 12px; font-size:13px; background:var(--s2); }
   .fxlist button[aria-pressed=true] { background:var(--accent-soft); box-shadow:inset 0 0 0 1px var(--accent-line); }
-  .lightset .row { display:grid; grid-template-columns:112px minmax(0, 1fr); gap:14px; min-height:36px; margin:0; } .lightset .row > label:first-child { width:auto; } .lightset .row > input[type=range] { max-width:none; }
+  .lightset .row { display:grid; grid-template-columns:112px minmax(0, 1fr) auto; gap:14px; min-height:36px; margin:0; } .lightset .row > label:first-child { width:auto; } .lightset .row > input[type=range] { max-width:none; }
   .lightset .row.lrow2 { grid-template-columns:112px auto minmax(0, 1fr); } .lightset select { width:auto; }
+  .lightset .row .val { min-width:3.2em; }
   .lightsave { display:flex; align-items:center; gap:14px; margin-top:12px; } .lightsave .note { color:var(--warn); }
   #lightnoise { grid-column:1 / -1; display:flex; align-items:center; gap:8px 16px; flex-wrap:wrap; padding-top:14px; border-top:1px solid var(--line); font-size:13.5px; color:var(--dim); }
   #lightnoise > div { flex:1; min-width:280px; } #lightnoise b { color:var(--text); font-weight:600; } #lightnoise b.ok { color:var(--ok); } #lightnoise b.warn { color:var(--warn); }
@@ -60,7 +61,7 @@ addStyle("f30-lights", `
 // ctx: the page's 2.08 block, plus keyEls() and labels redraw
 export function createLights(ctx) {
   const { $ } = ctx, effects = ctx.BOARD.effects, calm = matchMedia("(prefers-reduced-motion: reduce)");
-  let fx = null, fxFor = null, raf = 0, last = 0, clock = 0, group = "moving", hover = null, colors = null, range = 255, saved = "", watching = false, pressed = 0, typeAt = 0, noise = "", run = 0, idleWas = null;
+  let fx = null, fxFor = null, raf = 0, last = 0, clock = 0, group = "moving", hover = null, colors = null, savedColors = null, range = 255, saved = "", watching = false, pressed = 0, typeAt = 0, noise = "", run = 0, idleWas = null, checkWait = Promise.resolve(), saving = false, checking = false;
   const down = new Set();
   const now = () => ({ effect: effects[+$("eff").value] || "RGB_EFFECT_OFF", hue: +$("hue").value, sat: +$("sat").value, val: +$("val").value, speed: +$("spd").value, range });
   const print = () => JSON.stringify([now(), colors, $("lightidle").value]);
@@ -70,6 +71,17 @@ export function createLights(ctx) {
   $("eff").innerHTML = `<option value="0">Off</option>` + GROUPS.map(([, name, list]) => `<optgroup label="${name}">${Object.keys(list).map((s) => effects.indexOf("RGB_EFFECT_" + s)).filter((i) => i > 0).map((i) => `<option value="${i}">${effectName(effects[i])}</option>`).join("")}</optgroup>`).join("");
   const known = new Set([...$("eff").options].map((o) => +o.value));
   effects.forEach((e, i) => { if (!known.has(i)) $("eff").add(new Option(effectName(e), i)); });
+  for (const id of ["val", "hue", "sat", "spd"]) {
+    const row = $(id).closest(".row");
+    if (row && !row.querySelector(".val")) row.insertAdjacentHTML("beforeend", `<span class="val" id="${id}v"></span>`);
+  }
+  const paintVals = () => {
+    const max = +$("val").max || 255;
+    $("valv").textContent = `${Math.round((100 * +$("val").value) / max)}%`;
+    $("huev").textContent = `${Math.round((+$("hue").value * 360) / 255)}°`;
+    $("satv").textContent = `${Math.round((100 * +$("sat").value) / 255)}%`;
+    $("spdv").textContent = `${Math.round((100 * +$("spd").value) / 255)}%`;
+  };
 
   function drawList() {
     const e = now().effect, opts = [["off", "Off"], ...GROUPS];
@@ -105,6 +117,7 @@ export function createLights(ctx) {
     show("spd", g !== "off" && !["SOLID_COLOR", "CUSTOM"].includes(s));
     $("spdname").textContent = g === "still" ? "Colour spread" : "Speed";
     $("huename").textContent = own ? "Key colour" : "Colour";
+    paintVals();
     const dirty = !!saved && saved !== print();
     $("lightdirty").textContent = dirty ? "Not saved yet" : "";
     paintNoise();
@@ -193,42 +206,64 @@ export function createLights(ctx) {
   function paintNoise(busy = "") {
     const box = $("lightnoise"), g = groupOf(now().effect);
     box.classList.toggle("hidden", !ctx.v208 || g === "off");
+    if (checking && !busy) return;
     if (busy) { box.innerHTML = `<div role="status">${busy}</div><button class="small" id="lncancel">Cancel</button>`; $("lncancel").addEventListener("click", () => { run++; }); return; }
     const bright = +$("val").value >= 0.75 * (+$("val").max || 255) && g !== "still";
     box.innerHTML = `<div>${noise || `<b>Do the lights disturb the keys?</b> ${bright ? "Bright moving lights like these can, on some keyboards." : "These rarely do."} The check takes 6 seconds.`}</div><button class="small" id="lngo">${noise ? "Check again" : "Check it"}</button>`;
     $("lngo").addEventListener("click", () => check().catch((e) => { noise = ""; paintNoise(); ctx.status("The check stopped: " + e.message, "bad"); }));
   }
   async function check() {
-    const my = ++run, kb = ctx.kb, was = await kb.rgb(), want = now();
-    const wait = async (ms, text) => { for (let t = 0; t < ms; t += 100) { if (my !== run || kb !== ctx.kb) return false; if (t % 1000 === 0) paintNoise(`<b>Hands off the keyboard.</b> ${text}`); await new Promise((r) => setTimeout(r, 100)); } return true; };
-    const measure = async (text) => { if (!(await wait(400, text))) return null; await kb.resetKeyStats(); return (await wait(2600, text)) ? (await kb.keyStats()).slice(0, ctx.N) : null; };
-    let dark = null, lit = null;
+    if (saving || checking) return;
+    checking = true;
+    let done;
+    checkWait = new Promise((r) => { done = r; });
     try {
-      await kb.setRgb({ ...was, effect: 0 });
-      dark = await measure("Listening to the keys with the lights off.");
-      if (dark) { await kb.setRgb({ ...want, effect: effects.indexOf(want.effect) }); lit = await measure("Now with these lights on."); }
-    } finally { await kb.setRgb(was).catch(() => {}); }
-    if (!lit) { noise = ""; paintNoise(); return; }
-    const bad = lightNoise(dark, lit), mm = (u) => ctx.toMm(u, ctx.travelUm).toFixed(2);
-    if (!bad.length) noise = `<b class="ok">These lights don't disturb the keys.</b> Every key reads as steadily as with the lights off.`;
-    else {
-      const worst = bad.reduce((a, b) => (b.after > a.after ? b : a)), names = bad.slice(0, 8).map((r) => esc(ctx.keyName(r.k))).join(", ") + (bad.length > 8 ? ` and ${bad.length - 8} more` : "");
-      const still = groupOf(want.effect) === "still";
-      noise = `<b class="warn">These lights make ${bad.length} key${bad.length > 1 ? "s" : ""} less steady: ${names}.</b> The lowest point that is safe for ${esc(ctx.keyName(worst.k))} goes from ${mm(worst.before)} to ${mm(worst.after)} mm. ${still ? "Turn the brightness down" : "Pick a still effect or turn the brightness down"}, then check again.`;
-    }
-    paintNoise();
+      const my = ++run, kb = ctx.kb, was = await kb.rgb(), want = now();
+      const wait = async (ms, text) => { for (let t = 0; t < ms; t += 100) { if (my !== run || kb !== ctx.kb) return false; if (t % 1000 === 0) paintNoise(`<b>Hands off the keyboard.</b> ${text}`); await new Promise((r) => setTimeout(r, 100)); } return true; };
+      const measure = async (text) => { if (!(await wait(400, text))) return null; await kb.resetKeyStats(); return (await wait(2600, text)) ? (await kb.keyStats()).slice(0, ctx.N) : null; };
+      let dark = null, lit = null;
+      try {
+        await kb.setRgb({ ...was, effect: 0 });
+        dark = await measure("Listening to the keys with the lights off.");
+        if (dark) { await kb.setRgb({ ...want, effect: effects.indexOf(want.effect) }); lit = await measure("Now with these lights on."); }
+      } finally { await kb.setRgb(was).catch(() => {}); }
+      checking = false;
+      if (!lit) { noise = ""; paintNoise(); return; }
+      const bad = lightNoise(dark, lit), mm = (u) => ctx.toMm(u, ctx.travelUm).toFixed(2);
+      if (!bad.length) noise = `<b class="ok">These lights don't disturb the keys.</b> Every key reads as steadily as with the lights off.`;
+      else {
+        const worst = bad.reduce((a, b) => (b.after > a.after ? b : a)), names = bad.slice(0, 8).map((r) => esc(ctx.keyName(r.k))).join(", ") + (bad.length > 8 ? ` and ${bad.length - 8} more` : "");
+        const still = groupOf(want.effect) === "still";
+        noise = `<b class="warn">These lights make ${bad.length} key${bad.length > 1 ? "s" : ""} less steady: ${names}.</b> The lowest point that is safe for ${esc(ctx.keyName(worst.k))} goes from ${mm(worst.before)} to ${mm(worst.after)} mm. ${still ? "Turn the brightness down" : "Pick a still effect or turn the brightness down"}, then check again.`;
+      }
+      paintNoise();
+    } finally { checking = false; done(); }
   }
 
   // ---- To and from the keyboard
   $("rgbsave").addEventListener("click", async () => {
+    if (saving) return;
+    saving = true;
+    const btn = $("rgbsave");
+    btn.disabled = true;
     try {
+      run++;
+      await checkWait;
       const c = now();
-      if (colors && c.effect === "RGB_EFFECT_CUSTOM") await ctx.kb.setKeyColors(colors);
+      // Key colours stay on the keyboard even if Save is pressed on another effect
+      if (colors && JSON.stringify(colors) !== JSON.stringify(savedColors)) {
+        await ctx.kb.setKeyColors(colors);
+        savedColors = colors.map((x) => x.slice());
+      }
       await ctx.kb.setRgb({ ...c, effect: effects.indexOf(c.effect) });
       if (idleWas !== null && +$("lightidle").value !== idleWas) { await ctx.kb.setRgbIdle(+$("lightidle").value); idleWas = +$("lightidle").value; }
       saved = print(); paint();
       ctx.status(`Lights saved: ${effectName(c.effect)}.${idleWas ? " Any key wakes them after they go dark." : ""}`, "ok");
     } catch (e) { ctx.status("The lights were not saved: " + e.message, "bad"); }
+    finally {
+      saving = false;
+      btn.disabled = document.body.classList.contains("nolights");
+    }
   });
   $("lightidle").addEventListener("change", paint);
 
@@ -239,10 +274,11 @@ export function createLights(ctx) {
     async show(rgb) {
       $("val").max = rgb.max || 255;
       for (const [id, v] of [["eff", rgb.effect], ["val", rgb.val], ["spd", rgb.speed], ["hue", rgb.hue], ["sat", rgb.sat]]) $(id).value = v;
-      range = rgb.range; noise = ""; colors = null; saved = "";
+      range = rgb.range; noise = ""; colors = null; savedColors = null; saved = "";
       const kb = ctx.kb;
       if (kb && !rgb.none) {
-        colors = await kb.keyColors().then((c) => (c.length >= ctx.N ? c.slice(0, ctx.N) : null)).catch(() => null);
+        colors = await kb.keyColors().then((c) => (c.length >= ctx.N ? c.slice(0, ctx.N).map((x) => x.slice()) : null)).catch(() => null);
+        savedColors = colors ? colors.map((x) => x.slice()) : null;
         const idle = idleWas = await kb.rgbIdle().catch(() => null), sel = $("lightidle");
         sel.closest(".row").classList.toggle("hidden", idle === null);
         if (idle !== null) { if (![...sel.options].some((o) => +o.value === idle)) sel.add(new Option(`${idle} minutes`, idle)); sel.value = idle; }

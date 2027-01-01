@@ -18,6 +18,16 @@ export const MODES = ["Keep their effect", "Go dark", "Light in the layer's colo
 export const modeOf = (raw) => (raw & OPT.LAYER_MODE) / (OPT.LAYER_MODE & -OPT.LAYER_MODE);
 export const modeBits = (m) => (m * (OPT.LAYER_MODE & -OPT.LAYER_MODE)) & OPT.LAYER_MODE;
 
+// Keep the colour the owner picked when it still means the same HSV the
+// keyboard has: 8-bit RGB to HSV and back can move a channel by a few steps
+export function shownHex(current, hsv, max = 255) {
+  if (/^#[0-9a-fA-F]{6}$/.test(current || "")) {
+    const got = hexToHsv(current, max);
+    if (got[0] === hsv[0] && got[1] === hsv[1] && got[2] === hsv[2]) return current.toLowerCase();
+  }
+  return hsvToHex(hsv, max);
+}
+
 // The keyboard keeps hue, saturation, brightness (0-255, brightness up to
 // max); the picker shows the colour as bright as this keyboard goes
 export function hsvToHex([h, s, v], max = 255) {
@@ -110,11 +120,11 @@ export function createStatusLights(ctx) {
       $("stcapson").checked = !(opts & OPT.CAPS_LIGHT_OFF);
       $("stlayeron").checked = !(opts & OPT.LAYER_LIGHT_OFF);
       $("stmode").value = modeOf(opts || 0);
-      if (caps) $("stcaps").value = hsvToHex(caps, lit.max);
+      if (caps) $("stcaps").value = shownHex($("stcaps").value, caps, lit.max);
       const n = layers?.length || 0;
       if ($("stcols").children.length !== n) $("stcols").innerHTML = [...Array(n).keys()].map((i) =>
         `<span class="stcol" data-stshow="${i + 1}"><label for="stlayer${i + 1}">${esc(ctx.layerName(i + 1))}</label><input type="color" id="stlayer${i + 1}" data-stlayer="${i + 1}"></span>`).join("");
-      layers?.forEach((c, i) => { $("stlayer" + (i + 1)).value = hsvToHex(c, lit.max); });
+      layers?.forEach((c, i) => { $("stlayer" + (i + 1)).value = shownHex($("stlayer" + (i + 1)).value, c, lit.max); });
     }
     for (const owner of ["typing", "lights"]) {
       const u = ctx.undoAll.of(owner);
@@ -176,7 +186,11 @@ export function createStatusLights(ctx) {
     const l = +e.target.dataset.stlayer || 0, hsv = hexToHsv(e.target.value, lit.max);
     let was = null;
     const put = (c) => (l ? ctx.kb.setRgbLayer(l, c) : ctx.kb.setRgbCaps(c));
-    change("lights", "", `${l ? ctx.layerName(l) : "Caps Lock"} colour`, async () => { was = l ? await ctx.kb.rgbLayer(l) : await ctx.kb.rgbCaps(); await put(hsv); }, () => put(was));
+    change("lights", "", `${l ? ctx.layerName(l) : "Caps Lock"} colour`, async () => {
+      was = l ? await ctx.kb.rgbLayer(l) : await ctx.kb.rgbCaps();
+      await put(hsv);
+      if (l) layers[l - 1] = hsv; else caps = hsv;
+    }, async () => { await put(was); if (l) layers[l - 1] = was; else caps = was; });
   });
   document.querySelectorAll("[data-stundo]").forEach((b) => b.addEventListener("click", async () => {
     try {
