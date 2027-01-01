@@ -73,8 +73,8 @@ export function createStatusLights(ctx) {
   let opts = null, lit = null, caps = null, layers = null, shown = 0;
   // The hex the owner chose, and a pick that is still waiting to be written.
   // A redraw must not compare that pick with the HSV from before the write.
-  let keptCaps = "", pendingCaps = "", undoCaps = "";
-  let keptLayers = [], pendingLayers = [], undoLayers = [];
+  let keptCaps = "", pendingCaps = "";
+  let keptLayers = [], pendingLayers = [];
   let q = Promise.resolve();
   // Undo waits for writes already queued, and a later change waits for Undo
   let undoWait = Promise.resolve();
@@ -211,8 +211,11 @@ export function createStatusLights(ctx) {
   box.addEventListener("change", (e) => {
     if (e.target.type !== "color") return;
     const l = +e.target.dataset.stlayer || 0, picked = e.target.value.toLowerCase(), hsv = hexToHsv(picked, lit.max);
-    const before = l ? (keptLayers[l - 1] || "") : keptCaps;
-    if (l) { pendingLayers[l - 1] = picked; undoLayers[l - 1] = before; } else { pendingCaps = picked; undoCaps = before; }
+    // A pick still waiting to be written is the shade Undo of the next pick
+    // must restore. Keep that shade with this change: a later pick, including
+    // one whose write fails, must not replace it.
+    const before = l ? (pendingLayers[l - 1] || keptLayers[l - 1] || "") : (pendingCaps || keptCaps);
+    if (l) pendingLayers[l - 1] = picked; else pendingCaps = picked;
     let was = null;
     const put = (c) => (l ? ctx.kb.setRgbLayer(l, c) : ctx.kb.setRgbCaps(c));
     change("lights", "", `${l ? ctx.layerName(l) : "Caps Lock"} colour`, async () => {
@@ -230,7 +233,7 @@ export function createStatusLights(ctx) {
       await put(was);
       // Put back the shade from before this pick. A nearby pick can round to
       // the same HSV, and shownHex would otherwise keep the undone shade.
-      settleColour(l, l ? (undoLayers[l - 1] || "") : undoCaps, was);
+      settleColour(l, before, was);
     });
   });
   document.querySelectorAll("[data-stundo]").forEach((b) => b.addEventListener("click", () => {

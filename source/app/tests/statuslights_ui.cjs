@@ -161,6 +161,29 @@ const file = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
   ok(await until(() => window.__st.capsHsv.join() === "85,255,255"), "Undo waits for the queued Caps colour, then puts green back");
   ok(await until(() => document.querySelector("#stcaps").value === "#00ff00"), "the Caps picker shows green after that Undo");
 
+  await pick("#stcaps", "#00ff00");
+  ok(await until(() => window.__st.capsHsv.join() === "85,255,255" && document.querySelector("#stcaps").value === "#00ff00"), "Caps green before two queued picks");
+  await page.evaluate(() => { window.__holdCmd = 0xe8; window.__heldCmd = 0; });
+  await pick("#stcaps", "#1ee6f0");
+  ok(await until(() => window.__heldCmd === 0xe8), "the first queued Caps colour write is held");
+  await pick("#stcaps", "#0000ff");
+  await page.evaluate(() => { window.__holdCmd = 0; window.__releaseCmd(); });
+  ok(await until(() => window.__st.capsHsv.join() === "170,255,255" && document.querySelector("#stcaps").value === "#0000ff"), "the second queued Caps colour is written");
+  await page.click("#stundo");
+  ok(await until(() => document.querySelector("#stcaps").value === "#1ee6f0"), "Undo of the second queued pick restores the shade that write had just saved");
+
+  await pick("#stcaps", "#1ee6f0");
+  ok(await until(() => document.querySelector("#stcaps").value === "#1ee6f0"), "Caps shade before a failed later pick");
+  await pick("#stcaps", "#00ff00");
+  ok(await until(() => window.__st.capsHsv.join() === "85,255,255" && document.querySelector("#stcaps").value === "#00ff00"), "Caps green before a failed later pick");
+  await page.evaluate(() => { window.__refuse = [0xe8]; });
+  await pick("#stcaps", "#0000ff");
+  ok(await until(() => /Not saved:/.test(document.querySelector("#status").textContent)), "a later Caps colour write can fail");
+  await page.evaluate(() => { window.__refuse = []; });
+  ok(await until(() => document.querySelector("#stcaps").value === "#00ff00"), "the failed pick leaves the saved Caps shade");
+  await page.click("#stundo");
+  ok(await until(() => document.querySelector("#stcaps").value === "#1ee6f0"), "Undo of the earlier Caps colour still restores the shade from before that change");
+
   await tab("board");
   ok(await page.isVisible("#macrow") && await page.isChecked("#macon") && !(await page.isChecked("#cwordon")), "Settings shows the switches as they are (Mac on)");
   ok(/Alt and the Windows key trade places.*Fn \+ \S+ flips it too/.test(await page.textContent("#macnote")), "says what it does: " + await page.textContent("#macnote"));
