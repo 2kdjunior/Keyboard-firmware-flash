@@ -14,6 +14,7 @@
 // Optional, read-only: a board in normal mode is asked which chip it has
 // (Keychron raw HID A7 02, DFU_INFO_GET).
 import { kept, onlyOne, sameChip } from "./safewrite.mjs";
+import { checked } from "./soulparts.mjs";
 import { Dfu, STM32_DFU, describeDump } from "./dfu.mjs";
 import {
   KEYCHRON_VARIANTS, KEYCHRON_RESEARCH, KEYCHRON_8K, KEYCHRON_VID, LEMOKEY_VID, SOUL_KEYCHRON_VERSION,
@@ -175,6 +176,7 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
       else { const r = await fetchFile(v.file); if (r.ok) fw = new Uint8Array(await r.arrayBuffer()); }
     } catch { fw = null; }
     if (fw && !fw.length) fw = null;
+    if (fw) fw = await checked(fw, v.sha256, v.file);
     fwCache.set(v.id, fw);
     return fw;
   }

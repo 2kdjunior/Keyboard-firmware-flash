@@ -39,10 +39,12 @@ export function parseFirmware(bytes, { base = BASE, max = MAX_IMAGE } = {}) {
   const check = be32(b, 14 + len);
   if (check !== ((0x55555555 - sum(image)) >>> 0)) throw new Error("The file is damaged (its check number is wrong).");
   if (len % 4) throw new Error("The firmware image size is not a multiple of 4.");
+  if (len < 512) throw new Error("The firmware image is too small for this keyboard.");
   if (len > max) throw new Error("The firmware image is too big for this keyboard.");
   const sp = image[0] | (image[1] << 8) | (image[2] << 16) | (image[3] << 24);
   const reset = (image[4] | (image[5] << 8) | (image[6] << 16) | (image[7] << 24)) >>> 0;
-  if ((sp >>> 0) < 0x20000000 || (sp >>> 0) > 0x20020000 || reset < base || reset >= base + len)
+  // Same start checks as tools/fwtool68.py: stack in RAM, Thumb reset inside the image.
+  if ((sp >>> 0) < 0x20000000 || (sp >>> 0) > 0x20040000 || !(reset & 1) || (reset & ~1) < base || (reset & ~1) >= base + len)
     throw new Error("The firmware image does not start like a program for this keyboard.");
   return {
     normal: [be16(b, 0), be16(b, 2)], boot: [be16(b, 4), be16(b, 6)],
@@ -144,24 +146,53 @@ export async function writeImage(updater, image, progress = () => {}, wait = sle
 export const updaterReply = (r) => r.length > 0 && r[0] === 0xaa;
 export function hidExchange(device, size = 64, timeoutMs = 2000, { accept = null, log = null } = {}) {
   let waiting = null;
+  let closed = false;
+  let gen = 0;
   const t0 = Date.now();
   const note = (dir, b) => { if (log) log.push(`${String(Date.now() - t0).padStart(7)} ms ${dir} ${hexAll(b)}`); };
-  device.addEventListener("inputreport", (e) => {
+  const onReport = (e) => {
+    if (closed) return;
     const r = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength).slice(0, size);
     const ok = !accept || accept(r);
     note(ok ? "<-" : "<- (skipped)", r);
     if (!waiting || !ok) return;
     const w = waiting; waiting = null;
     w(r);
-  });
-  return async (pkt, ms = timeoutMs) => {
+  };
+  device.addEventListener("inputreport", onReport);
+  const xfer = async (pkt, ms = timeoutMs) => {
+    if (closed) return null;
+    const my = ++gen;
+    let finish;
     const reply = new Promise((resolve) => {
+      finish = resolve;
       waiting = resolve;
-      setTimeout(() => { if (waiting === resolve) { waiting = null; note("-- no answer", new Uint8Array(0)); resolve(null); } }, ms);
+      setTimeout(() => {
+        if (waiting === resolve && gen === my) {
+          waiting = null;
+          note("-- no answer", new Uint8Array(0));
+          resolve(null);
+        }
+      }, ms);
     });
     note("->", pkt);
-    await device.sendReport(0, pkt);
+    try {
+      await device.sendReport(0, pkt);
+    } catch (e) {
+      if (waiting === finish) waiting = null;
+      finish(null);
+      throw e;
+    }
     return reply;
   };
+  // Drop the listener when the write ends, so a later report is not kept
+  // by an exchange that already finished.
+  xfer.close = () => {
+    if (closed) return;
+    closed = true;
+    waiting = null;
+    device.removeEventListener?.("inputreport", onReport);
+  };
+  return xfer;
 }
 export const hexAll = (b) => [...b].map((x) => x.toString(16).padStart(2, "0")).join(" ");

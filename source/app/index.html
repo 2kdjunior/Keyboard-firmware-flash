@@ -520,11 +520,11 @@
 <script type="module">
 import { Keyboard, webHidTransport, toMm, toUnits, USB, SOCD, SOCD_RESULT, KP_APPLY_INTENT, KP_APPLY_DEAD_ZONES, KP_APPLY_ULTRA, AK, DKS, dksBits } from "./protocol.mjs";
 import { showSmall, smallNote, padNote, soulPart, setupNote, LEFT } from "./small.mjs";
-import { partFor } from "./soulparts.mjs";
+import { partFor, checked } from "./soulparts.mjs";
 import { fakeKeyboard } from "./fake.mjs";
 import { retireTournament, GONE_TEXT, STUCK_TEXT } from "./tournoff.mjs";
 import { identify, KEYBOARDS, FIRMWARE, STATUS_TEXT, SOUL_USB, MADLIONS_VID, OTHER_VENDORS, OTHER_BOARDS, KNOWN_VIDS } from "./devices.mjs";
-import { parseFirmware, writeImage, hidExchange, stockToUpdaterPacket, UPDATER_USAGE, STOCK_RAW } from "./flasher.mjs";
+import { parseFirmware, writeImage, hidExchange, updaterReply, stockToUpdaterPacket, UPDATER_USAGE, STOCK_RAW } from "./flasher.mjs";
 import { BOARD } from "./board.js";
 import { createLights } from "./lightsui.mjs";
 import { STOCK_HID, stockExchange, readStock, stockToSoul, looksRight } from "./stock.mjs";
@@ -1828,10 +1828,10 @@ async function install(k, bytes, update = false) {
   if (!bytes && target.status !== "ready") throw new Error("This keyboard needs Soul built for it first: press Build Soul for this keyboard.");
   if (!bytes) {
     const fw = FIRMWARE[target.pid];
-    bytes = desktop ? await desktop.readBundled(fw.file) : new Uint8Array(await (await fetch(fw.file)).arrayBuffer());
+    bytes = await checked(desktop ? await desktop.readBundled(fw.file) : new Uint8Array(await (await fetch(fw.file)).arrayBuffer()), fw.sha256, fw.file);
   }
   const file = parseFirmware(bytes);
-  if (file.normal[0] !== target.vid || file.normal[1] !== target.pid || file.boot[1] !== target.boot)
+  if (file.normal[0] !== target.vid || file.normal[1] !== target.pid || file.boot[0] !== target.vid || file.boot[1] !== target.boot)
     throw new Error(`That file is for a different keyboard (USB ${hex4(file.normal[0])}:${hex4(file.normal[1])}), not the ${target.name}. Nothing was changed.`);
   if (!update && !confirm(`Install firmware ${file.version} on the ${target.name}?\n\n` +
     `Keep the keyboard plugged in until it says it is done (under a minute). ` +
@@ -1880,14 +1880,27 @@ async function install(k, bytes, update = false) {
   if (!up) throw new Error("The keyboard did not switch to update mode. Nothing was written. Unplug it, plug it back in, and try again.");
   rememberSeen([{ ...identify(up.vendorId, up.productId), vendorId: up.vendorId, productId: up.productId, devices: [up] }]);
   if (!up.opened) await up.open();
+  await sleepMs(2000);   // MadLions' own page waits 2 s after it opens the updater
   const before = await hidDevices(), fresh = newcomer(before);   // what is plugged in now is not the keyboard coming back
   onlyOne(before.filter(isUpdater), "in update mode");
-  await writeImage(hidExchange(up), file.image, (f, t) => flashShow(true, `Installing ${file.version}`, f, `${t} ${Math.round(f * 100)}%`));
+  const log = [];
+  const xfer = hidExchange(up, 64, 2000, { accept: updaterReply, log });
+  try {
+    await writeImage(xfer, file.image, (f, t) => flashShow(true, `Installing ${file.version}`, f, `${t} ${Math.round(f * 100)}%`));
+  } catch (e) {
+    const where = await saveUpdaterLog(log, `FAILED: ${e.message}`);
+    throw new Error(e.message + (where ? ` A log of what the keyboard answered is saved in ${where}.` : ""));
+  } finally {
+    xfer.close();
+  }
   try { await up.close(); } catch { /* it restarts */ }
   flashShow(true, `Installing ${file.version}`, 1, "Waiting for the keyboard to start");
+  const wroteSoul = soulImage(file.image);
   const back = await waitFor((d, i, all) => fresh(d, i, all) && (isSoulDev(d) || (d.vendorId === target.vid && d.productId === target.pid)), 15000);
-  justInstalled = !!back && isSoulDev(back);
-  if (update && back && isSoulDev(back)) {
+  const soulBack = !!back && isSoulDev(back);
+  const stockBack = !!back && back.vendorId === target.vid && back.productId === target.pid;
+  justInstalled = wroteSoul && soulBack;
+  if (update && soulBack) {
     kb = null; kbDevice = null;
     flashShow(false);   // before it connects: that sets which buttons work
     await attach(back);
@@ -1896,11 +1909,25 @@ async function install(k, bytes, update = false) {
   }
   busy = false;
   flashShow(false);
-  status(back ? `Done: firmware ${file.version} is on the ${target.name}.` : `Written. If the keyboard does not start by itself, unplug it and plug it back in.`, "ok");
+  if (wroteSoul && soulBack) status(`Done: firmware ${file.version} is on the ${target.name}.`, "ok");
+  else if (!wroteSoul && stockBack) status(`Done: firmware ${file.version} is on the ${target.name}.`, "ok");
+  else if (wroteSoul && stockBack) status(`The write finished, but the ${target.name} started its old firmware, not Soul ${file.version}. Leave it plugged in and install again, or put the stock firmware back.`, "bad");
+  else if (!wroteSoul && soulBack) status(`The write finished, but Soul is still on the ${target.name}. Leave it plugged in and put the stock firmware back again.`, "bad");
+  else status(`Written. If the keyboard does not start by itself, unplug it and plug it back in.`, back ? "bad" : "ok");
   await scan();
-  if (back && back.vendorId === SOUL_USB.vendorId)
+  if (wroteSoul && soulBack)
     attach(back).then(() => { status(`Done: firmware ${file.version} is on the ${target.name}. Its settings are in the pages on the left.`, "ok"); calib.offer("install"); return scan(); }).catch((e) => status(e.message, "bad"));
-  return !!back && isSoulDev(back);
+  return wroteSoul ? soulBack : stockBack;
+}
+// Bundled and built Soul V1 files name themselves. A stock MadLions file does not.
+const soulImage = (image) => {
+  const s = new TextDecoder("latin1").decode(image);
+  return s.includes("Soul 68 HE") || s.includes("Soul V1 HE") || s.includes("SOULBRD1");
+};
+async function saveUpdaterLog(log, why) {
+  const text = [`Soul HE MadLions updater log, ${new Date().toISOString()}`, why, "", ...log].join("\n");
+  if (!desktop?.saveInfo) { console.log(text); return ""; }
+  try { return await desktop.saveInfo(`updater-log-${Date.now()}.txt`, text); } catch { return ""; }
 }
 
 // Keyboard info file: the USB IDs (normal and update mode) and what the
@@ -2030,8 +2057,16 @@ async function backupStock(k) {
   status("Asking MadLions for this keyboard's stock firmware…");
   try {
     const r = await desktop.downloadStock(k.vid, k.boot, k.name, stockMarks(k.pid));
-    for (const f of r.files) { try { showCheck(f.split(/[\\/]/).pop(), await desktop.readSaved(f), `saved in ${r.folder}`); } catch { /* keep going */ } }
-    status(r.files.length ? `Saved ${r.files.length} stock file${r.files.length > 1 ? "s" : ""} in ${r.folder}` : "MadLions' server had no stock file under the names this program tried. Save it from the MadLions updater page instead.", r.files.length ? "ok" : "bad");
+    let mine = 0;
+    for (const f of r.files) {
+      try {
+        const bytes = await desktop.readSaved(f);
+        showCheck(f.split(/[\\/]/).pop(), bytes, `saved in ${r.folder}`);
+        const got = parseFirmware(bytes);
+        if (got.normal[0] === k.vid && got.normal[1] === k.pid) mine++;
+      } catch { /* keep going: a file that is not this keyboard's is not counted */ }
+    }
+    status(mine ? `Saved ${mine} stock file${mine > 1 ? "s" : ""} in ${r.folder}` : r.files.length ? "The file MadLions sent is not this keyboard's stock firmware. Save it from the MadLions updater page instead." : "MadLions' server had no stock file under the names this program tried. Save it from the MadLions updater page instead.", mine ? "ok" : "bad");
   } catch (e) { status("Could not download the stock firmware: " + e.message, "bad"); }
 }
 
@@ -2281,8 +2316,7 @@ async function autoInstall() {
   const { k, pid, read, bytes } = auto;
   const entry = KEYBOARDS.find((x) => x.pid === pid);
   const name = entry.name.replace("MADLIONS ", "");
-  const file = FIRMWARE_V1.file(read.numKeys);
-  const generic = desktop ? await desktop.readBundled(file) : new Uint8Array(await (await fetch(file)).arrayBuffer());
+  const generic = await genericV1(read.numKeys);
   const { block, notes } = blockFromRead(read, BASE_BOARD, name);
   const built = patchFirmware(generic, block);
   if (entry.boot == null) learnBoot(entry, read.ids.boot);
@@ -3067,7 +3101,8 @@ async function updateV1() {
 }
 async function genericV1(numKeys) {
   const file = FIRMWARE_V1.file(numKeys);
-  return desktop ? desktop.readBundled(file) : new Uint8Array(await (await fetch(file)).arrayBuffer());
+  const bytes = desktop ? await desktop.readBundled(file) : new Uint8Array(await (await fetch(file)).arrayBuffer());
+  return checked(bytes, FIRMWARE_V1.sha256[numKeys], file);
 }
 // The file an older program kept for an update that stopped half way: the same
 // board in the Soul of now

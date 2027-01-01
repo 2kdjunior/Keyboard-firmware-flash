@@ -239,11 +239,14 @@ export function createCaseFreeUI(ctx) {
     onlyOne(before.filter(isUp), "in update mode");
     const fresh = newcomer(before);
     let res;
+    const xfer = hidExchange(up, 64, 2000, { accept: updaterReply, log });
     try {
-      res = await writeImage(hidExchange(up, 64, 2000, { accept: updaterReply, log }), image, (f, t) => ctx.flashShow(true, title, f, `${t} ${Math.round(f * 100)}%`), ctx.sleepMs, V2);
+      res = await writeImage(xfer, image, (f, t) => ctx.flashShow(true, title, f, `${t} ${Math.round(f * 100)}%`), ctx.sleepMs, V2);
     } catch (e) {
       const where = await saveUpdaterLog(log, `FAILED: ${e.message}`);
       throw new Error(e.message + (where ? ` A log of what the keyboard answered is saved in ${where}. To send it, drag it into Tell us how it went.` : ""));
+    } finally {
+      xfer.close();
     }
     try { await up.close(); } catch { /* it restarts */ }
     // What came back, and when: the firmware (Soul, or any 373B device that

@@ -16,6 +16,7 @@ import {
   restoreBackup, checkBackupBank, plan, USAGE, RUN,
 } from "./sparklink.mjs";
 import { oneKeyboard } from "./safewrite.mjs";
+import { checked } from "./soulparts.mjs";
 
 const KEY = "soulhe-sparklink-stock";     // { model, vid, pid, board, sha256, knownVersion, b64 }
 const BACKUP = "soulhe-sparklink-backup"; // { board, size, crc, isStock, sameAsStock, at }
@@ -31,7 +32,7 @@ let owner = 0;
 
 // ctx: { kb: () => Soul Keyboard | null, vendor: () => Soul's updater vendor
 // (16 = SparkLink) | 0, status(text, kind), desktop }
-export const SOUL_BUILT_IN = { file: "firmware/hpm/Soul-HPM-SparkLink-v1.22.0.bin", name: "Soul HPM (SparkLink) 1.22.0" };
+export const SOUL_BUILT_IN = { file: "firmware/hpm/Soul-HPM-SparkLink-v1.22.0.bin", name: "Soul HPM (SparkLink) 1.22.0", sha256: "171ba0b6c61fc657a5b1d823926c77911780c576976040106eb2d051ea845222" };
 
 export function createSparkLinkUI(ctx = {}) {
   const box = document.getElementById("sparklinkbox");
@@ -134,7 +135,7 @@ export function createSparkLinkUI(ctx = {}) {
   // 2.24: the program carries the Soul build, so no file has to be found
   async function builtInSoul(st) {
     const dk = ctx.desktop || window.soulDesktop;
-    const bytes = dk?.readBundled ? await dk.readBundled(SOUL_BUILT_IN.file) : new Uint8Array(await (await fetch(SOUL_BUILT_IN.file)).arrayBuffer());
+    const bytes = await checked(dk?.readBundled ? await dk.readBundled(SOUL_BUILT_IN.file) : new Uint8Array(await (await fetch(SOUL_BUILT_IN.file)).arrayBuffer()), SOUL_BUILT_IN.sha256, SOUL_BUILT_IN.file);
     const s = checkSoul(bytes, st?.board ?? null);
     if (!s.ok) throw new Error(s.errors[0]);
     return { name: SOUL_BUILT_IN.name, bytes };

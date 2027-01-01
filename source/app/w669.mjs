@@ -64,7 +64,7 @@ const SOUL_MAGIC = 0x4c554f53;                        // "SOUL"
 
 // The Soul build (made by fw/, keyboard w669-at32; bundled by the lead).
 // setup: the one that finds the keys (devices.mjs FIRMWARE_AT32)
-export const FIRMWARE_W669 = { version: "1.22.0", file: "firmware/soul-at32/Soul-AT32-W669-v1.22.0.bin", setup: "firmware/soul-at32/Soul-AT32-W669-setup-v1.22.0.bin", name: "Soul AT32 (W669)" };
+export const FIRMWARE_W669 = { version: "1.22.0", file: "firmware/soul-at32/Soul-AT32-W669-v1.22.0.bin", setup: "firmware/soul-at32/Soul-AT32-W669-setup-v1.22.0.bin", sha256: "ba8a93737dd198bceb377eb565d1684f2af0d02d1260894de8f4c59c9376207a", setupSha256: "a446ad8db4271b941803542a81f030a5e22ac253329f665cb08e6e89895d8584", name: "Soul AT32 (W669)" };
 
 // Stock files a public project checked on a real keyboard: "MODEL VERSION" -> length, sha256
 // (levifrsn63/win68he-re webui/src/flash.ts: its stock restore of the WIN 68 HE)
