@@ -8,7 +8,7 @@ too: **WootingKb/wooting-rgb-sdk** (b969abe, 2026-12-04) and **wooting-analog-sd
 The Wootility firmware API (`wootility.io`) is **blocked by this container's proxy** (HTTP 403), so
 no stock file was opened here. Anything marked **[guess]** is an inference, not a published fact.
 
-This builds on `soul68/docs/research/case-free-install.md` (Wooting rows at lines 152-171) and
+This builds on `docs/research/case-free-install.md` (Wooting rows at lines 152-171) and
 `docs/OTHER-BRANDS.md`. Those docs are confirmed below, with these corrections:
 
 - 60HE+ flashing is **proven on hardware by wooting-spoof**, even though openwoot still calls its

@@ -2,7 +2,7 @@
 
 Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE and the
 Attack Shark X68 HE. **No firmware from 3.0 to 3.3 is known to have run right on a real keyboard yet**,
-and every other keyboard in the list is untried. What changed and how it was checked: `CHANGES-3.0.md`, `CHANGES-3.2.0.md`, `CHANGES-3.3.md`. The rest of
+and every other keyboard in the list is untried. What changed and how it was checked: `CHANGES-3.0.md`, `CHANGES-3.2.0.md`, `CHANGES-3.3.md`, `CHANGES-4.0.md`, `CHANGES-4.1.md`. The rest of
 this page is about the first keyboard, the MAD68 HE Limited: what was checked and what was not.
 
 ## 3.2.0: only pretend keyboards

@@ -5,7 +5,7 @@ This page is the honest scoreboard. It lists every Hall effect, magnetic and TMR
 on sale in 2024 to 2026 that we could find, says how far Soul is with each one, and what
 is still missing.
 
-Last full pass: 2026-12-27 (Soul HE 3.0). The list itself lives in `tools/he_coverage.csv`.
+Last full pass: 2026-12-27 (Soul HE 3.0). The list was updated on 2026-12-29 for Soul HE 4.1: the MCHOSE Ace 68 Turbo 8K is case shut (beta). The list itself lives in `tools/he_coverage.csv`.
 The tables at the bottom of this page, and the list people search in Soul HE
 (`app/kblist.mjs`), are made from it.
 
@@ -97,8 +97,9 @@ Kept (safety):
 - The maker's bootloader is never written. The update mode must have exactly the expected ID.
 - WCH CH32V boards: the chip's ROM loader can't read stock back, so a full stock file comes
   first (L).
-- XS117 SparkLink boards, MCHOSE Ace 60 and N32H boards, RY6602 / ry6609: the way into update
-  mode or the exact chip was never seen on a real one, so no fixed route (L).
+- XS117 SparkLink boards, MCHOSE Ace 60, the other N32H boards, RY6602 / ry6609: the way into update
+  mode or the exact chip was never seen on a real one, so no fixed route (L). Luminkey Magger60 HE
+  and MCHOSE Ace 68 Turbo 8K are case shut (A).
 - Signed, scrambled and read-out locked keyboards are refused. Razer is never sent anything.
 - A keyboard is only offered an install on a USB ID that is on record. An unknown product of a
   listed brand, a mouse or a wireless receiver gets none (`app/tests/near_miss_check.mjs`).
@@ -555,9 +556,10 @@ Signed or scrambled updates, several chips, an 8-bit chip, no way back, or a chi
   in both, none disagree.
 - Settings protocols: OpenMAD (GPL-3.0) for MadLions, RoadSobriety (GPL-3.0-or-later) for
   DrunkDeer, sharkfin for RongYuan, OpenAula for AULA.
-- Earlier research: `research/any-keyboard-2026-12-16/`, `any-keyboard-r2/` (other-brands.md,
-  attackshark-rongyuan.md, bytech-w669.md, steelseries-pulsar-razer.md), `any-keyboard-r3/`,
-  `any-keyboard-r4/`.
+- Earlier research in this repository: `research/any-keyboard/`, `research/any-keyboard-r2/`
+  (other-brands.md, attackshark-rongyuan.md, bytech-w669.md, steelseries-pulsar-razer.md),
+  `research/any-keyboard-r3/`, and `research/any-keyboard-r5/`. The older folders
+  `any-keyboard-2026-12-16/` and `any-keyboard-r4/` are not in this repository.
 - Web, December 2026: [PC Gamer best Hall effect keyboards](https://www.pcgamer.com/au/hardware/gaming-keyboards/best-hall-effect-keyboards/),
   [GamesRadar 2026 outlook](https://www.gamesradar.com/hardware/gaming-keyboards/2025-may-have-been-the-year-the-hall-effect-keyboard-went-mainstream-but-2026-will-be-the-year-it-flourishes),
   [Tech Insider 2026 list](https://tech-insider.org/best-hall-effect-keyboards-2026/),

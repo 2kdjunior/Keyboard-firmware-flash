@@ -22,7 +22,7 @@ the same key finder screens.
 | Keyboard | USB IDs | Chip | Way in | Build |
 |---|---|---|---|---|
 | ATK68 V2 "ARBITER" | 373B:105E, 10C2 (boot 373B:2029) | CH32V305/307 (one public mod repo says so) | ROM ISP, open the case | `soul-ch32v` |
-| MadLions "Fire" class: FIRE68 family, NANO68 / Pro / Plus / Ultra, MAD68 R (Fire), MAD 68 Pro R | see the research note `any-keyboard-r2/madlions.md` | WCH RISC-V, confirmed for MAD 68 Pro R and NANO68 Pro (HallJoy); CH32V30x class [likely] | ROM ISP, open the case; maker's bootloader at 0 (see "The way back") | `soul-ch32v` |
+| MadLions "Fire" class: FIRE68 family, NANO68 / Pro / Plus / Ultra, MAD68 R (Fire), MAD 68 Pro R | see the research note `research/any-keyboard-r2/madlions.md` | WCH RISC-V, confirmed for MAD 68 Pro R and NANO68 Pro (HallJoy); CH32V30x class [likely] | ROM ISP, open the case; maker's bootloader at 0 (see "The way back") | `soul-ch32v` |
 | MCHOSE group A (11 boards: Jet 75 I/II, Zero75X, Ace 68 I/Pro/Air II, Ace 60 Pro, Ace 60X I/II, Mix 87 I) | 41E4:2103 ... 2126, 3837:3002 | WCH RISC-V, app at 0x5000 | ROM ISP, open the case; maker's bootloader at 0 (see "The way back") | `soul-ch32v` |
 | AULA WIN 60/68 HE PRO/MAX (XSYD) | 1CA2:1901/1902 (boot 1C4F:EE88) | "XS105 / SI2828C", CH32V30x layout [guess] | ROM ISP only if it really is a CH32V | `soul-ch32v` |
 | Royal Kludge HE (C61 / C68 / C84 / C87 / C96 / C98 HE, X87, M75 HE) | 1CA2:1601-161B (boot 1C4F:EE88, the XSYD loader, from RK's own web driver) | same loader as the AULA WIN HE PRO/MAX; chip [guess] | as XSYD; RK's stock file kept first (no read-back) | `soul-ch32v-xsyd` [if the chip is confirmed] |
@@ -44,7 +44,7 @@ Not done: CH32V20x and CH32F20x (the Arm twin). See "Other WCH chips" below.
 
 Build them with the xPack RISC-V GCC on the PATH:
 
-    python3 build.py -k soul-ch32v --deps /home/claude/deps
+    python3 build.py -k soul-ch32v --deps ~/deps
 
 The output is `build/<kb>/<kb>.bin` and `build/<kb>/<kb>.json` (see "Image layout").
 
@@ -272,7 +272,6 @@ Everything on a real chip. In particular:
   option-byte layout), OpenAula (Apache-2.0, XSYD facts).
 - USB: TinyUSB 0.20 WCH drivers (MIT), both compiled side by side
   (`fw/src/hardware/ch32v30x/usb_dual.c`).
-- Board facts: the project research notes (outside this repository, in the handover folder
-  `madlions-68he/research/`): `any-keyboard-2026-12-16/chip-families.md` sections 3-4,
-  `any-keyboard-r2/madlions.md`, `any-keyboard-r2/other-brands.md`, and
-  `any-keyboard-r3/ch32v.md` (this port's write-up).
+- Board facts in this repository: `research/any-keyboard/chip-families.md` sections 3-4,
+  `research/any-keyboard-r2/madlions.md`, and `research/any-keyboard-r2/other-brands.md`.
+  The round-3 CH32V write-up (`any-keyboard-r3/ch32v.md`) is not in this repository.

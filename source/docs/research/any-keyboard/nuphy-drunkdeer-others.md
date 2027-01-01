@@ -198,7 +198,7 @@ case-free route". Verified on 2026-12-16 against open-air75he at commit 53a5af8 
 - Royal Kludge C96 HE review (web driver drive.rkgaming.com, 8 kHz): https://www.hlplanet.com/?p=7538
 - Redragon K617M teardown (no chip named):
   https://gadgetoid.com/2025/11/03/redragon-fizz-black-k617m-60-hall-effect-mechanical-keyboard
-- Existing Soul notes: soul68/docs/OTHER-BRANDS.md, CASE-FREE.md, AT32-KEY-FINDER.md,
+- Existing Soul notes: docs/OTHER-BRANDS.md, CASE-FREE.md, AT32-KEY-FINDER.md,
   research/others.md, research/case-free-install.md, research/aula.md, research/attackshark.md
 
 Not reachable from this container: drunkdeer-antler.com, drive.rkgaming.com, cdn.atk.pro,

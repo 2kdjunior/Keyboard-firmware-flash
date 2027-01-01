@@ -534,7 +534,7 @@ Not done in the prototype:
 
 - Soul: `docs/AT32-KEY-FINDER.md`, `fw/include/soul_at32.h`, `fw/src/soul_at32.c`,
   `app/at32finder.mjs`, `app/boardread.mjs`, `fw/keyboards/soul-at32/tests/*`
-- Round 1: `research/any-keyboard-2026-12-16/universal-route.md` (§1.2-1.4, §5),
+- Round 1: `research/any-keyboard/universal-route.md` (§1.2-1.4, §5),
   `keychron.md`, `nuphy-drunkdeer-others.md`, `wooting.md`; branches `port-f401`,
   `b3-fw-nuphy` (`spi_adc_scan.c`), `b3-fw-wooting` (`keyboards/wooting-80he/config.h`)
 - openwoot: https://github.com/Mewski/openwoot, `docs/hardware.md` "Sensor scan", "Lessons
