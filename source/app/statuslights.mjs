@@ -211,15 +211,15 @@ export function createStatusLights(ctx) {
   box.addEventListener("change", (e) => {
     if (e.target.type !== "color") return;
     const l = +e.target.dataset.stlayer || 0, picked = e.target.value.toLowerCase(), hsv = hexToHsv(picked, lit.max);
-    // A pick still waiting to be written is the shade Undo of the next pick
-    // must restore. Keep that shade with this change: a later pick, including
-    // one whose write fails, must not replace it.
-    const before = l ? (pendingLayers[l - 1] || keptLayers[l - 1] || "") : (pendingCaps || keptCaps);
+    // Keep the Undo shade with this change, taken from the shade that is
+    // saved when this write runs. A pick still waiting ahead of it is the
+    // right Undo target only if that earlier write lands and stays.
     if (l) pendingLayers[l - 1] = picked; else pendingCaps = picked;
-    let was = null;
+    let was = null, before = "";
     const put = (c) => (l ? ctx.kb.setRgbLayer(l, c) : ctx.kb.setRgbCaps(c));
     change("lights", "", `${l ? ctx.layerName(l) : "Caps Lock"} colour`, async () => {
       try {
+        before = l ? (keptLayers[l - 1] || "") : keptCaps;
         was = l ? await ctx.kb.rgbLayer(l) : await ctx.kb.rgbCaps();
         await put(hsv);
         // A refresh can drop `layers` while the write is in flight

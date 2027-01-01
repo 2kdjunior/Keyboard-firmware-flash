@@ -14,7 +14,7 @@ const file = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
   // window.__st: the pretend keyboard's memory; __refuse: commands it refuses
   await page.route("**/fake.mjs", (r) => r.fulfill({ contentType: "text/javascript", body: file("fake.mjs")
     .replace("transport.typed = typed;", "transport.typed = typed; globalThis.__st = st;")
-    .replace("switch (id) {", "if ((globalThis.__refuse || []).includes(id)) return refuse(); if (id === 0xeb && globalThis.__refuseLayerReads > 0) { globalThis.__refuseLayerReads--; return refuse(); } if (id === 0xe8) globalThis.__capsSets = (globalThis.__capsSets || 0) + 1; if (id === 0xec) globalThis.__layerSets = (globalThis.__layerSets || 0) + 1; switch (id) {")
+    .replace("switch (id) {", "if ((globalThis.__refuse || []).includes(id)) return refuse(); if (globalThis.__refuseOnce === id) { globalThis.__refuseOnce = 0; return refuse(); } if (id === 0xeb && globalThis.__refuseLayerReads > 0) { globalThis.__refuseLayerReads--; return refuse(); } if (id === 0xe8) globalThis.__capsSets = (globalThis.__capsSets || 0) + 1; if (id === 0xec) globalThis.__layerSets = (globalThis.__layerSets || 0) + 1; switch (id) {")
     .replace("  return transport;\n}", `  const send = transport;
   const wrapped = async (out) => {
     if (globalThis.__holdCmd === out[0]) {
@@ -183,6 +183,31 @@ const file = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
   ok(await until(() => document.querySelector("#stcaps").value === "#00ff00"), "the failed pick leaves the saved Caps shade");
   await page.click("#stundo");
   ok(await until(() => document.querySelector("#stcaps").value === "#1ee6f0"), "Undo of the earlier Caps colour still restores the shade from before that change");
+
+  const beforeFailSets = await page.evaluate(() => window.__capsSets || 0);
+  await pick("#stcaps", "#1ee6f0");
+  ok(await until((n) => (window.__capsSets || 0) > n && window.__st.capsHsv.join() === "130,223,240" && document.querySelector("#stcaps").value === "#1ee6f0", beforeFailSets), "Caps shade before a queued pick whose write fails");
+  await page.evaluate(() => { window.__holdCmd = 0xe8; window.__heldCmd = 0; });
+  await pick("#stcaps", "#00ff00");
+  ok(await until(() => window.__heldCmd === 0xe8), "the Caps colour write that will fail is held");
+  await pick("#stcaps", "#0000ff");
+  await page.evaluate(() => { window.__refuseOnce = 0xe8; window.__holdCmd = 0; window.__releaseCmd(); });
+  ok(await until(() => window.__st.capsHsv.join() === "170,255,255" && document.querySelector("#stcaps").value === "#0000ff"), "the later Caps colour is written after the earlier write fails");
+  await page.click("#stundo");
+  ok(await until(() => document.querySelector("#stcaps").value === "#1ee6f0"), "Undo of that later Caps colour restores the shade that stayed saved");
+
+  const beforeUndoSets = await page.evaluate(() => window.__capsSets || 0);
+  await pick("#stcaps", "#1ee6f0");
+  ok(await until((n) => (window.__capsSets || 0) > n && window.__st.capsHsv.join() === "130,223,240" && document.querySelector("#stcaps").value === "#1ee6f0", beforeUndoSets), "Caps shade before Undo runs ahead of a later pick");
+  await page.evaluate(() => { window.__holdCmd = 0xe8; window.__heldCmd = 0; });
+  await pick("#stcaps", "#00ff00");
+  ok(await until(() => window.__heldCmd === 0xe8), "the Caps colour Undo will revert is held");
+  await page.click("#stundo");
+  await pick("#stcaps", "#0000ff");
+  await page.evaluate(() => { window.__holdCmd = 0; window.__releaseCmd(); });
+  ok(await until(() => window.__st.capsHsv.join() === "170,255,255" && document.querySelector("#stcaps").value === "#0000ff"), "the later Caps colour is written after Undo puts the earlier colour back");
+  await page.click("#stundo");
+  ok(await until(() => document.querySelector("#stcaps").value === "#1ee6f0"), "Undo of that later Caps colour restores the shade Undo left saved");
 
   await tab("board");
   ok(await page.isVisible("#macrow") && await page.isChecked("#macon") && !(await page.isChecked("#cwordon")), "Settings shows the switches as they are (Mac on)");
