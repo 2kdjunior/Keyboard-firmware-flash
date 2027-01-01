@@ -52,6 +52,12 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   for (const k of [16, 17, 18, 31]) await page.locator("#kb .k").nth(k).click();
   await page.waitForFunction(() => document.querySelectorAll("#travelbox canvas").length === 4);
   ok(true, "travel graph: one plot per picked key (Q W E A)");
+  await page.locator("#kb .k").nth(32).click();
+  await page.waitForFunction(() => /Showing 4 of 5 picked keys/.test(document.querySelector("#travelbox")?.innerText || ""));
+  ok(await page.$$eval("#travelbox canvas", (cs) => cs.length) === 4, "a fifth key: still four plots, and the line says 4 of 5");
+  await page.locator("#kb .k").nth(32).click();
+  await page.waitForFunction(() => !/Showing 4 of/.test(document.querySelector("#travelbox")?.innerText || ""));
+  ok(await page.$$eval("#travelbox canvas", (cs) => cs.length) === 4, "the fifth key taken off: the count goes back");
   // the live view starts by itself on this page
   await page.waitForFunction(() => document.querySelector("#livebtn").textContent === "Pause live view");
   await page.waitForFunction(() => /[1-9] (near miss|brush)/.test(document.querySelector("#travelbox").innerText), null, { timeout: 30000 });
@@ -118,6 +124,14 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok(!(await page.$("#gppanel")), "Close closes it too");
   await game(page, "valorant");
   ok(!/\blegal\b|undetectable/.test(all), "never says legal or undetectable");
+  await page.focus("#ap"); await page.keyboard.press("ArrowRight");
+  await page.waitForFunction(() => document.querySelector("#savebar").classList.contains("dirty"));
+  await page.click('[data-gp="valorant"]');
+  await statusIs(page, /Save or discard the Actuation change first/);
+  ok(await page.evaluate(() => document.querySelector("#savebar").classList.contains("dirty")), "a game setup waits: the Actuation change is still there");
+  await page.click("#discard");
+  await page.waitForFunction(() => !document.querySelector("#savebar").classList.contains("dirty"));
+  await game(page, "valorant");
   await page.click('[data-gp="valorant"]');
   await statusIs(page, /Valorant setup on profile 1: .*Lowest point mode on.*neighbour guard on\.$/);
   let onnow = await onNow(page);

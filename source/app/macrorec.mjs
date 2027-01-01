@@ -1,7 +1,7 @@
 // Macros for "Two jobs on one key" (keyjobs.mjs): what you typed, with your
 // own times, as the keyboard's macro steps (128 a profile, shared by every
 // macro and double tap on it; fw/src/advanced_keys.c advanced_key_macro).
-import { AK, MACRO, MACRO_NODE_SIZE, NO_NODE, NUM_MACRO_NODES, encodeNode, decodeNode, decodeAk } from "./protocol.mjs";
+import { AK, MACRO, MACRO_DELAY_MAX, MACRO_NODE_SIZE, NO_NODE, NUM_MACRO_NODES, encodeNode, decodeNode, decodeAk } from "./protocol.mjs";
 import { keycodeOf } from "./keycode.mjs";
 
 export const GAP_MAX = 2000;  // a longer pause while recording is cut to this
@@ -35,13 +35,28 @@ export function createRecorder(names) {
 // The same steps, a fixed time apart
 export const evenly = (steps, ms = FAST_MS) => steps.map((s, i) => ({ ...s, ms: i < steps.length - 1 ? ms : 0 }));
 export const lengthMs = (steps) => steps.reduce((t, s) => t + s.ms, 0);
-// Take out a press and the release that belongs to it
+// Take out a press and the release that belongs to it. The wait those steps
+// held goes onto the step before, so the keys that stay keep their times.
+// One step can wait at most MACRO_DELAY_MAX: a longer combined wait is cut
+// here, so the form shows the same time the keyboard will keep.
 export function without(steps, i) {
   const s = steps[i];
+  if (!s) return steps.map((x) => ({ ...x }));
   let j = -1;
   if (s.down) j = steps.findIndex((x, n) => n > i && x.kc === s.kc && !x.down);
   else for (let n = i - 1; n >= 0; n--) if (steps[n].kc === s.kc && steps[n].down) { j = n; break; }
-  const out = steps.filter((_, n) => n !== i && n !== j);
+  const drop = new Set([i, j].filter((n) => n >= 0));
+  const out = [];
+  let carry = 0;
+  for (let n = 0; n < steps.length; n++) {
+    if (drop.has(n)) { carry += steps[n].ms; continue; }
+    if (out.length && carry) {
+      const prev = out[out.length - 1];
+      out[out.length - 1] = { ...prev, ms: Math.min(MACRO_DELAY_MAX, prev.ms + carry) };
+      carry = 0;
+    }
+    out.push({ ...steps[n] });
+  }
   if (out.length) out[out.length - 1] = { ...out[out.length - 1], ms: 0 };
   return out;
 }

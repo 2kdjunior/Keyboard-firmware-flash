@@ -73,12 +73,13 @@ export function createRemap(ctx) {
     $("kmpress").disabled = !ctx.kb;
     $("kmpress").setAttribute("aria-pressed", on);
     $("kmpress").textContent = on ? "Stop" : "Change by pressing";
+    $("kmpress").title = on ? "Hold Esc for a second to stop" : "";
     bar.classList.toggle("asking", on);
     if (!ctx.kb) { bar.innerHTML = ""; return; }
     if (on) {
       bar.innerHTML = picked.length === 1
-        ? `<span>Now press what <b>${esc(plain(picked[0]))}</b> should be. Fn, media and mouse keys: click them below.</span>`
-        : `<span><b>Press the key you want to change</b>, or click it on the picture.</span>`;
+        ? `<span>Now press what <b>${esc(plain(picked[0]))}</b> should be. Fn, media and mouse keys: click them below. Hold Esc for a second to stop.</span>`
+        : `<span><b>Press the key you want to change</b>, or click it on the picture. Hold Esc for a second to stop.</span>`;
       return;
     }
     if (picked.length === 1) {
@@ -90,7 +91,7 @@ export function createRemap(ctx) {
     } else if (ch.length) {
       bar.innerHTML = `<span>Changed here:</span><span class="rmchips">${ch.slice(0, 12).map((c) =>
         `<button class="small" data-rmback="${c.key}" title="Put ${esc(plain(c.key))} back to ${esc(text(c.was))}"><b>${esc(plain(c.key))}</b> → ${esc(text(c.now))} <span aria-hidden="true">×</span><span class="sr">, put back</span></button>`).join("")}</span>${ch.length > 12 ? `<span>and ${ch.length - 12} more</span>` : ""}`;
-    } else bar.innerHTML = `<span>Every key here is as it came.</span>`;
+    } else bar.innerHTML = `<span>Every key here is as it came. A change is written at once.</span>`;
     bar.querySelectorAll("[data-rmback]").forEach((b) => b.addEventListener("click", () => {
       const k = +b.dataset.rmback, was = def(L)[k];
       ctx.setKeys([[k, was]], `${plain(k)} is back to ${text(was)}.`);

@@ -54,6 +54,19 @@ export function editNumbers(fields, o) {
     val.tabIndex = 0;
     val.setAttribute("role", "button");
     val.title = "Click to type. The arrow keys and the mouse wheel change it too.";
+    const fieldName = () => (slider.labels?.[0]?.textContent || "").replace(/\s+/g, " ").trim() || "Number";
+    const nameBtn = () => {
+      if (val.querySelector("input")) return;
+      const shown = val.textContent.replace(/\s+/g, " ").trim();
+      val.setAttribute("aria-label", shown ? `${fieldName()}, ${shown}` : fieldName());
+    };
+    nameBtn();
+    if (typeof MutationObserver === "function") {
+      const watch = new MutationObserver(nameBtn);
+      watch.observe(val, { childList: true, characterData: true, subtree: true });
+      // Press mode and Rapid Trigger split rename the label and can leave the number as it is
+      if (slider.labels?.[0]) watch.observe(slider.labels[0], { childList: true, characterData: true, subtree: true });
+    }
     const edit = (first = "") => {
       if (slider.disabled || val.querySelector("input")) return;
       const box = document.createElement("input"), was = val.textContent;

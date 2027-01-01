@@ -58,26 +58,52 @@ export async function readPcKeys(names, keyboard = globalThis.navigator?.keyboar
 // Keys named in a sentence, for this PC: pcText("W A S D") is "Z Q S D" on AZERTY
 export const pcText = (t) => t.replace(/\b[A-Z]\b/g, (c) => pcLetters.get(c) || c);
 
+// Hold Esc this long to give the keys back (the same wait as Pick by pressing).
+export const ESC_HOLD_MS = 900;
+
 // Every key press while `on` goes to the callbacks and nowhere else (a Space
 // would press the focused button). AltGr: Windows sends a Ctrl press with it
 // that nobody made; it is left out. onLost: the window lost the keyboard.
+// Esc is held back until it is let go: a short press is a key like any other,
+// a hold of ESC_HOLD_MS stops (onLost) and is not delivered, so a keyboard
+// user can leave Change by pressing and the macro recorder.
 export function catchKeys({ onDown, onUp, onLost }) {
   let ctrl = null; // a left Ctrl press that may be AltGr's
   const give = (e) => { ctrl = null; onDown?.(e.code, e.timeStamp); };
   const eat = (e) => { e.preventDefault(); e.stopPropagation(); };
-  let fakeCtrl = false;
+  let fakeCtrl = false, esc = null; // esc: { e, t, held, given } while Esc is down
+  // Another key while Esc is still down: Esc was a press, not a hold to stop
+  const flushEsc = () => {
+    if (!esc || esc.held || esc.given) return;
+    clearTimeout(esc.t); esc.given = true; give(esc.e);
+  };
   const down = (e) => {
     eat(e);
     if (e.repeat) return;
+    if (e.code !== "Escape") flushEsc();
     if (ctrl) {
       if (e.code === "AltRight" && e.timeStamp - ctrl.e.timeStamp < 3) { clearTimeout(ctrl.t); ctrl = null; fakeCtrl = true; }
       else { clearTimeout(ctrl.t); give(ctrl.e); }
     }
     if (e.code === "ControlLeft") { const keep = { code: e.code, timeStamp: e.timeStamp }; ctrl = { e: keep, t: setTimeout(() => give(keep), 12) }; return; }
+    if (e.code === "Escape") {
+      const keep = { code: e.code, timeStamp: e.timeStamp };
+      esc = { e: keep, held: false, given: false, t: setTimeout(() => { if (!esc) return; esc.held = true; onLost?.(); }, ESC_HOLD_MS) };
+      return;
+    }
     give(e);
   };
   const up = (e) => {
     eat(e);
+    if (e.code === "Escape" && esc) {
+      clearTimeout(esc.t);
+      const held = esc.held, given = esc.given, keep = esc.e;
+      esc = null;
+      if (held) return;
+      if (!given) give(keep);
+      onUp?.(e.code, e.timeStamp);
+      return;
+    }
     if (e.code === "ControlLeft" && fakeCtrl) { fakeCtrl = false; return; }
     if (ctrl) { clearTimeout(ctrl.t); give(ctrl.e); }
     onUp?.(e.code, e.timeStamp);
@@ -87,6 +113,7 @@ export function catchKeys({ onDown, onUp, onLost }) {
   window.addEventListener("blur", lost);
   return () => {
     if (ctrl) clearTimeout(ctrl.t);
+    if (esc) clearTimeout(esc.t);
     window.removeEventListener("keydown", down, true); window.removeEventListener("keyup", up, true); window.removeEventListener("keypress", eat, true);
     window.removeEventListener("blur", lost);
   };

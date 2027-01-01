@@ -141,7 +141,20 @@ export function createPolling(ctx) {
       return refresh();
     }
     ctx.setBusy(false);
-    await ctx.reconnect();
+    // reconnect() (connectSoul) returns without throwing when the keyboard does
+    // not show up, so a missing keyboard is not a thrown error
+    let why = "";
+    try {
+      await ctx.reconnect();
+      const back = ctx.getKb();
+      if (!back) why = "it did not show up";
+      else await readPollInfo(back);
+    } catch (e) { why = e.message; }
+    if (why) {
+      ctx.status(`The polling rate was saved, but the keyboard did not come back: ${why}`, "bad");
+      await refresh().catch(() => {});
+      return;
+    }
     if (rate === LANES_RATE && (await readLanes(ctx.getKb()))?.setting === 2)
       return ctx.status("Your PC didn't accept 16,000 Hz. The keyboard is back at 8,000 Hz.", "bad");
     ctx.status(`The keyboard is back at ${rate.toLocaleString("en-US")} Hz.`, "ok");

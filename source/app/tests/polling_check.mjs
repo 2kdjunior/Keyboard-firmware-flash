@@ -107,5 +107,61 @@ ok(!/Most of that/.test(readsLine(8000, 8000)), "a scan as fast as the polling: 
   ok(rateFromOptions(options) === 4000 && (options & 16), `a rate change keeps the Windows key lock turned on meanwhile (${options.toString(16)})`);
 }
 
+// reconnect() can return without the keyboard, the way the page does when it
+// does not show up. That is not "back at the new rate", and the controls come on again.
+{
+  const { createPolling } = await import("../polling.mjs");
+  const el = () => ({ classList: { toggle() {}, add() {}, remove() {} }, dataset: {}, addEventListener() {}, value: "4000", textContent: "", innerHTML: "", disabled: false });
+  const els = {};
+  const $ = (id) => (els[id] ||= el());
+  let options = 0x0004, live = true;
+  const tx = async (o) => { const r = new Uint8Array(64); r[0] = o[0];
+    if (o[0] === 0xd8) { r[3] = 2; r[40] = 2; r[41] = 8; r[42] = 100; }
+    else if (o[0] === 9) { r[1] = options & 255; r[2] = options >> 8; }
+    else if (o[0] === 10) options = o[1] | (o[2] << 8);
+    else r[0] = 255;
+    return r; };
+  const kb = new Keyboard(tx), said = [];
+  const p = createPolling({
+    $, status: (t, c) => said.push([t, c]), getKb: () => (live ? kb : null), setBusy() {},
+    reconnect: async () => { live = false; }, hidGone: async () => {},
+  });
+  await p.refresh();
+  $("pollrate").value = "4000";
+  await p.apply();
+  ok(rateFromOptions(options) === 4000, "the rate is saved even if the keyboard does not come back");
+  ok(said.some(([t, c]) => c === "bad" && /saved, but the keyboard did not come back/.test(t) && !/back at/.test(t)),
+    "and the page does not say it is back: " + said.map(([t]) => t).join(" | "));
+  ok($("pollsave").disabled === true && $("pollrate").disabled === true, "with no keyboard the rate controls stay off");
+}
+
+{
+  const { createPolling } = await import("../polling.mjs");
+  const el = () => ({ classList: { toggle() {}, add() {}, remove() {} }, dataset: {}, addEventListener() {}, value: "4000", textContent: "", innerHTML: "", disabled: false });
+  const els = {};
+  const $ = (id) => (els[id] ||= el());
+  let options = 0x0004, dead = false;
+  const tx = async (o) => {
+    if (dead) throw new Error("The keyboard did not answer");
+    const r = new Uint8Array(64); r[0] = o[0];
+    if (o[0] === 0xd8) { r[3] = 2; r[40] = 2; r[41] = 8; r[42] = 100; }
+    else if (o[0] === 9) { r[1] = options & 255; r[2] = options >> 8; }
+    else if (o[0] === 10) options = o[1] | (o[2] << 8);
+    else r[0] = 255;
+    return r;
+  };
+  const kb = new Keyboard(tx), said = [];
+  const p = createPolling({
+    $, status: (t, c) => said.push([t, c]), getKb: () => kb, setBusy() {},
+    reconnect: async () => { dead = true; }, hidGone: async () => {},
+  });
+  await p.refresh();
+  $("pollrate").disabled = false;
+  $("pollrate").value = "2000";
+  await p.apply();
+  ok(said.some(([t, c]) => c === "bad" && /did not come back/.test(t) && !/back at 2/.test(t)),
+    "a keyboard that does not answer after reconnect is not called back: " + said.map(([t]) => t).join(" | "));
+}
+
 console.log(`${checks} checks, ${fails} failed`);
 process.exit(fails ? 1 : 0);

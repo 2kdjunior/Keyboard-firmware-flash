@@ -80,8 +80,10 @@ export function createUndo(ctx) {
       const s = u.of(owner);
       if (!s) return null;
       await (s.back ? s.back() : putAll(ctx.kb, s));
-      if (last === s) last = older.pop() || null;
       if (reload) await reload();
+      // Keep Undo if the page could not read the keyboard again: the settings
+      // are back, and pressing Undo again writes the same snapshot.
+      if (last === s) last = older.pop() || null;
       tell();
       return s;
     }),

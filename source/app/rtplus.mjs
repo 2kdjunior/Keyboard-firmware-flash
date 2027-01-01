@@ -105,7 +105,7 @@ export function createRtPlus(ctx) {
     if (!box) return;
     const on = !!(ctx.kb && ctx.rtPlus);
     box.classList.toggle("hidden", !on); optRow.classList.toggle("hidden", !on);
-    if (!on) { shown = null; return; }
+    if (!on) { shown = null; stop(); return; }
     opt.checked = floorOnly;
     const keys = ctx.picked(), slots = ctx.rtPlusSlots;
     const g = rtPlusGate({ keys, all: all(), has, rt: ctx.rtOn, plain, checked: sw.checked, slots, name: ctx.keyName });
