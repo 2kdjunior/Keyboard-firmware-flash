@@ -64,7 +64,7 @@ export function mountAddKb(el, env = {}) {
   const eng = env.engine || createEngine({ mods: env.mods, hid, usb, wait: env.wait });
   const ms = { ...MS, ...env.ms };
   let page = env.page || {};
-  const S = { screen: "", facts: null, key: null, ways: [], way: null, learned: null, learnResult: null, list: [], hits: new Set(), run: 0 };
+  const S = { screen: "", facts: null, key: null, ways: [], way: null, learned: null, learnResult: null, list: [], hits: new Set(), run: 0, choice: 0 };
 
   if (!document.getElementById("akb-style")) { const s = document.createElement("style"); s.id = "akb-style"; s.textContent = CSS; document.head.append(s); }
   el.classList.add("akb-host");
@@ -107,15 +107,20 @@ export function mountAddKb(el, env = {}) {
   async function choose(f) {
     // Picked from the list under its updater's USB number, while another one like it is plugged in
     const h = st.get(`soulhe-addkb-half-${f.key}`);
-    if (h && h.key !== f.key && st.learned(h.key)?.template) return void run(() => takeUp(h));
-    S.facts = factsFor(f); S.key = f.key; S.learned = st.learned(f.key);
-    if (S.facts.copy?.from === "learned" && !(await st.stock(S.key))) S.facts = { ...S.facts, copy: null };
+    if (h && h.key !== f.key && st.learned(h.key)?.template) { run(() => takeUp(h)); return true; }
+    // Checking a learned copy waits. A newer look, or a newer choice, must win.
+    const mine = ++S.choice, seen = S.run;
+    let facts = factsFor(f);
+    if (facts.copy?.from === "learned" && !(await st.stock(f.key))) facts = { ...facts, copy: null };
+    if (mine !== S.choice || seen !== S.run) return false;
+    S.facts = facts; S.key = f.key; S.learned = st.learned(f.key);
     S.ways = waysFor(S.facts); S.info = describe(S.facts);
     S.way = bestWay(S.ways);
     const p = st.progress(f.key);
     S.began = p?.way && S.ways.some((w) => w.id === p.way && w.go) ? p : null;
     if (S.began) S.way = S.ways.find((w) => w.id === p.way);
     go(S.ways[0].id === "soul" ? "start" : S.ways.some((w) => w.id === "never") ? "never" : "found");
+    return true;
   }
   const rethink = () => { S.facts = factsFor(S.facts); S.ways = waysFor(S.facts); };
 
@@ -133,7 +138,7 @@ export function mountAddKb(el, env = {}) {
     return true;
   }
   async function takeUp(h) {
-    await choose({ key: h.key, vid: h.vid, pid: h.pid, name: h.name, collections: [], listed: false });
+    if (!await choose({ key: h.key, vid: h.vid, pid: h.pid, name: h.name, collections: [], listed: false })) return;
     S.way = S.ways.find((w) => w.id === "learned") || S.way;
     await goOn(h);
   }
@@ -364,11 +369,22 @@ export function mountAddKb(el, env = {}) {
         ready(box) {
           useBox(S.way.box, driven ? $(".akb-in") : box);
           page.scan?.();
-          const next = async () => { if (await saved()) { go("install"); return true; } return false; };
+          const next = async () => {
+            if (S.screen !== "save" || !(await saved()) || S.screen !== "save") return false;
+            go("install");
+            return true;
+          };
           if (!driven) { if (!S.stay) saved().then((c) => { if (c) next(); }); tick = setInterval(next, ms.tick); return; }
+          // drive() needs a yes or no now. The copy check finishes later, so the button stays usable until then.
+          let looking = false, held = false;
           drive(S.way.box, ["ask", "save"], { ask: "Check which model it is", save: "Save my stock firmware", file: "Choose the stock firmware file" }, {
             lead: { ask: "Soul HE has to know which model it is first. It only asks, nothing is changed.", file: "Pick the maker's firmware file for this keyboard. Soul HE keeps it, so you can put it back later." }, onSaved() {
-            if (next()) return true;
+            if (held) return true;
+            if (!looking) {
+              looking = true;
+              next().then((yes) => { looking = false; held = yes; }).catch(() => { looking = false; });
+            }
+            if (held) return true;
             // Nothing to save here first (it is part of the install), or just saved to the Documents folder
             const quiet = !isFlashing() && !host.button(S.way.box, "ask");
             if (quiet && host.button(S.way.box, "install") && (!host.button(S.way.box, "save") || (S.pressed === "save" && S.statusOk))) { go("install"); return true; }
