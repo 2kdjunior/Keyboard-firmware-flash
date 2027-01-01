@@ -30,8 +30,10 @@ export function stockExchange(device, timeoutMs = 1500) {
   return async (pkt) => {
     // The reply repeats the question: the table, and for a bulk read the place in it.
     // Matching only the first bytes let a late answer from the last place through.
+    // The dead-band reply puts the bottom dead band in bytes 5 and 6, so those
+    // bytes are not an echo of the request and must not be matched.
     const match = (r) => r[0] === 0xff || (pkt[0] === 0x12 ? r[0] === 0x12 && r[1] === pkt[1] && r[2] === pkt[2]
-      : pkt[1] === CH ? r[0] === pkt[0] && r[1] === CH && r[2] === pkt[2] && r[5] === pkt[5] && r[6] === pkt[6]
+      : pkt[1] === CH ? r[0] === pkt[0] && r[1] === CH && r[2] === pkt[2] && (pkt[2] === SUB.DEAD_BAND || (r[5] === pkt[5] && r[6] === pkt[6]))
       : r[0] === pkt[0] && (pkt[0] !== 0x02 || r[1] === pkt[1]));
     const reply = new Promise((resolve) => {
       waiting = { resolve, match };

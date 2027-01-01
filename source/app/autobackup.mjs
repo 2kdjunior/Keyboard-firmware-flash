@@ -30,7 +30,7 @@ export function readName(name) {
 // the plain ones and the "before ..." ones counted apart
 export function tooMany(names, n = 6) {
   const by = new Map();
-  for (const f of names.map(readName).filter(Boolean).sort((a, b) => b.at - a.at)) { const k = f.tag + (f.why === "auto"); by.set(k, [...(by.get(k) || []), f.name]); }
+  for (const f of names.map(readName).filter(Boolean).sort((a, b) => b.at - a.at || b.name.localeCompare(a.name))) { const k = f.tag + (f.why === "auto"); by.set(k, [...(by.get(k) || []), f.name]); }
   return [...by.values()].flatMap((l) => l.slice(n));
 }
 
@@ -46,9 +46,10 @@ export function untouched(o, caps) {
 // Soul's own lights and options, as a factory reset puts them back
 const factoryLights = (o) => {
   const r = o.light?.rgb;
-  return !r || (r.effect === 13 && r.hue === 0 && r.sat === 255 && r.val === 210 && r.speed === 70);
+  return !!(r && r.effect === 13 && r.hue === 0 && r.sat === 255 && r.val === 210 && r.speed === 70);
 };
-export const canRememberFactory = (o, caps) => untouched(o, caps) && factoryLights(o) && (o.options == null || o.options === 4);
+const factoryWhole = (o) => !!(o && o.light?.rgb && o.options != null);
+export const canRememberFactory = (o, caps) => factoryWhole(o) && untouched(o, caps) && factoryLights(o) && o.options === 4;
 
 // Commands that change something kept in a backup. Some read and write with
 // the same number: those only when the byte after the profile says write.
@@ -71,8 +72,13 @@ function localFiles(storage) {   // no program around the page
       catch (e) {
         const drop = tooMany([...names(), n], KEEP_PAGE);
         if (!drop.length) throw e;
+        const held = drop.map((old) => [old, storage.getItem(LOCAL + old)]);
         for (const old of drop) storage.removeItem(LOCAL + old);
-        storage.setItem(LOCAL + n, t);
+        try { storage.setItem(LOCAL + n, t); }
+        catch (e2) {
+          for (const [old, text] of held) if (text != null) try { storage.setItem(LOCAL + old, text); } catch { /* still no room */ }
+          throw e2;
+        }
       }
       prune(KEEP_PAGE);
       return n;
@@ -116,9 +122,11 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
     throw new Error("A copy from this second is already kept.");
   }
   // One copy now. Answers its name, or null when nothing changed since the last
-  async function keepNow(why, now = null) {
+  async function keepNow(why) {
     const id = ctx.kbId, kb = ctx.kb, meta = metaOf();
-    const o = now || await collectKeyboard(kb, caps());
+    // Always read the keyboard here. A capture taken before this copy was
+    // queued can already be older than a copy that finished while it waited.
+    const o = await collectKeyboard(kb, caps());
     if (kb !== ctx.kb || id !== ctx.kbId) throw new Error("The keyboard was unplugged.");
     const text = toJson(o, meta), was = why === "auto" && (lastId === id ? last : (await newest())?.data);
     const next = fromJson(text), name = was && sameSettings(was, next) ? null : await unusedName(meta.board, id, why);
@@ -130,8 +138,8 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
     if (name || back) onChange();
     return name;
   }
-  function keep(why, now = null) {
-    const run = chain.then(() => keepNow(why, now), () => keepNow(why, now));
+  function keep(why) {
+    const run = chain.then(() => keepNow(why), () => keepNow(why));
     chain = run.then(() => {}, () => {});
     return run;
   }
@@ -183,18 +191,21 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
           // with Soul's own lights, so a later lights-only or options-only
           // reset can still ask. Asking just because the last copy differs
           // would offer to undo a change you just made.
-          if (!readFactory() && canRememberFactory(now, capsNow)) writeFactory(now);
+          const hadSnap = readFactory();
+          // A first read can miss the lights or the options. Keep that from
+          // standing as the factory look: a later complete factory read replaces it.
+          if (canRememberFactory(now, capsNow) && (!hadSnap || !factoryWhole(hadSnap))) writeFactory(now);
           const snap = readFactory();
           // With a remembered factory look, ask only when the keyboard matches
           // it. Without one, ask only when the keyboard is at that factory look
           // now: a lights-only reset still asks, and a change you just made does not.
-          const clean = snap ? untouched(now, capsNow) && sameSettings(now, snap) : canRememberFactory(now, capsNow);
+          const clean = factoryWhole(snap) ? untouched(now, capsNow) && sameSettings(now, snap) : canRememberFactory(now, capsNow);
           if (clean && had && !sameSettings(had.data, now) && had.data.keys === ctx.N) {
             $("backtext").textContent = `This keyboard is back at its defaults. Your settings from ${when(had.file.at).replace("Today", "today")} are kept. Put them back?`;
             $("backbar").classList.remove("hidden"); $("backgo").dataset.name = had.file.name;
             return;   // no copy of the defaults until you answer, so the question comes back after a re-plug
           }
-          await keep("auto", now);
+          await keep("auto");
         } catch (e) { if (kb === ctx.kb) trouble(e, (ms) => { this.t = setTimeout(() => this.connect(), ms); }); }
       }, first);
     },
