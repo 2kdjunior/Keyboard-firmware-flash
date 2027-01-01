@@ -611,7 +611,8 @@ export class Keyboard {
   }
 
   // Rapid Trigger + (4.0, command 0xBF; older firmware refuses it). One
-  // answer: how many keys can have it at once, the options (RTP_OPT), and up
+  // answer: how many keys can have it at once, the options (RTP_OPT), whether
+  // the pressure part also works on a stiff floor (hasStiff, 4.1), and up
   // to 3 rows from slot `first` on, each what one key has learned
   // (decodeRtpRow). Free slots are left out.
   async rtPlus(first = 0) { return rtpReply(await this.cmd(CMD.RTP, 0, first), first); }
@@ -620,20 +621,22 @@ export class Keyboard {
     let a = await this.rtPlus(0);
     const rows = [...a.rows];
     for (let s = a.perPage; s < a.slots; s += a.perPage) { a = await this.rtPlus(s); rows.push(...a.rows); }
-    return { slots: a.slots, options: a.options, floorOnly: a.floorOnly, rows };
+    return { slots: a.slots, options: a.options, floorOnly: a.floorOnly, hasStiff: a.hasStiff, rows };
   }
-  // One key: { slots, options, floorOnly, row } with row null when the key has
-  // no slot (not flagged, no Rapid Trigger + yet, or no room). slot: where it
-  // was last time, so one answer is enough when it is still there
+  // One key: { slots, options, floorOnly, hasStiff, row } with row null when
+  // the key has no slot (not flagged, no Rapid Trigger + yet, or no room).
+  // slot: where it was last time, so one answer is enough when it is still there
   async rtPlusKey(key, slot = -1) {
     let a = slot >= 0 ? await this.rtPlus(slot) : null, row = a?.rows.find((r) => r.key === key);
     if (!row) { a = await this.rtPlusAll(); row = a.rows.find((r) => r.key === key); }
-    return { slots: a.slots, options: a.options, floorOnly: a.floorOnly, row: row || null };
+    return { slots: a.slots, options: a.options, floorOnly: a.floorOnly, hasStiff: a.hasStiff, row: row || null };
   }
   // Forget what a key has learned (no key: every key). It starts learning again.
   async rtPlusForget(key = 255) { return rtpReply(await this.cmd(CMD.RTP, 1, key), 0); }
-  // The options byte, saved on the keyboard (RTP_OPT; any other bit is refused)
-  async setRtPlusOptions(options) { return rtpReply(await this.cmd(CMD.RTP, 2, options), 0); }
+  // The options byte, saved on the keyboard (RTP_OPT; any other bit is
+  // refused). Bit 7 is the keyboard's to say and never goes back to it: an
+  // answer's `options` is without it, and it is taken off here once more
+  async setRtPlusOptions(options) { return rtpReply(await this.cmd(CMD.RTP, 2, options & ~RTP_HAS_STIFF & 255), 0); }
 
   async keymap(profile, layer) {
     const all = [];
@@ -840,9 +843,26 @@ export function encodeSoulKey(k) {
 // (core/soul_rtp.h); a change there must be made here too.
 export const RTP_ROW = 18, RTP_ROWS = 3;
 export const RTP_OPT = { FLOOR_ONLY: 1 };          // bit 0: off the floor only (the pressure part never lets go)
+// Bit 7 of the options byte in an answer (4.1, SOUL_RTP_HAS_STIFF): this
+// firmware has the pressure part on a stiff floor too. Read only: it is not an
+// option, it is never saved and never sent (a set with it is refused). 4.0,
+// and a 4.1 file built without it (SOUL_RTP_STIFF 0), leave it clear
+export const RTP_HAS_STIFF = 0x80;
 export const RTP_SEATS_MIN = 4, RTP_SPREAD_MAX = 12; // the off-the-floor part works from here
 export const RTP_SCORE_ON = 12, RTP_SCORE_MAX = 24;  // the pressure part switches itself on at this score
+// A floor that gives at least RTP_SQUASH_MIN times the key's noise (the noise
+// taken as RTP_NOISE_MIN..MAX sixteenths of a count) is read by the share of
+// the squash that has gone. One that gives less is "stiff", from
+// RTP_SEATS_STIFF let-gos on
 export const RTP_SEATS_STIFF = 16, RTP_SQUASH_MIN = 6, RTP_NOISE_MIN = 8, RTP_NOISE_MAX = 32;
+// 4.1, a stiff floor: read by the smallest change the key itself shows to be
+// no accident, in the last moment before the key rises. `sway` is how far the
+// mean of the last few levels wanders under the held level in a hold (1/64 of
+// a count), taken as at least RTP_SWAY_MIN; a new key starts with
+// RTP_SWAY_FIRST. A let-go is RTP_STIFF_MEAN / 32 of sway x (8 + step) in
+// that mean, or RTP_STIFF_FAST / 32 of it in one level (in sixteenths of a
+// count)
+export const RTP_SWAY_MIN = 15, RTP_SWAY_FIRST = 64, RTP_STIFF_FAST = 11, RTP_STIFF_MEAN = 5;
 export const RTP_STEP_SHARE = [50, 56, 62, 69, 75, 81]; // % of the squash that must be gone, by step
 export const RTP_STATE = { IDLE: 0, LANDING: 1, HELD: 2, CHECKING: 3, OFF_FLOOR: 4 };
 // One 18-byte row: the start of the firmware's rtp_slot_t as it is, little
@@ -850,27 +870,37 @@ export const RTP_STATE = { IDLE: 0, LANDING: 1, HELD: 2, CHECKING: 3, OFF_FLOOR:
 //   seat    level = counts x16 (0: not learned yet); seatCounts in counts
 //   spread  half counts          squash  counts
 //   noise   sixteenths of a count  lead  quarter ms (leadMs in ms)
+//   sway    1/64 of a count: how far the mean of the last few levels
+//           wanders in a hold on a stiff floor, a long and exact mean
+//           (byte 15; 4.1, always 0 on 4.0)
 export function decodeRtpRow(b, slot = 0) {
   if (!b || b.length < RTP_ROW || !b[14]) return null;
   const seat = b[0] | (b[1] << 8);
   const row = {
     slot, key: b[14] - 1, seat, seatCounts: seat / 16, spread: b[2], squash: b[3], noise: b[4], lead: b[5], leadMs: b[5] / 4,
     score: b[6], step: b[7], seats: b[8], flags: b[9], on: !!(b[9] & 1), clean: b[10], odd: b[11], wrongs: b[12],
-    trim: (b[13] << 24) >> 24, state: b[16], bits: b[17],
+    trim: (b[13] << 24) >> 24, sway: b[15], state: b[16], bits: b[17],
     // now: pressed by the usual rules, let go by Rapid Trigger + at this moment
     pressed: !!(b[17] & 1), letGo: !!(b[17] & 16),
+    // 4.1: this press's pressure call was made the stiff floor's way
+    stiffCall: !!(b[17] & 32),
   };
   row.floorWorks = rtpFloorWorks(row); row.stiff = rtpStiff(row);
   return row;
 }
 // The off-the-floor part is at work: enough seats, and they agree
 export const rtpFloorWorks = (r) => r.seats >= RTP_SEATS_MIN && r.spread <= RTP_SPREAD_MAX;
-// The floor gives too little for the pressure part (rtp_stiff() in core/soul_rtp.h)
+// The floor gives little (rtp_stiff() in core/soul_rtp.h). On 4.0, and on a
+// 4.1 file built without the stiff floor's way, the pressure part never lets
+// go on such a key. With it (an answer's hasStiff) the key has the pressure
+// part too, for a smaller gain
 export function rtpStiff(r) {
   const q = Math.max(RTP_NOISE_MIN, Math.min(RTP_NOISE_MAX, r.noise));
   return r.seats >= RTP_SEATS_STIFF && r.squash * 16 < RTP_SQUASH_MIN * q + r.spread * 16;
 }
-// A whole 0xBF answer. first: the slot its first row is (0 after forget / set)
+// A whole 0xBF answer. first: the slot its first row is (0 after forget / set).
+// options: what is saved and may be set again (bit 7 is not one of them).
+// hasStiff: bit 7, the pressure part works on a stiff floor too (4.1)
 export function rtpReply(r, first = 0) {
   const slots = r[1], len = r[3];
   if (len < RTP_ROW || 4 + len > r.length) throw new Error("The keyboard's Rapid Trigger + answer is not one this program knows. Update the program.");
@@ -879,7 +909,7 @@ export function rtpReply(r, first = 0) {
     const row = decodeRtpRow(r.subarray(4 + n * len, 4 + n * len + RTP_ROW), first + n);
     if (row) rows.push(row);
   }
-  return { slots, options: r[2], floorOnly: !!(r[2] & RTP_OPT.FLOOR_ONLY), perPage, rows };
+  return { slots, options: r[2] & ~RTP_HAS_STIFF, floorOnly: !!(r[2] & RTP_OPT.FLOOR_ONLY), hasStiff: !!(r[2] & RTP_HAS_STIFF), perPage, rows };
 }
 
 // WebHID transport (browser only)

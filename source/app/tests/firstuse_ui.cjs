@@ -43,7 +43,8 @@ const ok = (c, m, more = "") => { console.log((c ? "ok   " : "FAIL ") + m + (c ?
   const stock = (p, who, o = {}) => p.evaluate(([w, x]) => { (window.__d ??= {})[w] = window.__t.stock(w, x); }, [who, o]);
   const unplug = (p, who) => p.evaluate((w) => window.__t.remove(window.__d[w]), who);
   const soul = async (p, serial = A, who = "S") => { await p.evaluate(async ([w, s]) => { (window.__d ??= {})[w] = await window.__t.soul(s); }, [who, serial]); await p.waitForFunction(() => document.body.classList.contains("connected")); await p.waitForTimeout(500); };
-  const scr = (p, id) => p.waitForSelector(`#addkb .akb[data-screen="${id}"]`);
+  // (ms: an install comes before this screen. The pretend one takes about 12 s, a little more with every block the firmware grows by)
+  const scr = (p, id, ms) => p.waitForSelector(`#addkb .akb[data-screen="${id}"]`, ms ? { timeout: ms } : undefined);
   const txt = (p) => p.evaluate(() => document.querySelector("#addkb").innerText.replace(/\s+/g, " "));
   const says = (p, re, sel = "#addkb", ms = 8000) => p.waitForFunction(([r, s]) => new RegExp(r).test(document.querySelector(s).innerText.replace(/\s+/g, " ")), [re.source, sel], { timeout: ms }).then(() => true, () => false);
   const main = (p) => p.click("#addkb .akb-go:not([disabled])");
@@ -68,7 +69,7 @@ const ok = (c, m, more = "") => { console.log((c ? "ok   " : "FAIL ") + m + (c ?
     await p.evaluate(() => window.__t.cutAfter(60)); await main(p);
     ok(await says(p, /went away before it was done. Plug it back in, then press Install Soul again/, "#addkb", 30000), "cable out in the middle: says what to do", await txt(p));
     ok(!/Failed to|sendReport/.test(await p.innerText("body")), "no word of the browser's own");
-    await p.waitForSelector("#addkb .akb-go[disabled]"); await p.evaluate(() => window.__t.waiting()); await main(p); await scr(p, "keys"); await p.waitForTimeout(1500);
+    await p.waitForSelector("#addkb .akb-go[disabled]"); await p.evaluate(() => window.__t.waiting()); await main(p); await scr(p, "keys", 40000); await p.waitForTimeout(1500);
     ok((await primaries(p)).join() === "All my keys work", "installed: one thing to do", (await primaries(p)).join());
     await main(p); await scr(p, "done"); await main(p); await p.waitForTimeout(400);
     ok(await p.isVisible("#importbox") && !(await p.isVisible("#addkb")), "then the maker's settings that wait to be brought across");
@@ -106,7 +107,7 @@ const ok = (c, m, more = "") => { console.log((c ? "ok   " : "FAIL ") + m + (c ?
     await p.click("#addkb .ghost:has-text('Not now')"); ok(!(await p.isVisible("#addkb")) && await p.isVisible("#devs"), "Not now: back to Firmware");
     await p.click("#devbtn"); await p.click("#addother"); await stock(p, "A", { serial: B }); await scr(p, "found");
     await main(p); await scr(p, "save"); await p.waitForTimeout(1200); ok(await p.$('.akb[data-screen="save"]') && /MAD68 HE Limited/.test(await txt(p)), "the other one is added while this one stays plugged in");
-    await main(p); await scr(p, "install"); await p.waitForTimeout(900); await main(p); await scr(p, "keys"); await p.waitForFunction((s) => document.querySelector("#devname").title === `Chip ID ${s}`, B).catch(() => {});
+    await main(p); await scr(p, "install"); await p.waitForTimeout(900); await main(p); await scr(p, "keys", 40000); await p.waitForFunction((s) => document.querySelector("#devname").title === `Chip ID ${s}`, B).catch(() => {});
     ok((await p.getAttribute("#devname", "title")) === `Chip ID ${B}`, "and Soul on the other one is what the last step checks", await p.getAttribute("#devname", "title"));
     await main(p); await scr(p, "done"); await main(p); await p.waitForTimeout(300); await p.click("#importlater"); ok(await p.isVisible("#firstrun .stepline"), "Not now to the old settings: straight on to the first steps");
     await p.context().close();

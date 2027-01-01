@@ -144,6 +144,11 @@ and no page changes.
   page itself is 16 px higher than the window with a key picked and the switch off, 39 px with the
   one line under it, 61 px when that line needs two (a key whose let-gos were taken back, a stiff
   floor). Without Rapid Trigger + it is 0, and 36 px while something is not saved yet.
+- **Pretend 4.1, a key whose floor gives little:** its line has one sentence more
+  (`docs/CHANGES-4.1.md`), so it needs three lines, 21 px more than two, and four (42 px more) when
+  let-gos were taken back as well. The longest one still ends inside the window, at 796 of 860 px,
+  and inside its box (`tests/rtplus_ui.cjs`). The Pressure check's words for a stiff floor are other
+  ones there, in the same places.
 
 ## Checked
 

@@ -43,7 +43,9 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1300, height: 900 }, acceptDownloads: true });
   const page = await open(context);
-  ok(/2\.18/.test(await page.textContent("#devfw")), "pretend keyboard says firmware 2.18");
+  // (the pretend keyboard as it comes has the firmware this program carries: FAKE_DEFAULT_FW in fake.mjs goes with tools/fwversions.py)
+  const carried = (await import("../devices.mjs")).FIRMWARE[0x105c].version;
+  ok(new RegExp(`Soul firmware ${carried.replace(".", "\\.")}(\\D|$)`).test(await page.textContent("#devfw")), `pretend keyboard says the firmware this program carries, ${carried}: ` + (await page.textContent("#devfw")).trim());
 
   // Travel graph
   await tab(page, "live");

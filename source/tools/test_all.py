@@ -146,7 +146,9 @@ BOARDS = [("mad68he-limited", 296, 68, 15), ("keychron-q1he-ansi", 444, 81, 16),
           ("soul-ch32v", 252, 64, 8), ("wooting-80he", 218, 84, 14), ("wooting-60he-plus", 310, 61, 14)]
 KEYCHRON_ONE = "keychron-q1he-ansi"
 # Rapid Trigger + on the compiled image, in the chip's own emulator (fw/tests/rtp/check_rtp_emu.py BUILD):
-# a finger taps for 20 s of keyboard, which takes 5 to 60 minutes. (mad68he-limited and the soul-at32
+# a finger taps for 50 s of keyboard (20 s until 4.1, whose floors that give too little take the rest:
+# two and a half times as long as then; 8 to 21 minutes on the four quickest, soul-ch32v, keychron-q1he-ansi,
+# soul-any-gd32f303-small and soul-hpm). (mad68he-limited and the soul-at32
 # boards have tests of their own; soul-any-at32f405: no emulator runs its scan, commands only.
 # Not here: soul-any-n32g43x and soul-any-at32f405-small, which have no room for it ("SOUL_RTP": 0 in
 # their keyboard.json, INFO [30] = 0))
@@ -360,7 +362,7 @@ def find_tests() -> list[Test]:
             add(t)
     for kb in RTP:
         add(Test(f"{kb}/rtp", "slow", ["python3", "fw/tests/rtp/check_rtp_emu.py", kb], "fw/tests/rtp/check_rtp_emu.py",
-                 builds=[kb], needs=["py:unicorn"], tree=True, timeout=7200))
+                 builds=[kb], needs=["py:unicorn"], tree=True, timeout=18000))
     # (Soul V1: its emulator has no clock, so the commands only; its images need a board's block first)
     add(Test("soul-v1/rtp", "emu", ["sh", "-c",
              'node app/tests/autobuild_prep.mjs "$TMPDIR/cases" build "$0" "$1" && '

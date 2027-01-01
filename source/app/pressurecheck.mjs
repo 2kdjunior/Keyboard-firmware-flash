@@ -21,6 +21,13 @@
 // also works on Soul firmware from before 4.0: a keyboard can be checked
 // before it is updated.
 //
+// 4.1: a floor that gives less than that is no longer the end of the pressure
+// part. Firmware that says so (ctx.rtPlusStiff: bit 7 of the options byte in
+// the 0xBF answer, which rtplus.mjs has read) reads such a key by the last
+// moment before it rises, for a smaller gain, and the "firm" and "stiff"
+// verdicts say that. On every other firmware (4.0, a 4.1 file built without
+// it, anything older) they say what they said in 4.0.
+//
 // This program is free software: you can redistribute it and/or modify it under
 // the terms of the GNU General Public License as published by the Free Software
 // Foundation, either version 3 of the License, or (at your option) any later
@@ -65,9 +72,20 @@ export const VERDICTS = {
   stiff: "This key's floor is too stiff: only the off-the-floor part will help",
   again: "The light hold pushed harder than the normal one, so this says nothing. Check this key again",
 };
+// The same on a keyboard whose pressure part works on a stiff floor too (4.1)
+export const VERDICTS_STIFF_TOO = {
+  ...VERDICTS,
+  firm: "The pressure part should work on this key with a firm hold. With your normal hold it can still read the last moment before the key rises, but the gain will be small",
+  stiff: "This key's floor is stiff. The pressure part can still read the last moment before the key rises, but the gain will be small",
+};
+// In a few words, for the line in the list of checks
+const SHORT = { well: "gives plenty", works: "gives enough", firm: "only with a firm hold", stiff: "too stiff", again: "check again" };
+const SHORT_STIFF_TOO = { ...SHORT, firm: "enough with a firm hold", stiff: "stiff (a small gain)" };
 const n1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
-// One key's verdict as a sentence, and its numbers
-export const pressureWords = (r, name) => `${name}: ${VERDICTS[r.verdict]}.`;
+// One key's verdict as a sentence, and its numbers. stiffToo: the keyboard's
+// pressure part works on a stiff floor too
+export const pressureWords = (r, name, stiffToo = false) => `${name}: ${(stiffToo ? VERDICTS_STIFF_TOO : VERDICTS)[r.verdict]}.`;
+export const pressureShort = (r, name, stiffToo = false) => `${name}: ${(stiffToo ? SHORT_STIFF_TOO : SHORT)[r.verdict]}`;
 export const pressureNumbers = (r) => `Normal hold ${n1(r.squash)}, hard hold ${n1(r.firm)} counts past the light hold. The reading wanders ${n1(r.noise)}, so it needs ${n1(r.need)}.`;
 
 addStyle("f40-pressure", `
@@ -90,6 +108,8 @@ export function createPressureCheck(ctx) {
   const hand = () => (ctx.pretend ? ctx.kb?.tx?.hand || null : null);
   const finger = () => globalThis.pretendFinger || {};
   const FORCE = { light: 0, normal: 1, hard: 2.2 };
+  // This keyboard's pressure part works on a stiff floor too (4.1)
+  const stiffToo = () => !!ctx.rtPlusStiff;
 
   // The keys to check: up to four picked on Actuation, else A and D
   function keysToCheck() {
@@ -106,12 +126,14 @@ export function createPressureCheck(ctx) {
     const ks = result.keys;
     if (!ks.length) return { ok: false, text: "No key was held, so nothing was measured." };
     const good = ks.filter((x) => x.verdict === "well" || x.verdict === "works"), all = good.length === ks.length;
-    return { ok: all, text: all ? `Enough for the pressure part on ${and(ks.map((x) => name(x.k)))}.` : ks.map((x) => `${name(x.k)}: ${{ well: "gives plenty", works: "gives enough", firm: "only with a firm hold", stiff: "too stiff", again: "check again" }[x.verdict]}`).join(", ") + "." };
+    return { ok: all, text: all ? `Enough for the pressure part on ${and(ks.map((x) => name(x.k)))}.` : ks.map((x) => pressureShort(x, name(x.k), stiffToo())).join(", ") + "." };
   }
+  // (a stiff floor is red where the pressure part cannot work on it, yellow where it can for a small gain)
   const CLS = { well: "ok", works: "ok", firm: "some", stiff: "bad", again: "part" };
+  const cls = (x) => (x.verdict === "stiff" && stiffToo() ? "some" : CLS[x.verdict]);
   function picture() {
     if (ctx.page() !== "check") return;
-    ctx.mark(state === "result" ? (k) => { const x = result.keys.find((r) => r.k === k); return x ? { cls: CLS[x.verdict], text: String(Math.round(x.squash)), title: `${pressureWords(x, name(k))} ${pressureNumbers(x)}` } : {}; }
+    ctx.mark(state === "result" ? (k) => { const x = result.keys.find((r) => r.k === k); return x ? { cls: cls(x), text: String(Math.round(x.squash)), title: `${pressureWords(x, name(k), stiffToo())} ${pressureNumbers(x)}` } : {}; }
       : step ? (k) => ({ cls: k === step.k ? "ask" : "" }) : null, "pressure");
   }
 
@@ -124,7 +146,7 @@ export function createPressureCheck(ctx) {
       box.innerHTML = `<div class="lrow"><div><b>How much does the floor under a key give? <button class="q" type="button" popovertarget="h-floor" aria-label="How the pressure check works" aria-expanded="false">?</button></b>
           <small>${v ? `<span class="${v.ok ? "ok" : "warn"}">${esc(v.text)}</span>` : `The pressure check, for Rapid Trigger +. You hold ${esc(and(want.keys.map(name)) || "a key")} down three ways. About two minutes.`}</small></div>
         ${result ? `<button class="ghost slim" id="pcshow">Show the result</button>` : ""}<button id="pcgo">Pressure check</button></div>
-        <div class="pop" id="h-floor" popover><p>Rapid Trigger + lets a held key go when your finger eases off. It can only see that when the floor under the key gives a little. This shows how much.</p><p>It reads only and changes nothing, so it also works before the keyboard has Rapid Trigger +. To check other keys than A and D, pick up to ${MAX_KEYS} on Actuation first.${ctx.pretend ? " On the pretend keyboard a pretend finger holds the keys for you." : ""}</p></div>`;
+        <div class="pop" id="h-floor" popover><p>Rapid Trigger + lets a held key go when your finger eases off. ${stiffToo() ? "It sees that best" : "It can only see that"} when the floor under the key gives a little. This shows how much.</p><p>It reads only and changes nothing, so it also works before the keyboard has Rapid Trigger +. To check other keys than A and D, pick up to ${MAX_KEYS} on Actuation first.${ctx.pretend ? " On the pretend keyboard a pretend finger holds the keys for you." : ""}</p></div>`;
       $("pcgo").addEventListener("click", start);
       $("pcshow")?.addEventListener("click", () => { state = "result"; render(); });
       picture();
@@ -244,14 +266,14 @@ export function createPressureCheck(ctx) {
 
   function renderResult() {
     const r = result;
-    const lines = r.keys.length ? r.keys.map((x) => `<p class="f8-step ${x.verdict === "well" || x.verdict === "works" ? "ok" : "warn"}">${esc(pressureWords(x, name(x.k)))}</p>`).join("")
+    const lines = r.keys.length ? r.keys.map((x) => `<p class="f8-step ${x.verdict === "well" || x.verdict === "works" ? "ok" : "warn"}">${esc(pressureWords(x, name(x.k), stiffToo()))}</p>`).join("")
       : `<p class="f8-step warn">No key was held, so nothing was measured.</p>`;
     const table = r.keys.length ? `<table><thead><tr><th>Counts past the light hold</th><th>Normal hold</th><th>Hard hold</th><th>Reading wanders</th><th>Needs</th></tr></thead><tbody>${
       r.keys.map((x) => `<tr><td>${esc(name(x.k))}</td><td>${n1(x.squash)}</td><td>${n1(x.firm)}</td><td>${n1(x.noise)}</td><td>${n1(x.need)}</td></tr>`).join("")}</tbody></table>` : "";
     box.innerHTML = `<div class="f8-head"><div>${lines}</div><button class="small ghost" id="pcclose">Close</button></div>${table}
       <p class="note">An estimate from a smoothed reading. Nothing on the keyboard was changed.${r.skipped.length ? ` Skipped: ${esc(and(r.skipped.map(name)))}.` : ""}${r.more ? ` Only the first ${MAX_KEYS} picked keys were checked.` : ""}</p>
       <div class="row"><button id="pcagain">Check again</button></div>
-      <details class="tuck"><summary>How it decides</summary><p class="note">The light hold is where the key rests on its floor. The pressure part of Rapid Trigger + needs your normal hold to push the reading at least 6 times further than it wanders by itself (the wander counted as 0.5 to 2 counts). Twice that: it should work well. The keyboard reads each key faster than this check can, and learns each key from your own let-gos, so the real answer is the status line next to the Rapid Trigger + switch.</p></details>`;
+      <details class="tuck"><summary>How it decides</summary><p class="note">The light hold is where the key rests on its floor. The pressure part of Rapid Trigger + ${stiffToo() ? "has enough to go by when your normal hold pushes" : "needs your normal hold to push"} the reading at least 6 times further than it wanders by itself (the wander counted as 0.5 to 2 counts). Twice that: it should work well.${stiffToo() ? " Less than that is a stiff floor: there the pressure part can only read the last moment before the key rises, and the gain is small." : ""} The keyboard reads each key faster than this check can, and learns each key from your own let-gos, so the real answer is the status line next to the Rapid Trigger + switch.</p></details>`;
     picture();
     $("pcclose").addEventListener("click", () => { state = "idle"; render(); });
     $("pcagain").addEventListener("click", start);
@@ -262,7 +284,7 @@ export function createPressureCheck(ctx) {
     // for the saved report (testreport.mjs)
     get report() {
       if (!result) return null;
-      const L = result.keys.flatMap((x) => [pressureWords(x, name(x.k)), `   ${pressureNumbers(x)}`]);
+      const L = result.keys.flatMap((x) => [pressureWords(x, name(x.k), stiffToo()), `   ${pressureNumbers(x)}`]);
       if (result.skipped.length) L.push(`Skipped: ${and(result.skipped.map(name))}.`);
       return L.length ? [...L, "An estimate from a smoothed reading."] : ["No key was held, so nothing was measured."];
     },

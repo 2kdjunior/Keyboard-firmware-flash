@@ -17,7 +17,7 @@ import {
   boardOfStock, boardOfBoot, stockRead, sameSettings, CMD_READ, ENTER_UPDATE,
 } from "./nations.mjs";
 
-export const SOUL_N32H_FILE = "firmware/nations/Soul-N32H-v1.21.1.bin";
+export const SOUL_N32H_FILE = "firmware/nations/Soul-N32H-v1.22.0.bin";
 const box = document.getElementById("nationsbox");
 // The keyboard the box is about: the one plugged in, or the last one that was.
 // Its copy is kept under board.store: { sha256, b64, version, build, saved }

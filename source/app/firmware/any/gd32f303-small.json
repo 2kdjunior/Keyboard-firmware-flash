@@ -4,9 +4,9 @@
  "chip": "gd32f303",
  "name": "GD32F303",
  "keyboard": "soul-any-gd32f303-small",
- "version": "1.21.0",
- "size": 64668,
- "sha256": "dbe38665d593bdea23fe20350101a5291fbbb16e1939e59c383f66e787f57495",
+ "version": "1.22.0",
+ "size": 65152,
+ "sha256": "7630b3fbd05cd7c2ee891b56b0cdfbdadb49ec53a3fef98ac6fead8698dd4582",
  "app": "0x08008000",
  "pages": "0x08030000",
  "image_at": 304,
@@ -20,7 +20,7 @@
  "page": 2048,
  "store_kb": 20,
  "relocs": {
-  "app": "AQAAAAAABAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAg0BxAAAAD+BNwEwQIAXQEAAlGwBN4HAJADAboDtgIAAAAe1AJh4QIZMyanAdoCyQmTBqMBrgIK/gECRJcBhwGgBKgBtAECqAEEAZoBiwUA7wIGBOkDtgHeBQAAAAKmAa8CiwsBB+ACAMEBE/YBAQACArwBAAAAAAAcAAAAAAC0AgAe",
+  "app": "AQAAAAAABAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAg0BxAAAAD+BNwEwQIAXQEAAlGwBN8HAJADAbsDoQMAAAADAAAAHtQCYeECGTMmpwHaAs4JkwajAa4CCv4BAkSXAYcBoASoAbQBAqgBBAGaAYsFAO8CBgTpA/QBoAUAAAACpgGvAosLAQfgAgDBARP2AQEAAgK8AQAAAAAAHAAAAAAAtAIAHg==",
   "pages": ""
  },
  "odd": {
@@ -28,29 +28,29 @@
   "pages": []
  },
  "reloc_count": {
-  "app": 164,
+  "app": 168,
   "pages": 0
  },
  "proof": [
   {
    "app": "0x08004000",
    "pages": "0x08030000",
-   "sha256": "26cd8af04f6af42fde6d58458645164e5295115b512fb12a80324b286edc22a8"
+   "sha256": "563d576d9660da15402636a57e0a2c73f80ecc4b22732dc4a3ce36567840eb2c"
   },
   {
    "app": "0x08007000",
    "pages": "0x08038000",
-   "sha256": "afb16d48f09bd10c0b7181d6a46780d05e9020a915da1695d425195dde3e896f"
+   "sha256": "f31fa87a4959438320fbc7c954ee925713804c0af205b8754e9083770574136c"
   },
   {
    "app": "0x08002000",
    "pages": "0x08020000",
-   "sha256": "60efb9abf3e6754232d74d5a5e8665be17e60568dd08203c5a17407046491dfc"
+   "sha256": "820090254193eb5b5018def5f67900d0d87f3f2909ecf8eaf5aaac0f45415967"
   },
   {
    "app": "0x08010000",
    "pages": "0x0803a800",
-   "sha256": "8d129ea457ca57d19ee38e9323dadcd5ff8615e0737468f794bbf2029186b1cd"
+   "sha256": "bd203af733d75978fe26fd262ed5f040ff48aaec52deb9496e76d9495c389d72"
   }
  ]
 }

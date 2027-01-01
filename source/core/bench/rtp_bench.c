@@ -29,7 +29,10 @@
  * Env: GIVE=um per N (one value; default: the list), HOLD=N, NOISE=counts
  * (1.5), SPAN=counts from rest to the floor (700), READ=us between readings
  * (250), RT=units (6 = 0.1 mm), CYCLES (200), WARM (40), SEED, MODE=letgo |
- * holds | learn | all, TRACE=1 prints one let-go.
+ * holds | learn | all, TRACE=1 prints one let-go. GIVES=1,3,10 (um per N, a
+ * list), REL=10,30 (the let-go takes this long, ms: from, to), BUMP=counts and
+ * BUMPS=a second (the reading shifts by up to BUMP counts for 30 to 300 ms,
+ * as when a neighbouring key is played or the finger rolls: not pressure).
  * Build and run: make -C core bench-pressure
  */
 #include <math.h>
@@ -161,6 +164,10 @@ static void rules_feed(rules_t *r, double adc, uint32_t now_us) {
   const bool bottom = dist >= 255 - 2 * SOUL_HOLD_BOTTOM;
   r->c = rtp_step(&r->tc, (uint16_t)adc, r->a, bottom,
                   RTP_LIVE_FLOOR | RTP_LIVE_PRESSURE, false, now_us);
+  if (getenv("WRONGS") && r->tc.wrongs != r->wrongs_seen)
+    printf("    wrong at %.1f ms: fired %.1f ms before, held %.2f seat %.2f squash %d noise %d spread %d step %d lead %d score %d\n",
+           now_us / 1e3, (uint16_t)((uint16_t)(now_us >> 8) - r->tc.fire) * 0.256, r->tc.held / 16.0,
+           r->tc.seat / 16.0, r->tc.squash, r->tc.noise, r->tc.spread, r->tc.step, r->tc.lead, r->tc.score);
   r->wrongs += (uint8_t)(r->tc.wrongs - r->wrongs_seen);
   r->wrongs_seen = r->tc.wrongs;
   r->d = rtp_step(&r->td, (uint16_t)adc, r->a, bottom, RTP_LIVE_FLOOR, false,
@@ -169,6 +176,12 @@ static void rules_feed(rules_t *r, double adc, uint32_t now_us) {
 
 /* ---------- a run ---------- */
 static double READ = 250e-6;
+static double REL0 = 0.030, REL1 = 0.080; /* a let-go takes this long, s */
+/* A shift of the reading that is no pressure (a neighbour's magnet, the plate
+ * bending, the finger rolling on the cap) */
+static double BUMP, BUMPS = 0.5, bump, bump_to, bump_until;
+static double PINK, oct[8];
+static uint32_t oct_at;
 static world_t w;
 static rules_t r;
 static double t_now; /* s */
@@ -239,7 +252,32 @@ static void run_for(double s) {
     if (t_now >= next_read) {
       next_read += READ;
       const bool a0 = r.a, b0 = r.b, c0 = r.c, d0 = r.d;
-      const double adc = floor(counts_at(w.xs) + NOISE * gauss() + 0.5);
+      if (BUMP > 0) {
+        if (t_now > bump_until + 0.05 && uni() < BUMPS * READ) {
+          bump_to = BUMP * (2 * uni() - 1);
+          bump_until = t_now + 0.03 + 0.27 * uni();
+        }
+        const double target = t_now < bump_until ? bump_to : 0;
+        bump += (target - bump) * (READ / 0.002);
+      }
+      /* Slow noise (PINK, a share of NOISE): eight octaves, the quickest new
+       * every 223 us, the slowest every 28 ms (as the PC pipeline's rig has
+       * it, sa_live_test.c) */
+      double slow = 0;
+      if (PINK > 0) {
+        const uint32_t step = (uint32_t)(t_now / 223e-6);
+        while (oct_at != step) {
+          oct_at++;
+          if (step - oct_at > 512)
+            oct_at = step - 512;
+          oct[__builtin_ctz(oct_at | 128)] = gauss();
+        }
+        for (int i = 0; i < 8; i++)
+          slow += oct[i];
+        slow *= PINK * NOISE / sqrt(8);
+      }
+      const double adc =
+          floor(counts_at(w.xs) + bump + slow + NOISE * gauss() + 0.5);
       rules_feed(&r, adc, (uint32_t)(t_now * 1e6));
       if (TRACE && mark >= 0 && t_now - mark > -0.01 && t_now - mark < 0.06 &&
           (int)((t_now - mark) / READ) % 4 == 0)
@@ -275,6 +313,8 @@ static bool cycle(double hold_n, double hold_s, double rel_s) {
   const bool b_held = r.b;
   obs_reset();
   mark = t_now;
+  if (getenv("WRONGS"))
+    printf("  let-go starts at %.1f ms (takes %.0f ms)\n", t_now * 1e3, rel_s * 1e3);
   move_to(-0.15, rel_s);
   run_for(rel_s + 0.060);
   mark = -1;
@@ -305,6 +345,10 @@ static void start(double give, double hold_n, uint32_t seed) {
   t_now = 0, next_read = 0;
   f_from = f_to = 0.15, f_t0 = 0, f_T = 0.001;
   ou = 0, dip = 0, dip_until = 0, dip_rate = 0, dip_tau = 0.03;
+  bump = 0, bump_to = 0, bump_until = 0;
+  oct_at = 0;
+  for (int i = 0; i < 8; i++)
+    oct[i] = 0;
   /* The firmware's "bottom": where a 1.5 N hold reads (it learns it from
    * deep presses) */
   BOT = floor(counts_at(L + (1.5 - (F0 + KS * L)) * GIVE));
@@ -313,16 +357,18 @@ static void start(double give, double hold_n, uint32_t seed) {
 }
 
 #define MAXC 2000
+static double give_list[16] = {3, 10, 20, 30, 60, 100, 300};
+static size_t n_gives = 7;
 static void letgo_table(int warm, int cycles) {
-  static const double gives[] = {3, 10, 20, 30, 60, 100, 300};
+  const double *const gives = give_list;
   static const double holds[] = {0.8, 1.2, 1.8, 2.5};
   const char *g1 = getenv("GIVE"), *h1 = getenv("HOLD");
   printf("\nLet-go, ms after the muscle starts to ease (median of %d let-gos, after %d to learn from).\n"
-         "Let-go time T: 30 to 80 ms, hold force +-15%%, wander 6%%. RT %d units, noise %.1f, span %.0f.\n\n",
-         cycles, warm, RT, NOISE, SPAN);
+         "Let-go time T: %.0f to %.0f ms, hold force +-15%%, wander 6%%. RT %d units, noise %.1f, span %.0f, a reading every %.0f us.\n\n",
+         cycles, warm, REL0 * 1e3, REL1 * 1e3, RT, NOISE, SPAN, READ * 1e6);
   printf("give  hold | stem   0.1mm | A Soul  B plain  D floor  C press. | C sooner than A / B | rule 2: on   fired  wrong  squash step\n");
   printf("um/N  N    | leaves up    | today   RT      rule 1   both     |                     |        after of %d   %%      counts\n", cycles);
-  for (size_t gi = 0; gi < sizeof(gives) / sizeof(*gives); gi++) {
+  for (size_t gi = 0; gi < n_gives; gi++) {
     if (g1 && atof(g1) != gives[gi])
       continue;
     for (size_t hi = 0; hi < sizeof(holds) / sizeof(*holds); hi++) {
@@ -335,7 +381,7 @@ static void letgo_table(int warm, int cycles) {
       for (int c = 0; c < warm + cycles; c++) {
         const double hold_n = holds[hi] * (1 + 0.15 * gauss());
         const double hs = 0.25 + 0.6 * uni();
-        const double rel = 0.030 + 0.050 * uni();
+        const double rel = REL0 + (REL1 - REL0) * uni();
         const bool was_on = r.tc.flags & RTP_ON;
         const int w0 = r.wrongs;
         if (!cycle(hold_n < 0.62 ? 0.62 : hold_n, hs, rel))
@@ -370,7 +416,8 @@ static void letgo_table(int warm, int cycles) {
 
 /* Holds: nobody lets go. How often does each rule? */
 static void holds_table(int warm) {
-  static const double gives[] = {10, 30, 100};
+  static const double gives3[] = {10, 30, 100};
+  const double *const gives = getenv("GIVES") ? give_list : gives3;
   static const struct {
     const char *name;
     double cv, dips; /* dips a second */
@@ -382,14 +429,14 @@ static void holds_table(int warm) {
          "restless: 15%%, a dip every 3 s. Let-gos that should not be, in all:\n\n",
          holds, holds * 5.0);
   printf("give  hold style | A Soul  B plain  D floor  C press. | C: time up in all, taken back by itself | step after\n");
-  for (size_t gi = 0; gi < sizeof(gives) / sizeof(*gives); gi++) {
+  for (size_t gi = 0; gi < (getenv("GIVES") ? n_gives : 3); gi++) {
     if (g1 && atof(g1) != gives[gi])
       continue;
     for (size_t si = 0; si < 3; si++) {
       start(gives[gi] * 1e-6, 1.5, (uint32_t)(100 + gi * 8 + si));
       wander_cv = 0.06;
       for (int c = 0; c < warm; c++)
-        cycle(1.5 * (1 + 0.15 * gauss()), 0.25 + 0.6 * uni(), 0.030 + 0.050 * uni());
+        cycle(1.5 * (1 + 0.15 * gauss()), 0.25 + 0.6 * uni(), REL0 + (REL1 - REL0) * uni());
       wander_cv = styles[si].cv;
       obs_reset();
       const int w0 = r.wrongs;
@@ -398,7 +445,11 @@ static void holds_table(int warm) {
         run_for(0.3);
         dip_rate = styles[si].dips;
         watching = true;
+        if (getenv("WRONGS"))
+          printf("  hold starts\n");
         run_for(5.0);
+        if (getenv("WRONGS"))
+          printf("  hold ends\n");
         watching = false;
         dip_rate = 0, dip = 0, dip_until = 0;
         move_to(-0.15, 0.05);
@@ -420,6 +471,23 @@ int main(void) {
   if (getenv("SPAN")) SPAN = atof(getenv("SPAN"));
   if (getenv("READ")) READ = atof(getenv("READ")) * 1e-6;
   if (getenv("RT")) RT = atoi(getenv("RT"));
+  if (getenv("BUMP")) BUMP = atof(getenv("BUMP"));
+  if (getenv("BUMPS")) BUMPS = atof(getenv("BUMPS"));
+  if (getenv("PINK")) PINK = atof(getenv("PINK"));
+  if (getenv("REL")) {
+    sscanf(getenv("REL"), "%lf,%lf", &REL0, &REL1);
+    REL0 *= 1e-3, REL1 *= 1e-3;
+  }
+  if (getenv("GIVES")) {
+    n_gives = 0;
+    for (const char *p = getenv("GIVES"); *p && n_gives < 16;) {
+      give_list[n_gives++] = atof(p);
+      while (*p && *p != ',')
+        p++;
+      if (*p)
+        p++;
+    }
+  }
   TRACE = getenv("TRACE") != NULL;
   const int cycles = getenv("CYCLES") ? atoi(getenv("CYCLES")) : 200;
   const int warm = getenv("WARM") ? atoi(getenv("WARM")) : 40;

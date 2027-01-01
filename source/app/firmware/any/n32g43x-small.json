@@ -4,9 +4,9 @@
  "chip": "n32g43x",
  "name": "N32G43x (N32G432 / N32G435)",
  "keyboard": "soul-any-n32g43x-small",
- "version": "1.21.0",
- "size": 63844,
- "sha256": "39dc40eb9fbe660b49b0939f96da9855da92d8ed70f6467c20df3b4bd8f3f858",
+ "version": "1.22.0",
+ "size": 64328,
+ "sha256": "b247ee64a8ea2109616e75385b2fdb3a76dea62a97fe61f82b40f13d2c2df9fd",
  "app": "0x08004000",
  "pages": "0x0801c000",
  "image_at": 328,
@@ -20,7 +20,7 @@
  "page": 2048,
  "store_kb": 14,
  "relocs": {
-  "app": "AQAAAAAABAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAguBxAAAACFBdQEjgIAXQEAApgFjAcAFYIDAbkDtgIAAAAe1AJg4QIZMyagAdoCuwmTBqIBrAIKgAICRJcBjAGnBKwBtgECqQEEAZsBhgUA8AIGBOkD9AGgBQAAAAKnAbIClAsCAZkCAMIBE/oBAQACArwBAAAAAAAaAAAAAACVAgAb",
+  "app": "AQAAAAAABAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAguBxAAAACFBdQEjgIAXQEAApgFjQcAFYIDAboDoQMAAAADAAAAHtQCYOECGTMmoAHaAsAJkwaiAawCCoACAkSXAYwBpwSsAbYBAqkBBAGbAYYFAPACBgTpA/QBoAUAAAACpwGyApQLAgGZAgDCARP6AQEAAgK8AQAAAAAAGgAAAAAAlQIAGw==",
   "pages": ""
  },
  "odd": {
@@ -28,24 +28,24 @@
   "pages": []
  },
  "reloc_count": {
-  "app": 170,
+  "app": 174,
   "pages": 0
  },
  "proof": [
   {
    "app": "0x08002000",
    "pages": "0x0801c000",
-   "sha256": "63fbe5741db0f79227d174f30a57b9481b9528410650830451161e60b9c8eadf"
+   "sha256": "db02d85eb977c35f0214dfe16302717e6a74e018c6370caf7eeae8cbd9209f3a"
   },
   {
    "app": "0x08005000",
    "pages": "0x0801c800",
-   "sha256": "29d9b55b8dfc69ae82f0dfd9a2a2021989114d24d63c62deda417ade37efc176"
+   "sha256": "9938054bb19e388c69b5d05f0300ead48b2ede8c508b231182981cb57ebc9796"
   },
   {
    "app": "0x08003000",
    "pages": "0x0801a000",
-   "sha256": "b6b1141ed1ac1d5e62d70f6de3933dbc2f528949f76f1e98c820a3115e3e6f05"
+   "sha256": "14e9a5a8e955bd0fb534726b7b6776655b8e88252d915f9e5b8b050fcaad0b5c"
   }
  ]
 }

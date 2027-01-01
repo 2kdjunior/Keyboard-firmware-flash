@@ -4,9 +4,9 @@
  "chip": "at32f405",
  "name": "Artery AT32F402 / AT32F405",
  "keyboard": "soul-any-at32f405-small",
- "version": "1.21.0",
+ "version": "1.22.0",
  "size": 64816,
- "sha256": "7a676cf0b5bb5f0ffbc4ded1e169783510c47078831b4f65e1847f7fc55163c1",
+ "sha256": "97d9488e3d5925c1b1f88a2031ed4ec9e4f853d88e0f57b5e3474b8e2ee38781",
  "app": "0x08008000",
  "pages": "0x0801f000",
  "image_at": 480,
@@ -48,22 +48,22 @@
   {
    "app": "0x08005200",
    "pages": "0x0801a000",
-   "sha256": "b7b1d75b30777c6a7117f0b7a41648201e55868b8cfbb83a89f2fee4da4375d2"
+   "sha256": "f847adac863323b8e64a1ced1ce336f9e642f7e43dbdc1c76117e91ba22cc7e0"
   },
   {
    "app": "0x08010000",
    "pages": "0x08030000",
-   "sha256": "53c341c7ad1debf9f1f779a7a0a08a356af3fbf1a0bb8658012e75e63ec903e2"
+   "sha256": "e809ab02a613a3e08f2ee0ee75c731f6977a391bdbd0c496823f837f37e85a1f"
   },
   {
    "app": "0x08004000",
    "pages": "0x08019800",
-   "sha256": "41a14b93446adfebce549a10b43bf86de9be58a703aad47006511cdf75f27319"
+   "sha256": "b806477aaa8e8a153df3eb6afe8762be506a89612d76e8d39f741e85ea814fdb"
   },
   {
    "app": "0x08000000",
    "pages": "0x08019000",
-   "sha256": "ae52c8e887d750df14f7833edb4e860069df28d31a2eb51c98238fa89329897e"
+   "sha256": "176b6bce1470a168bbd36add54525166886cf75545a04c78a3fc5d7d16a2d484"
   }
  ]
 }

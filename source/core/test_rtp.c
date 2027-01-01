@@ -33,11 +33,19 @@ static int failed, checked;
 
 static uint32_t now_us = 5000000u;
 static uint32_t seed = 12345u;
+// A whole tap reads this many counts off (a seat moves a little from one
+// press to the next)
+static double seat_off;
 // -1..1
 static double noise(void) {
   seed = seed * 1664525u + 1013904223u;
   return (double)(seed >> 8) / (double)(1u << 23) - 1.0;
 }
+
+// Quick taps: held for so long that the push goes as the held level is first
+// there (10 ms to settle and two blocks of 16 levels after landing)
+#define QUICK_FROM 29.5
+#define QUICK_TO 46.0
 
 typedef struct {
   double squash;     // counts a hold pushes the reading past the seat
@@ -47,6 +55,13 @@ typedef struct {
   uint8_t live;
   bool veto;
   bool dip;          // the push dips to nothing and comes straight back, once
+  double hold_ms;    // held this long before the let-go (0: 130 ms)
+  double shift;      // 60 ms into the hold the reading falls by this many
+                     // counts for 100 ms, with no change of the push (a
+                     // neighbouring key, the finger rolling on the cap)
+  double lift_ms;    // the stem takes this long to come up 4 mm (0: 10 ms),
+                     // from rest: slowly at first
+  bool stay;         // the shift stays to the end of the tap
 } finger_t;
 
 typedef struct {
@@ -59,7 +74,11 @@ typedef struct {
 
 // The reading `ms` into a tap. *drain: when the last drain starts
 static double reading(const finger_t *f, double ms, double *drain) {
-  const double hold = 130.0, dip = f->dip ? f->drain_ms + 5.0 + 120.0 : 0.0;
+  const double hold = f->hold_ms > 0 ? f->hold_ms : 130.0;
+  const double dip = f->dip ? f->drain_ms + 5.0 + 120.0 : 0.0;
+  const double shift =
+      f->shift != 0 && ms >= 70.0 && (ms < 170.0 || f->stay) ? f->shift : 0.0;
+  const double stay = f->stay ? shift : 0.0;
   *drain = 10.0 + hold + dip;
   if (ms < 8.0)
     return REST + (SEAT - REST) * ms / 8.0;
@@ -74,12 +93,13 @@ static double reading(const finger_t *f, double ms, double *drain) {
     return SEAT + f->squash;
   }
   if (ms < *drain)
-    return SEAT + f->squash;
+    return SEAT + f->squash - shift;
   const double t = ms - *drain;
   if (t < f->drain_ms)
-    return SEAT + f->squash * (1.0 - t / f->drain_ms);
-  // (4 mm in 10 ms)
-  const double r = SEAT - (SEAT - REST) * (t - f->drain_ms) / 10.0;
+    return SEAT + f->squash * (1.0 - t / f->drain_ms) - stay;
+  // (4 mm in 10 ms; or from rest, as a stem does that a finger lets up)
+  const double u = (t - f->drain_ms) / (f->lift_ms > 0 ? f->lift_ms : 10.0);
+  const double r = SEAT - (SEAT - REST) * (f->lift_ms > 0 ? u * u : u) - stay;
   return r < REST ? REST : r;
 }
 
@@ -90,7 +110,7 @@ static tap_t tap(rtp_slot_t *s, const finger_t *f) {
   double out_at = 0.0, drain = 0.0, deepest = 0.0;
   for (;;) {
     const double ms = (double)(now_us - t0) / 1000.0;
-    const double x = reading(f, ms, &drain) + f->sd * noise();
+    const double x = reading(f, ms, &drain) + f->sd * noise() + seat_off;
     if (ms > drain + f->drain_ms + 10.0 + 60.0)
       break;
     // The usual rules: the travel stops at the floor, and a key that has
@@ -121,6 +141,9 @@ static tap_t tap(rtp_slot_t *s, const finger_t *f) {
   }
   return r;
 }
+
+// 0..1
+static double uni(void) { return (noise() + 1.0) / 2.0; }
 
 // Taps until rule 2 is on (0: not within `most`)
 static int learn(rtp_slot_t *s, const finger_t *f, int most) {
@@ -227,16 +250,102 @@ int main(void) {
   t = tap(s, &soft);
   CHECK("forgotten: as a new key, never later", !t.later && t.plus_ms <= t.usual_ms && t.back == 0);
 
-  // --- a stiff floor ---
+  // --- a stiff floor: it gives 2 counts. Too little to take a share of, so
+  // rule 2 goes by the smallest change the noise allows (the patient mean) ---
   finger_t stiff = soft;
   stiff.squash = 2;
+  stiff.lift_ms = 30;
   s = rtp_take(2);
-  n = learn(s, &stiff, 30);
-  CHECK("stiff floor: rule 2 never switches on", n == 0 && s->score == 0);
+  n = learn(s, &stiff, 40);
+  printf("stiff floor (2 counts): the pressure part is on after %d taps\n", n);
+  CHECK("stiff floor: rule 2 switches itself on all the same",
+        n > 0 && n <= 40);
+  lead = 0, least = 1e9;
+  for (int i = 0; i < 20; i++) {
+    t = tap(s, &stiff);
+    CHECK("stiff floor: never later, nothing taken back",
+          !t.later && t.plus_ms <= t.usual_ms + 1e-9 && t.back == 0);
+    lead += (t.usual_ms - t.plus_ms) / 20;
+    if (t.usual_ms - t.plus_ms < least)
+      least = t.usual_ms - t.plus_ms;
+  }
+  printf("  let-go sooner than the usual rules: mean %.2f ms, least %.2f ms\n",
+         lead, least);
+  CHECK("stiff floor: sooner on average", lead >= 2.0 && least >= 0.0);
   CHECK("stiff floor: said so", rtp_stiff(s));
-  t = tap(s, &stiff);
-  CHECK("stiff floor: never later, nothing taken back", !t.later && t.plus_ms <= t.usual_ms && t.back == 0);
-  printf("stiff floor: rule 1 lets go %.2f ms before the usual rules\n", t.usual_ms - t.plus_ms);
+  CHECK("stiff floor: no wrong one counted", s->wrongs == 0);
+  // Held for 20 s: the noise alone never lets it go
+  finger_t held = stiff;
+  held.hold_ms = 20000;
+  t = tap(s, &held);
+  CHECK("stiff floor: a long hold is never let go",
+        t.back == 0 && s->wrongs == 0 && !t.later);
+  // The reading falls by 4 counts with no change of the push, and stays:
+  // let go, taken back within the check time, counted
+  finger_t shifted = stiff;
+  shifted.shift = 4;
+  shifted.hold_ms = 300;
+  const uint8_t score3 = s->score, step3 = s->step;
+  t = tap(s, &shifted);
+  printf(
+      "  a shift of 4 counts: up for %.1f ms, score %u to %u, step %u to %u\n",
+      t.up_ms, score3, s->score, step3, s->step);
+  CHECK("stiff floor, a shift: the key goes down again by itself",
+        t.back >= 1 && s->wrongs >= 1);
+  CHECK("stiff floor, a shift: within the check time",
+        t.up_ms > 0 && t.up_ms <= RTP_CHECK_MAX_MS + 2);
+  CHECK("stiff floor, a shift: counted", s->score < score3 && s->step > step3);
+  CHECK("stiff floor, a shift: never later all the same",
+        !t.later && t.plus_ms <= t.usual_ms + 1e-9);
+  // ... and a key that keeps being shifted learns that its reading sways:
+  // the shifts are no let-go any more (or rule 2 is off)
+  int backs = 0;
+  for (int i = 0; i < 8; i++) {
+    t = tap(s, &shifted);
+    backs += t.back;
+    CHECK("stiff floor, shift after shift: never later", !t.later);
+  }
+  t = tap(s, &shifted);
+  printf("  8 more shifts: %d let go and were taken back; then sway %u/64, rule 2 %s\n",
+         backs, s->sway, s->flags & RTP_ON ? "on" : "off");
+  CHECK("stiff floor, shift after shift: it stops letting go",
+        backs <= 3 && (t.back == 0 || !(s->flags & RTP_ON)));
+  // In calm holds the sway comes down again and the key gains as before
+  for (int i = 0; i < 40; i++)
+    tap(s, &stiff);
+  lead = 0;
+  for (int i = 0; i < 10; i++) {
+    t = tap(s, &stiff);
+    lead += (t.usual_ms - t.plus_ms) / 10;
+  }
+  printf("  after 40 calm taps: sway %u/64, rule 2 %s, %.2f ms sooner\n", s->sway,
+         s->flags & RTP_ON ? "on" : "off", lead);
+  CHECK("stiff floor: back to work after the shifts", (s->flags & RTP_ON) && lead >= 2.0);
+
+  // --- a floor that gives nothing, and a stem that comes up from rest ---
+  finger_t rigid = soft;
+  rigid.squash = 0;
+  rigid.lift_ms = 30;
+  s = rtp_take(5);
+  n = learn(s, &rigid, 60);
+  printf("rigid floor (0 counts): the pressure part is %s",
+         n ? "on" : "not on after 60 taps\n");
+  if (n)
+    printf(" after %d taps\n", n);
+  lead = 0;
+  for (int i = 0; i < 20; i++) {
+    t = tap(s, &rigid);
+    CHECK("rigid floor: never later, nothing taken back",
+          !t.later && t.plus_ms <= t.usual_ms + 1e-9 && t.back == 0);
+    lead += (t.usual_ms - t.plus_ms) / 20;
+  }
+  printf("  let-go sooner than the usual rules: mean %.2f ms\n", lead);
+  CHECK("rigid floor: no wrong one counted", s->wrongs == 0);
+  held = rigid;
+  held.hold_ms = 20000;
+  t = tap(s, &held);
+  CHECK("rigid floor: a long hold is never let go",
+        t.back == 0 && s->wrongs == 0 && !t.later);
 
   // --- a key read once every 1.2 ms (no live reading) ---
   finger_t slow = soft;
@@ -262,6 +371,99 @@ int main(void) {
     tap(s, &never);
   CHECK("locked from the start: rule 2 stays off", s->score == 0 && !(s->flags & RTP_ON));
   CHECK("locked from the start: the seat is still measured", s->seats >= RTP_SEATS_MIN);
+
+  // --- a quick tap: the push goes just as the hold's held level is there ---
+  // (a held level that was read one level late lost these let-gos)
+  s = rtp_take(6);
+  n = learn(s, &soft, 40);
+  int quick = 0, quick_n = 0;
+  for (double h = QUICK_FROM; h <= QUICK_TO; h += 0.5) {
+    finger_t f = soft;
+    f.hold_ms = h;
+    t = tap(s, &f);
+    CHECK("a quick tap: never later", !t.later && t.plus_ms <= t.usual_ms + 1e-9);
+    quick_n++;
+    if (t.usual_ms - t.plus_ms >= 0.5)
+      quick++;
+  }
+  printf("quick taps (held %g to %g ms): %d of %d let go sooner than the usual rules\n",
+         QUICK_FROM, QUICK_TO, quick, quick_n);
+  CHECK("quick taps: the pressure part is there from the first held level",
+        n > 0 && quick == quick_n);
+
+  // --- a let-go taken back, and the real one right after it ---
+  // (the stem never left the floor: the off-the-floor part must still be
+  // there while the hold settles again)
+  s = rtp_take(7);
+  n = learn(s, &stiff, 40);
+  double plain = 0;
+  for (int i = 0; i < 8; i++) {
+    t = tap(s, &stiff);
+    plain += (t.usual_ms - t.plus_ms) / 8;
+  }
+  int soon = 0, soon_n = 0;
+  for (double h = 55.0; h <= 67.0; h += 1.0) {
+    finger_t f = stiff;
+    f.shift = 6;
+    f.stay = true;
+    f.hold_ms = h;
+    const uint8_t w = s->wrongs;
+    t = tap(s, &f);
+    CHECK("taken back, then let go: never later",
+          !t.later && t.plus_ms <= t.usual_ms + 1e-9);
+    if (s->wrongs > w) {
+      soon_n++;
+      if (t.usual_ms - t.plus_ms >= 1.0)
+        soon++;
+      printf("  taken back, the stem lifts %.0f ms after the shift: %.2f ms sooner than "
+             "the usual rules\n", h - 45.0, t.usual_ms - t.plus_ms);
+    }
+    // (calm taps between them: the key's sway comes down again)
+    for (int i = 0; i < 12; i++)
+      tap(s, &stiff);
+  }
+  printf("  %d of %d such let-gos still came before the usual rules' (a tap with "
+         "nothing taken back: %.2f ms)\n", soon, soon_n, plain);
+  CHECK("taken back, then let go: the off-the-floor part is still there",
+        n > 0 && soon_n >= 1 && soon == soon_n);
+
+  // --- a floor that gives a lot, and taps of every kind ---
+  // (a seat that moves by a count from tap to tap, pushes of different
+  // strength, holds from 30 ms, a push that goes in 2 to 27 ms. Some of these
+  // holds are not known well, so their call is made the stiff floor's way and
+  // comes early in the let-go. With the stiff floor's short check such a call
+  // was taken back while the push was still going (4 of these taps): the
+  // short check is only for a key whose seats lie close. One is left, where
+  // the push takes 27 ms to go and the long check is over first)
+  int deep_back = 0, deep_n = 0;
+  for (int k = 0; k < 24; k++) {
+    static const double sds[] = {0.5, 1.0, 1.5, 2.0};
+    static const uint32_t reads[] = {125, 150, 300, 500, 1200};
+    memset(rtp_slots, 0, sizeof(rtp_slots));
+    s = rtp_take(1);
+    for (int i = 0; i < 300; i++) {
+      seat_off = noise();
+      const finger_t f = {.squash = 40.0 * (0.8 + 0.4 * uni()),
+                          .drain_ms = 2.0 + 25.0 * uni(),
+                          .sd = sds[k % 4],
+                          .hold_ms = 30.0 + 250.0 * uni() * uni(),
+                          .lift_ms = 6.0 + 20.0 * uni(),
+                          .read_us = reads[k % 5],
+                          .live = both};
+      t = tap(s, &f);
+      CHECK("a floor that gives a lot: never later",
+            !t.later && t.plus_ms <= t.usual_ms + 1e-9);
+      if (i >= 60) {
+        deep_back += t.back;
+        deep_n++;
+      }
+    }
+  }
+  seat_off = 0;
+  printf("a floor that gives 40 counts, taps of every kind: %d of %d taken back\n",
+         deep_back, deep_n);
+  CHECK("a floor that gives a lot: a let-go is hardly ever taken back",
+        deep_back <= 1);
 
   printf("%d of %d checks passed\n", checked - failed, checked);
   return failed ? 1 : 0;

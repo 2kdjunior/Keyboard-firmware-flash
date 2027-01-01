@@ -150,7 +150,7 @@ const F = {};
 {
   const HIDS = { page: 0xff00 };
   class Luminkey extends Board {
-    constructor(name, seed) { super(name, "Magger60"); this.stock = makeChip({ seed }); this.m = new FakeMagger60(this.stock.slice()); this.soul = read("firmware/nations/Soul-N32H-v1.21.1.bin"); }
+    constructor(name, seed) { super(name, "Magger60"); this.stock = makeChip({ seed }); this.m = new FakeMagger60(this.stock.slice()); this.soul = read("firmware/nations/Soul-N32H-v1.22.0.bin"); }
     plug() { this.m.powerCycle(); this.dev = null; }
     hid() {
       if (this.dev?.mode === this.m.mode) return [this.dev];

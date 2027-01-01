@@ -5,7 +5,12 @@
 // what the finger gets wrong. A soft floor, a stiff one, one that needs a
 // firm hold, one key that differs, keys picked on Actuation, a key not held
 // (and skipped), a key that comes up, Esc, leaving the page, unplugged half
-// way, the saved report, and no scrolling at 1280x860.
+// way, the saved report, and no scrolling at 1280x860. Then what a stiff
+// floor is told on a keyboard with Rapid Trigger +: ?pretend=4.1, whose
+// pressure part works on a stiff floor too (a small gain, yellow), and
+// ?pretend=4.0 and a 4.1 file built without that (&rtstiff=0), where it has
+// the off-the-floor part only (the 4.0 words, red).
+// Every page names its firmware, so nothing here depends on FAKE_DEFAULT_FW.
 // usage: node pressurecheck_ui.cjs   (app served on 127.0.0.1:$PORT by app/run.py)
 const { chromium } = require("playwright");
 const fs = require("node:fs");
@@ -17,16 +22,22 @@ const A = 31, D = 33;
 (async () => {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, acceptDownloads: true });
-  const page = await context.newPage();
   const errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  page.on("dialog", (d) => d.accept());
-  await page.goto(URL + "?pretend=3.3");
-  await page.click("#pretend");
-  await page.waitForSelector("#onnow .onbox", { state: "attached" });
-  await page.waitForFunction(() => /Soul firmware/.test(document.querySelector("#devfw").textContent));
+  // (everything below works on the page that was opened last)
+  let page = null;
   const toCheck = async () => { await page.click('.tabs button[data-tab="live"]'); await page.click('.subtabs button[data-tab="check"]'); await page.waitForSelector("#pcgo:not([disabled])"); };
-  await toCheck();
+  const open = async (query) => {
+    if (page) await page.close();
+    page = await context.newPage();
+    page.on("pageerror", (e) => errors.push(query + ": " + e.message));
+    page.on("dialog", (d) => d.accept());
+    await page.goto(URL + query);
+    await page.click("#pretend");
+    await page.waitForSelector("#onnow .onbox", { state: "attached" });
+    await page.waitForFunction(() => /Soul firmware/.test(document.querySelector("#devfw").textContent));
+    await toCheck();
+  };
+  await open("?pretend=3.3");
   const tall = () => page.$eval(".app", (e) => e.scrollHeight - e.clientHeight);
   const text = () => page.$eval("#pressbox", (e) => e.innerText);
   const marked = (c) => page.$$eval(`#kb .k.mk-${c}`, (es) => es.length);
@@ -150,6 +161,76 @@ const A = 31, D = 33;
   await page.evaluate(() => { window.pretendDesk = { gone: true }; });
   await said(/The pressure check stopped: the keyboard went away/);
   ok(!(await page.$("#pccancel")) && !(await page.$("#pcagain")) && (await marked("ask")) === 0, "unplugged half way: stopped, nothing left open");
+
+  // ---- A keyboard with Rapid Trigger +. What the check sends, and what it is told about a stiff floor
+  const STIFF_OLD = "This key's floor is too stiff: only the off-the-floor part will help.";
+  const STIFF_41 = "This key's floor is stiff. The pressure part can still read the last moment before the key rises, but the gain will be small.";
+  const FIRM_41 = "The pressure part should work on this key with a firm hold. With your normal hold it can still read the last moment before the key rises, but the gain will be small.";
+  const count = (t, part) => t.split(part).length - 1;
+  // Rapid Trigger + as the keyboard holds it: its option, and what each key with the switch has learned
+  const rtpState = () => page.evaluate(() => { const st = window.pretendKeyboard.st; return JSON.stringify([st.rtp.opts, st.rtp.rows.map((r) => [...r])]); });
+  // The "?" of the check's row, opened. (The row is drawn again when the page has asked the keyboard what it
+  // has, a moment after it is connected, and a note that is open then goes with the old row: so it is opened
+  // until it stays, for up to 5 s, and the last one counts.)
+  const help = async (want) => {
+    let t = "";
+    for (let n = 0; n < 10 && !want.test(t); n++) {
+      await page.click('[popovertarget="h-floor"]'); await page.waitForTimeout(150);
+      t = await page.$eval("#h-floor", (e) => (e.matches(":popover-open") ? e.innerText : ""));
+      await page.keyboard.press("Escape"); await page.waitForTimeout(350);
+    }
+    return want.test(t);
+  };
+
+  // 4.1: the pressure part works on a stiff floor too
+  await open("?pretend=4.1");
+  ok(await page.evaluate(() => window.pretendKeyboard.rtp.stiff) && /Soul firmware 2\.19/.test(await page.textContent("#devfw")), "pretend 4.1 (Soul 2.19): its pressure part works on a stiff floor too");
+  ok(await help(/It sees that best when the floor under the key gives a little\./), "the ? no longer says it can only see it when the floor gives");
+  // A has the switch and has learned something (a stiff floor, the pressure part on): the check must leave that alone
+  await page.click('.tabs button[data-tab="keys"]'); await page.click('[data-sel="none"]');
+  await (await page.evaluateHandle(() => [...document.querySelectorAll("#kb .k")].find((d) => d.querySelector(".lab").textContent === "A"))).click();
+  await page.check("#rtp"); await page.click("#savekeys"); await said(/Saved 1 key /);
+  ok(await page.evaluate((k) => window.pretendKeyboard.rtp.set(k, { seat: 2000, seats: 30, spread: 4, squash: 2, noise: 16, sway: 14, score: 14, lead: 14, flags: 1, wrongs: 1 }), A), "A has Rapid Trigger + on, and a row of what it learned");
+  await page.waitForFunction(() => /on, about 3\.5 ms sooner\. Taken back once\. This key's floor gives little, so /.test(document.querySelector("#rtpline").textContent), null, { timeout: 6000 });
+  await page.click('[data-sel="none"]');
+  await toCheck();
+  const set41 = await settings(), rtp41 = await rtpState();
+  // A's floor is stiff, D's needs a firm hold
+  await floor({ give: 1, keys: { [D]: { give: 8, noise: 4 } } });
+  await page.click("#pcgo"); await result();
+  t = await text();
+  ok(count(t, "A: " + STIFF_41) === 1 && !/too stiff|only the off-the-floor part will help/.test(t), "4.1, a stiff floor: " + STIFF_41);
+  ok(count(t, "D: " + FIRM_41) === 1 && !/only with a firm hold/.test(t), "4.1, a floor that needs a firm hold: " + FIRM_41);
+  ok((await marked("some")) === 2 && (await marked("bad")) === 0, "picture: A and D yellow, none red");
+  ok(/Pressure check: A: stiff \(a small gain\), D: enough with a firm hold\./.test(await page.textContent("#status")), "status line: " + (await page.textContent("#status")).trim());
+  ok((await tall()) <= 0, `the result with the longer sentences fits (${await tall()} px over)`);
+  ok(new RegExp("^A: " + STIFF_41.replace(/[.]/g, "\\.") + " Normal hold ").test(await page.evaluate((k) => [...document.querySelectorAll("#kb .k")][k].title, A)), "the key's own note on the picture says the same");
+  await page.screenshot({ path: "/tmp/v41-pressure.png" });
+  await page.click(".tuck > summary:text('How it decides')");
+  ok(/has enough to go by when your normal hold pushes the reading at least 6 times further than it wanders/.test(await text()) && /Less than that is a stiff floor: there the pressure part can only read the last moment before the key rises, and the gain is small\./.test(await text()), "How it decides: says what a stiff floor means on this keyboard");
+  await page.click("#pcclose");
+  ok(/A: stiff \(a small gain\), D: enough with a firm hold\./.test(await text()), "the list's line: " + (await text()).split("\n").find((l) => /small gain/.test(l)));
+  rep = await report();
+  ok(count(rep, STIFF_41) === 1 && count(rep, FIRM_41) === 1 && !/too stiff/.test(rep), "report: both, in the 4.1 words");
+  ok((await settings()) === set41 && (await rtpState()) === rtp41, "after the check no setting has changed, and nothing of Rapid Trigger + (its option, what A learned)");
+
+  // 4.0: what 4.0 said
+  await open("?pretend=4.0");
+  ok(await page.evaluate(() => !!window.pretendKeyboard.rtp && !window.pretendKeyboard.rtp.stiff) && /Soul firmware 2\.18/.test(await page.textContent("#devfw")), "pretend 4.0 (Soul 2.18): Rapid Trigger +, and a stiff floor has the off-the-floor part only");
+  ok(await help(/It can only see that when the floor under the key gives a little\./), "the ? says so");
+  await floor({ give: 1, keys: { [D]: { give: 8, noise: 4 } } });
+  await page.click("#pcgo"); await result();
+  t = await text();
+  ok(count(t, "A: " + STIFF_OLD) === 1 && /D: The pressure part should work on this key only with a firm hold\./.test(t) && !/last moment before the key rises/.test(t) && (await marked("bad")) === 1 && (await marked("some")) === 1, "4.0, A stiff and D firm: the 4.0 words, A red");
+  ok(/Pressure check: A: too stiff, D: only with a firm hold\./.test(await page.textContent("#status")), "status line: " + (await page.textContent("#status")).trim());
+  await page.click(".tuck > summary:text('How it decides')");
+  ok(/needs your normal hold to push the reading at least 6 times further than it wanders/.test(await text()) && !/Less than that is a stiff floor/.test(await text()), "How it decides: as in 4.0");
+  await page.click("#pcclose");
+  // a 4.1 file built without the stiff floor's way reads as 4.0 here too (its ? says which words a check would use)
+  await open("?pretend=4.1&rtstiff=0");
+  await page.waitForTimeout(2000);   // (so that it is the row as drawn once the keyboard has said what it has)
+  ok(await page.evaluate(() => !!window.pretendKeyboard.rtp && !window.pretendKeyboard.rtp.stiff) && /Soul firmware 2\.19/.test(await page.textContent("#devfw")) && await help(/It can only see that when the floor under the key gives a little\./),
+    "pretend 4.1 built without it (Soul 2.19): the 4.0 words");
   ok(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.join(" / ") : ""));
 
   await browser.close();

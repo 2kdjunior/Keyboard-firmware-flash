@@ -11,9 +11,9 @@ from fnmatch import fnmatch
 # Soul 2.x: the makers' boards with their wiring built in. The keyboard tells
 # it itself: INFO byte 24 = the part after the dot minus 7, and the MAD68 HE
 # Limited and Soul V1 builds have it as their USB device version.
-SOUL = "2.18"
+SOUL = "2.19"
 # Soul AT32 and its sisters on other chips: the key finder learns the wiring
-AT32 = "1.21.0"
+AT32 = "1.22.0"
 
 # A build that moved on by itself between two releases of all of them. The next
 # AT32 number that is higher takes over by itself.
@@ -30,7 +30,7 @@ def version_of(keyboard: str) -> str:
 
 
 def info_revision(soul: str = SOUL) -> int:
-    """INFO (0xC0) byte 24: 1 = 2.08 ... 7 = 2.14, 8 = 2.15, 9 = 2.16, 10 = 2.17, 11 = 2.18"""
+    """INFO (0xC0) byte 24: 1 = 2.08 ... 7 = 2.14, 8 = 2.15, 9 = 2.16, 10 = 2.17, 11 = 2.18, 12 = 2.19"""
     major, minor = map(int, soul.split("."))
     assert major == 2 and minor >= 8, "INFO byte 24 counts Soul 2.08 and newer"
     return minor - 7

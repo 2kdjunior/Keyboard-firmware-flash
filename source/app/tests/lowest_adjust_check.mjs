@@ -166,7 +166,7 @@ for (const fw of ["2.17", "2.12", "2.10", "2.09", "2.28", "small"]) {
   const l = await kb.learn().catch(() => null);
   ok((!l || (!l.adjusts && l.adjustOn === 0)) && await refused(() => kb.lowestMore()) && await refused(() => kb.setAdjust(0, true)), `pretend ${fw}: can't, and refuses 0xBB and 0xB5 with 3`);
 }
-for (const [version, can] of [["2.10", false], ["2.13", false], ["2.15", false], ["2.19", true]]) {
+for (const [version, can] of [["2.10", false], ["2.13", false], ["2.15", false], ["2.20", true]]) {
   const tx = oldSoul(version, { left: new Array(64).fill(255) }), kb = new Keyboard(tx, 68);
   const l = await kb.learn();
   ok(l.adjusts === can && l.adjustOn === 0, `Soul ${version}, an answer buffer full of 255: ${can ? "it can, off everywhere" : "it can't, and nothing is read as on"}`, JSON.stringify(l));

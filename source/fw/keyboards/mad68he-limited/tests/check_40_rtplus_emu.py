@@ -1,5 +1,5 @@
-"""Soul 68 HE 4.0, Rapid Trigger + in Unicorn, on the real build: a held key
-lets go when the finger eases off, before the key rises.
+"""Soul 68 HE 4.0 and 4.1, Rapid Trigger + in Unicorn, on the real build: a
+held key lets go when the finger eases off, before the key rises.
 
 usage: python check_40_rtplus_emu.py firmware.elf [dt=300] [--quick]
        (raw.bin next to it; dt = us from one reading of a key to its next:
@@ -18,18 +18,30 @@ finger and the whole list):
  a flag off: the taps change at the same scans as before any flag was set
  b flag on, first taps: never later, nothing taken back
  c learned (squash 16): rule 2 on in 0xBF, the let-go during the drain
- d a stiff floor (squash 2): rule 2 never on, never later
+ d a stiff floor (squash 2), the stem at full speed at once: never later,
+   nothing taken back (rule 2 stays off where a held key is read all the time)
  e the push dips and comes back: let go, down again, counted, switched off
  f options bit 0: off the floor only, and back
  g FORGET a key and every key
  h the key at work, a second flagged key, a flagged key with no Rapid Trigger
  i nine flagged keys: eight slots
  j the instructions of a scan with a flagged key held
+4.1, a floor that gives too little and a finger that lifts as a finger does:
+ k squash 2: the pressure part comes on within 24 taps, lets go sooner than
+   the usual rules and than "off the floor only", never later, nothing taken
+   back
+ l squash 0: never later, nothing taken back; on or not is said
+ m such a key held still for 20 s: no call
+ n the reading shifts by 4 counts with no change of the push: a let-go is
+   taken back within the check time and counted; five of them and it is off
+ o the row of 0xBF: sway (byte 15), bits bit 5 during a stiff call; options
+   bit 7 is checked first of all
 
 Not here: the three ADCs, their interrupts and "always reading" (a held key
 is read again between scans on the board). check_31_live_emu.py has that
 chip model; `--chip` below plays a short version of c on it.
 """
+import json
 import sys
 from pathlib import Path
 
@@ -93,6 +105,9 @@ class Mad68:
     seat = 900                           # as check_207_matrix_emu.py's bottom: 900 counts past rest
     K, KI, KP, nine = D, A, 20, list(range(8))
     scan_us, insn_us = 296, 1.25 / 168   # a scan on the board; CPI 1.25 at 168 MHz (speed_emu.py)
+    # 4.1's pressure part on a stiff floor: in the build unless its keyboard.json leaves it out
+    stiff = str(json.loads((_here.parent / "keyboard.json").read_text()).get("_soul", {}).get("defines", {})
+                .get("SOUL_RTP_STIFF", 1)) != "0"
 
     def __init__(self, dt_us):
         self.dt_us = dt_us

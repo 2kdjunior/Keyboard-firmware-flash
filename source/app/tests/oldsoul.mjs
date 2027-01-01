@@ -12,7 +12,7 @@ export const VERSIONS = {
   "2.08": { sv: 4, last: 24, rev: 1 }, "2.09": { sv: 4, last: 24, rev: 2 }, "2.10": { sv: 5, last: 24, rev: 3 }, "2.11": { sv: 5, last: 28, rev: 4 },
   "2.12": { sv: 5, last: 28, rev: 5 }, "2.13": { sv: 5, last: 28, rev: 6 }, "2.14": { sv: 5, last: 28, rev: 7 }, "2.15": { sv: 5, last: 29, rev: 8 },
   // newer than any there is
-  "2.19": { sv: 6, last: 29, rev: 12 },
+  "2.20": { sv: 6, last: 29, rev: 13 },
 };
 // The version each command came with (0xD5, Tournament mode: gone in 2.14, but answered)
 const SINCE = [[[0xce], 5], [[0xcf, 0xd0, 0xd1, 0xd2, 0xd3, 0xd4], 6], [[0xd5], 7], [[0xb0, 0xb1, 0xb2, 0xd6], 8], [[0xb3, 0xb4, 0xb5, 0xb6, 0xb7], 10], [[0xb8, 0xb9], 11], [[0xbc, 0xbd, 0xbe], 15], [[0xbb], 18]];

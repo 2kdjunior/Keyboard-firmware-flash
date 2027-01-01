@@ -115,7 +115,7 @@ bool sa_hw_pin_read(uint8_t pin) {
   return (sa_port(pin)->idt >> (pin % 16)) & 1;
 }
 
-bool sa_hw_drive_test(uint8_t pin, bool level) {
+ROOM_COLD bool sa_hw_drive_test(uint8_t pin, bool level) {
   // Interrupts off so the drive lasts about a microsecond, never longer
   const uint32_t primask = __get_PRIMASK();
   __disable_irq();
@@ -136,9 +136,10 @@ bool sa_hw_drive_test(uint8_t pin, bool level) {
 // readings of each channel in ch[] (the caller put them in analog mode) into
 // avg[], read the pins back again and float them. Returns a bitmask of the
 // pins that read back their level both times (all bits = every pin followed).
-SA_SMALL uint8_t sa_hw_drive_sample(const uint8_t *pins, uint8_t npins, uint8_t levels,
-                           uint32_t settle_us, const uint8_t *ch, uint8_t nch,
-                           uint8_t samples, uint16_t *avg) {
+SA_SMALL ROOM_COLD uint8_t
+sa_hw_drive_sample(const uint8_t *pins, uint8_t npins, uint8_t levels,
+                   uint32_t settle_us, const uint8_t *ch, uint8_t nch,
+                   uint8_t samples, uint16_t *avg) {
   if (npins == 0 || npins > 4 || settle_us > 100 || samples == 0)
     return 0;
   const uint8_t all = (uint8_t)((1u << npins) - 1);
@@ -732,7 +733,7 @@ void sa_hw_finder_poll(void) {
   command_task();
 }
 
-void sa_hw_after_commit(const sa_block_t *b) {
+ROOM_COLD void sa_hw_after_commit(const sa_block_t *b) {
   // Every setting back to defaults: the default keymap and Key Print pairs
   // come from the block just written. The rest value calibrates down from
   // the top at every power-up; the travel is what the finder measured.
@@ -816,7 +817,8 @@ static uint8_t sl_chip_sck = SA_NONE, sl_chip_miso = SA_NONE;
 #endif
 
 // DMA1 channel 1 feeds an SPI's data register, one shot per frame
-static void sl_dma_init(spi_type *spi, dmamux_requst_id_sel_type request) {
+ROOM_COLD static void sl_dma_init(spi_type *spi,
+                                  dmamux_requst_id_sel_type request) {
   dma_init_type dma;
   crm_periph_clock_enable(CRM_DMA1_PERIPH_CLOCK, TRUE);
   dma_reset(DMA1_CHANNEL1);
@@ -840,7 +842,7 @@ bool sl_hw_pin_supported(uint8_t pin) { return pin == SL_PIN_PA10; }
 
 uint32_t sl_hw_ms(void) { return timer_read(); }
 
-void sl_hw_start(uint8_t pin, bool bitbang) {
+ROOM_COLD void sl_hw_start(uint8_t pin, bool bitbang) {
   if (pin != SL_PIN_PA10)
     return;
   crm_periph_clock_enable(CRM_GPIOA_PERIPH_CLOCK, TRUE);
@@ -889,7 +891,7 @@ bool sl_hw_chip_supported(uint8_t mosi, uint8_t sck, uint8_t miso) {
 }
 
 // A pin of port C handed to SPI3: mux 6, strong drive, multiplexed push-pull
-static void sl_chip_mux(uint8_t pin) {
+ROOM_COLD static void sl_chip_mux(uint8_t pin) {
   const uint32_t n = pin % 16u;
   GPIOC->muxh = (GPIOC->muxh & ~(0xFu << ((n - 8) * 4))) |
                 (SL_CHIP_MUX << ((n - 8) * 4));
@@ -905,7 +907,8 @@ static void sl_chip_drain(void) {
     sa_hw_delay_us(1);
 }
 
-void sl_hw_chip_start(uint8_t mosi, uint8_t sck, uint8_t miso, uint8_t cs) {
+ROOM_COLD void sl_hw_chip_start(uint8_t mosi, uint8_t sck, uint8_t miso,
+                                uint8_t cs) {
   if (!sl_hw_chip_supported(mosi, sck, miso))
     return;
   crm_periph_clock_enable(CRM_GPIOC_PERIPH_CLOCK, TRUE);
@@ -944,7 +947,7 @@ void sl_hw_chip_start(uint8_t mosi, uint8_t sck, uint8_t miso, uint8_t cs) {
   }
 }
 
-uint8_t sl_hw_chip_read(const uint8_t *bytes, uint32_t n) {
+ROOM_COLD uint8_t sl_hw_chip_read(const uint8_t *bytes, uint32_t n) {
   if (sl_chip_cs == SA_NONE || sl_chip_miso == SA_NONE)
     return 0xFF;
   uint8_t v = 0xFF;
@@ -1037,7 +1040,7 @@ void sl_hw_send(const uint8_t *bytes, uint32_t n) {
   DMA1_CHANNEL1->ctrl_bit.chen = TRUE;
 }
 
-SA_SMALL void sl_hw_stop(uint8_t pin) {
+SA_SMALL ROOM_COLD void sl_hw_stop(uint8_t pin) {
   if (sl_bitbang) {
     sl_bitbang = false;
     sa_hw_pin_mode(pin, SA_MODE_PULL_DOWN);

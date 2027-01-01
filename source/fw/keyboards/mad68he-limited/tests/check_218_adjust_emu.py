@@ -263,9 +263,10 @@ turn()
 # 1. capability and the switch
 out = command(LEARN_CMD, 0)
 assert out[7] & CAN_ADJUST and out[20] == 0 and out[1] == 0, list(out[:21])
-# (INFO byte 24 is the firmware's revision, 2.18 = 11: the program goes by 0xB5 byte 7, not by this)
+# (INFO byte 24 is the firmware's revision, 2.18 = 11, 2.19 = 12: the program goes by 0xB5 byte 7, not
+# by this)
 rev = command(INFO)[24]
-assert rev in (10, 11), rev
+assert rev >= 10, rev
 bb = command(LP_MORE, 0)
 assert (bb[1], bb[2], bb[3], bb[58], bb[59]) == (1, 0, 6, 0, 1), (list(bb[:4]), bb[58], bb[59])
 assert command(LP_MORE, N_KEYS - 2)[3] == 2

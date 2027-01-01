@@ -48,9 +48,9 @@ unless noted.
 | BB | What else the keys learned (4.0, firmware 2.18; refused by builds without Lowest point mode) | offset | [1] 1 (this layout) [2] bit per profile: every setting adjusts itself [3] keys in this packet, then up to 6 x 9 bytes: let-go distance learned (signed: travel units added to the key's own Rapid Trigger distances, or to its Intent lift), let-go distance in use in the current profile (Rapid Trigger's, or the lift; 0 = none), the point a slow press fires at in the current profile (firm point, or a plain key's actuation point; 0 = the key does not learn in this profile), usual depth of a clean press (0 = not known yet), how careful (2 bits each: speed step, firm point, let-go distance; 0-3 = a step lower after 32 / 128 / 512 / 2048 clean presses), fastest movement that did not fire (units/ms), deepest (travel), most a pressed key rose and came back (travel), flags (bit 0-2: that kind is on trial after a step lower; bit 3: learns as a plain key, no early press; bit 4: the let-go distance in use is the lift, the key has no Rapid Trigger; bit 5: the speed step is over where the key starts; bit 6: the firm point is over where it starts). [58] the current profile, which the values in use and bits 3-4 are for [59] 1: the let-go distance, the depth, how careful and what the key has seen are kept when the keyboard is unplugged (the trial bits never are: a key is off trial after power-up), 0: this keyboard has no room for them |
 | BC | Two keyboard lanes, "16,000 Hz" (`soul-at32-ml2` only, fw/include/soul_lanes.h; refused elsewhere) | [1] 0 read; 1 set: [2] 0 / 1 two lanes, [3] halvings below 8000 Hz 0..3 (0 with two lanes); 2 start the 2 s try-out (not while USB is not set up). Anything else is refused | see "Soul AT32: two keyboard lanes" below |
 | BD | Switch type (3.0; INFO byte 29 = 1) | [1] 0 read; 1 set: [2] curve, k in eighths (8..255, 0 = the standard curve) [3] full travel in 20 um (100..250, 0 = 4.0 mm) [4] 1 = keep every key firing at the same place (its numbers change), 0 = keep the numbers. Anything else is refused | [1] curve [2] full travel [3] 1. See "Travel curve" below |
-| BF | Rapid Trigger + (4.0; INFO byte 30 = 1, refused elsewhere) | [1] 0 read: [2] the first slot wanted; 1 forget: [2] key, 255 = every key; 2 set: [2] the options byte (bit 0 = off the floor only; any other bit is refused), saved. Anything else is refused | [1] slots: the keys of a profile that can have it at once (as INFO byte 31) [2] the options byte [3] the length of a row (18), then from [4] up to 3 rows, one per slot, from the slot asked for (after a forget or a set: from slot 0). See "Rapid Trigger +" below |
+| BF | Rapid Trigger + (4.0; INFO byte 30 = 1, refused elsewhere) | [1] 0 read: [2] the first slot wanted; 1 forget: [2] key, 255 = every key; 2 set: [2] the options byte (bit 0 = off the floor only; any other bit is refused), saved. Anything else is refused | [1] slots: the keys of a profile that can have it at once (as INFO byte 31) [2] the options byte; from 4.1 with bit 7 set when the pressure part works on a stiff floor too (in the reply only, never sent) [3] the length of a row (18), then from [4] up to 3 rows, one per slot, from the slot asked for (after a forget or a set: from slot 0). See "Rapid Trigger +" below |
 
-INFO (C0) byte 5 is the settings version (3 from 2.07, 4 from 2.08); byte 22 = 1 on 2.07 or newer, byte 23 = 0 (was the Tournament mode flags up to 2.13); byte 24 = 1 on 2.08 (B1, B2, D6, the speed ladder in CF), 2 on 2.09 (the hold guard; no new commands), 3 on 2.10 (B3, B4, B5, B6, B7), 4 on 2.11 or newer (B8), 5 on 2.12 or newer (PAIRS bytes 45-58, Auto optimise keeps the Intent speed at the default or stricter), 6 on 2.13 or newer (B5 reply byte [7], B3 bytes [22] and [23]), 7 on 2.14 or newer (no Tournament mode), 8 on 2.15, 9 on 2.16, 10 on 2.17 (D6 with 2, B0 with 1 in [2]): always the version's last part minus 7, set by `build.py` from `tools/fwversions.py`. Byte 27 = 1 when the build has Echo Guard (2.11; 0 on lean builds). Byte 28 = 1 when it has the Proof Recorder and the depth floor (B9; builds with the event log). Bytes 18-19 = the full travel in um (4000 until a switch is picked with BD). Byte 29 = 1 on 3.0 or newer: BD works. Byte 30 = 1 when the build has Rapid Trigger + (4.0): BF works and bit 3 of a key's flags is kept; byte 31 = the keys of a profile that can have it at once (8, or 2 on a chip with little memory). Both are 0 on older firmware and on builds without it. 0xB4 events, 2.11: byte [2] bit 7 = the Proof Recorder's trial would have refused this fire. B1 reply kind 3 = an Echo Guard depth changed, 4 = a firm-point fire marked in the event log only (nothing learned).
+INFO (C0) byte 5 is the settings version (3 from 2.07, 4 from 2.08); byte 22 = 1 on 2.07 or newer, byte 23 = 0 (was the Tournament mode flags up to 2.13); byte 24 = 1 on 2.08 (B1, B2, D6, the speed ladder in CF), 2 on 2.09 (the hold guard; no new commands), 3 on 2.10 (B3, B4, B5, B6, B7), 4 on 2.11 or newer (B8), 5 on 2.12 or newer (PAIRS bytes 45-58, Auto optimise keeps the Intent speed at the default or stricter), 6 on 2.13 or newer (B5 reply byte [7], B3 bytes [22] and [23]), 7 on 2.14 or newer (no Tournament mode), 8 on 2.15, 9 on 2.16, 10 on 2.17 (D6 with 2, B0 with 1 in [2]), 11 on 2.18 (BB, BF), 12 on 2.19 (BF: bit 7 of the options byte in the reply, row byte 15, bit 5 of a row's bits; no new commands): always the version's last part minus 7, set by `build.py` from `tools/fwversions.py`. Byte 27 = 1 when the build has Echo Guard (2.11; 0 on lean builds). Byte 28 = 1 when it has the Proof Recorder and the depth floor (B9; builds with the event log). Bytes 18-19 = the full travel in um (4000 until a switch is picked with BD). Byte 29 = 1 on 3.0 or newer: BD works. Byte 30 = 1 when the build has Rapid Trigger + (4.0): BF works and bit 3 of a key's flags is kept; byte 31 = the keys of a profile that can have it at once (8, or 2 on a chip with little memory). Both are 0 on older firmware and on builds without it. 0xB4 events, 2.11: byte [2] bit 7 = the Proof Recorder's trial would have refused this fire. B1 reply kind 3 = an Echo Guard depth changed, 4 = a firm-point fire marked in the event log only (nothing learned).
 Keycode 0xF8 was the Tournament mode key (2.07 to 2.13). It is reserved (SP_RESERVED_F8): it may still be on a saved keymap, and sends and does nothing.
 
 The misclick key is keycode 0xF9 (SP_MISCLICK, 2.08; 4.0: in a profile where every key adjusts itself it also
@@ -238,23 +238,41 @@ none was measured on a keyboard.
 Backups carry the curve they were made on (`sw`); the program moves their points when the keyboard is on
 another one (`onCurve`). Share codes are always on the standard curve.
 
-## Rapid Trigger + (0xBF, 4.0)
+## Rapid Trigger + (0xBF, 4.0; a stiff floor: 4.1)
 
 A held key lets go when the finger starts to ease off it, before the key has risen
 (`core/soul_rtp.h`, `fw/include/soul_plus.h`; for people: `RAPID-TRIGGER-PLUS.md`). INFO byte 30 = 1
 says the build has it, byte 31 how many keys of a profile can have it at once.
+From 4.1 (Soul 2.19) the pressure part also works on a key whose floor gives little
+(`CHANGES-4.1.md`). That added no command and no settings byte: one bit in the reply, one byte and
+one bit in a row. All three are 0 on 4.0.
 
 - **Per key:** bit 3 (8) of the key's flags (C1 / C2). The keys of the current profile with the bit
   get a slot each, at most INFO byte 31 of them. A key keeps its slot while it has the bit. The rule
   acts only on a key with Rapid Trigger on that is not a layer or menu key.
 - **Options byte** (BF with 2 in [1]; saved, for the whole keyboard): bit 0 = off the floor only,
   the pressure part never lets go. A byte with another bit set is refused.
+- **Bit 7 of the options byte in a reply** (0x80, `SOUL_RTP_HAS_STIFF`, 4.1): set when this build
+  has the pressure part on a stiff floor too. It is read only: it is not saved, and a set with it
+  is refused like any other bit than bit 0. So a program takes it off before it keeps or sends the
+  byte (`rtpReply` in `app/protocol.mjs` gives it as `hasStiff` and leaves it out of `options`).
+  Clear on 4.0, and on a 4.1 build made with `"SOUL_RTP_STIFF": "0"` in its `keyboard.json`, which
+  behaves as 4.0 but for 4.1's two mends (`CHANGES-4.1.md`, "Mended").
 - **A row** (BF reply from [4], 18 bytes per slot, the start of `rtp_slot_t`): [0..1] seat (u16 LE,
   a level: 16 x counts, 0 = not known) [2] spread, half counts [3] squash, counts [4] noise,
   sixteenths of a count [5] lead, quarter ms [6] score, 0..24, the pressure part switches on at 12
   [7] step 0..5 [8] seats [9] flags, bit 0 = the pressure part is on [10] clean [11] odd
   [12] let-gos taken back (stops at 255) [13] trim, signed -2..+2 [14] key + 1, 0 = the slot is free
-  [15] 0 [16] state and [17] bits of this press (bit 0 pressed, bit 4 let go by Rapid Trigger +).
+  [15] sway (4.1): how far the mean of the last few levels wanders under the held level in a hold
+  on a stiff floor, a long mean (up over about 128 levels, down over about 256), 1/64 of a count; 64 after a forget;
+  always 0 on 4.0 [16] state and [17] bits of
+  this press (bit 0 pressed, bit 3 the pressure part called this press's let-go, bit 4 let go by
+  Rapid Trigger +, bit 5 (4.1) that call was made the stiff floor's way, bit 6 (4.1) a call of
+  this press was taken back and the hold is settling again).
+- **A floor that gives little** (`rtp_stiff()`): seats >= 16 and squash x 16 < 6 x q + spread x 16,
+  q = noise kept inside 8 to 32. On 4.0 the pressure part never lets such a key go. On 4.1 it does,
+  by fixed sizes instead of a share of the squash: `RAPID-TRIGGER-PLUS.md`, "How a stiff floor is
+  read".
 - What a key has learned is in RAM only: it is gone when the power goes, and with BF 1.
 - A read past the last slot answers with no rows. A program steps through the rows by [3].
 

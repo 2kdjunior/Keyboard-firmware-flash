@@ -77,7 +77,7 @@ const mock = () => {
   await p.waitForFunction(() => window.__handover === 1, null, { timeout: 5000 }).catch(() => {});
   const st = await p.evaluate(async () => {
     const H = await import("/hpmisp.mjs");
-    const soul = new Uint8Array(await (await fetch("/firmware/hpm/Soul-HPM-v1.21.0.bin")).arrayBuffer());
+    const soul = new Uint8Array(await (await fetch("/firmware/hpm/Soul-HPM-v1.22.0.bin")).arrayBuffer());
     const want = H.buildInstallImage(soul, window.__stock);
     const d = window.__dev;
     return { same: d.mem.every((x, i) => x === want[i]), bad: d.log.filter((l) => l[0] === "forbidden").length, hand: window.__handover };
@@ -90,7 +90,7 @@ const mock = () => {
   // D
   await p.evaluate(async () => {
     const H = await import("/hpmisp.mjs");
-    const soul = new Uint8Array(await (await fetch("/firmware/hpm/Soul-HPM-v1.21.0.bin")).arrayBuffer());
+    const soul = new Uint8Array(await (await fetch("/firmware/hpm/Soul-HPM-v1.22.0.bin")).arrayBuffer());
     return window.__plug({ flash: H.buildInstallImage(soul, window.__stock) });
   });
   await p.evaluate(() => window.__ui.notice());

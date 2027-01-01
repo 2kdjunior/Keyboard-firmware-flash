@@ -73,7 +73,8 @@ bool soul_rtp_command(const uint8_t *in, uint8_t *out) {
     return false;
   }
   out[1] = SOUL_RTP_SLOTS;
-  out[2] = soul_settings->rtp_opts;
+  out[2] = (uint8_t)(soul_settings->rtp_opts |
+                     (SOUL_RTP_STIFF ? SOUL_RTP_HAS_STIFF : 0));
   out[3] = RTP_REPORT;
   _Static_assert(4 + SOUL_RTP_ROWS * RTP_REPORT <= 58,
                  "the Rapid Trigger + answer is one packet");
