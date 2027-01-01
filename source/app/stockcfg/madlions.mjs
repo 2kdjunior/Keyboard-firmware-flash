@@ -61,7 +61,7 @@ export function makeIo(device, { timeoutMs = 1000, settleMs = 200, log = [] } = 
   const state = { write: false, keys: ROWS * COLS.get(device.productId) };
   const send = guarded(policy(state), (b) => device.sendReport(0, b), log);
   let waiting = null;
-  device.addEventListener?.("inputreport", (e) => { const r = view(e.data).slice(0, REPORT); if (waiting?.fits(r)) { const w = waiting; waiting = null; w.resolve(r); } });
+  device.addEventListener?.("inputreport", (e) => { const r = view(e.data); if (waiting?.fits(r)) { const w = waiting; waiting = null; w.resolve(r.length > REPORT ? r.subarray(0, REPORT) : r); } });
   const ask = async (bytes) => {
     const p = new Uint8Array(REPORT); p.set(bytes);
     const head = p[1] === CH ? 3 : p[0] === 0x12 ? 4 : 1;
@@ -72,6 +72,7 @@ export function makeIo(device, { timeoutMs = 1000, settleMs = 200, log = [] } = 
       await send(p);
       const r = await got;
       if (r?.[0] === 0xff) throw new Refused("This firmware does not know that settings command. Nothing was changed.");
+      if (r && r.length < REPORT) throw new Error("The keyboard's settings read was cut short. Nothing was changed.");
       if (r) return r;
     }
     throw new Error("The keyboard did not answer. Close MadLions' own page and try again.");
@@ -93,6 +94,7 @@ async function table(io, sub) {
   for (let off = 0; off < io.state.keys; off += per) {
     const n = Math.min(per, io.state.keys - off);
     const r = await io.ask([0x02, CH, sub, 0, 0, off >> 8, off & 255, n]);
+    if (r.length < 8 + n * size) throw new Error("The keyboard's settings read was cut short. Nothing was changed.");
     out.set(r.subarray(8, 8 + n * size), off * size);
   }
   return out;
@@ -108,7 +110,7 @@ async function writeTable(io, sub, data) {
 
 export async function readSettings(io, info) {
   const map = new Uint8Array(io.state.keys * 2);
-  for (let o = 0; o < map.length; o += 28) { const n = Math.min(28, map.length - o); map.set((await io.ask([0x12, o >> 8, o & 255, n])).subarray(4, 4 + n), o); }
+  for (let o = 0; o < map.length; o += 28) { const n = Math.min(28, map.length - o), r = await io.ask([0x12, o >> 8, o & 255, n]); if (r.length < 4 + n) throw new Error("The keyboard's settings read was cut short. Nothing was changed."); map.set(r.subarray(4, 4 + n), o); }
   const ap = await table(io, SUB.AP), rt = await table(io, SUB.RT), keys = [];
   for (let s = 0; s < io.state.keys; s++) {
     const code = u16(map, s * 2);

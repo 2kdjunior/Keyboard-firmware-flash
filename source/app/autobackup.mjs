@@ -2,8 +2,8 @@
 // connects, a moment after you change something, and right before a firmware
 // update, a restore or a factory reset. Files in Documents\Soul HE\backups
 // (desktop/backups.js keeps the newest few for each keyboard); in a browser,
-// the last three in the page's own storage. The same files "Back up the whole
-// keyboard" saves, so any of them loads by hand too.
+// the last three of each kind in the page's own storage. The same files
+// "Back up the whole keyboard" saves, so any of them loads by hand too.
 //
 // A keyboard that comes back with everything at its defaults, while the last
 // copy has settings of yours (an update that starts over, a trip to the stock
@@ -30,7 +30,7 @@ export function readName(name) {
 // the plain ones and the "before ..." ones counted apart
 export function tooMany(names, n = 6) {
   const by = new Map();
-  for (const f of names.map(readName).filter(Boolean).sort((a, b) => b.at - a.at)) { const k = f.tag + (f.why === "auto"); by.set(k, [...(by.get(k) || []), f.name]); }
+  for (const f of names.map(readName).filter(Boolean).sort((a, b) => b.at - a.at || b.name.localeCompare(a.name))) { const k = f.tag + (f.why === "auto"); by.set(k, [...(by.get(k) || []), f.name]); }
   return [...by.values()].flatMap((l) => l.slice(n));
 }
 
@@ -43,6 +43,16 @@ export function untouched(o, caps) {
   const core = (p) => JSON.stringify([p.act, p.soul, p.keymap, p.socd, p.multi, (p.ak || []).filter((b) => b[2])]);
   return o.profiles.every((p) => core(p) === core(o.profiles[0])) && caps.every((c, k) => o.profiles[0].keymap[0][k] === c);
 }
+// Soul's own lights and options, as a factory reset puts them back
+const factoryLights = (o) => {
+  const r = o.light?.rgb;
+  // A refused lights read leaves no rgb. That is still the factory look:
+  // firmware without lights, including Soul Instant 68, never reports them.
+  return !r || (r.effect === 13 && r.hue === 0 && r.sat === 255 && r.val === 210 && r.speed === 70);
+};
+const factoryWhole = (o) => !!(o && o.light?.rgb && o.options != null);
+const factoryLook = (o, caps) => untouched(o, caps) && factoryLights(o) && (o.options == null || o.options === 4);
+export const canRememberFactory = (o, caps) => factoryWhole(o) && factoryLook(o, caps);
 
 // Commands that change something kept in a backup. Some read and write with
 // the same number: those only when the byte after the profile says write.
@@ -53,11 +63,29 @@ const BOTH = new Set([CMD.QSTOP, CMD.MULTI, CMD.NEIGHBOUR, CMD.ECHO]), FIRST_ARG
 export const isWrite = (id, args) => WRITES.has(id) || (BOTH.has(id) && args[1] === 1) || (FIRST_ARG.has(id) && args[0] === 1) || (id === CMD.PROOF && args[0] === 3) || (id === CMD.LEARN && args[0] === 3)
   || (id === CMD.RTP && args[0] === 2);   // 4.0: Rapid Trigger +'s option (not its forget: what a key learns is not in a backup)
 
-const LOCAL = "soulhe-kept-";
+const LOCAL = "soulhe-kept-", KEEP_PAGE = 3;   // browser: newest three of each kind, as the comment above says
 function localFiles(storage) {   // no program around the page
   const names = () => { const out = []; for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k.startsWith(LOCAL)) out.push(k.slice(LOCAL.length)); } return out; };
+  const prune = (keep) => { for (const old of tooMany(names(), keep)) storage.removeItem(LOCAL + old); };
   return { folder: null, async list() { return names(); }, async read(n) { return storage.getItem(LOCAL + n); },
-    async save(n, t) { for (const old of tooMany([...names(), n], 2)) storage.removeItem(LOCAL + old); storage.setItem(LOCAL + n, t); return n; } };
+    async save(n, t) {
+      // Write the new copy first: a full store must not drop an older one
+      // and then fail to keep the new one.
+      try { storage.setItem(LOCAL + n, t); }
+      catch (e) {
+        const drop = tooMany([...names(), n], KEEP_PAGE);
+        if (!drop.length) throw e;
+        const held = drop.map((old) => [old, storage.getItem(LOCAL + old)]);
+        for (const old of drop) storage.removeItem(LOCAL + old);
+        try { storage.setItem(LOCAL + n, t); }
+        catch (e2) {
+          for (const [old, text] of held) if (text != null) try { storage.setItem(LOCAL + old, text); } catch { /* still no room */ }
+          throw e2;
+        }
+      }
+      prune(KEEP_PAGE);
+      return n;
+    } };
 }
 
 export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange = () => {} } = {}) {
@@ -66,25 +94,65 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
     : null;
   const page = localFiles((() => { try { return window.localStorage; } catch { return { length: 0, key: () => "", getItem: () => null, setItem() { throw new Error("no storage"); }, removeItem() {} }; } })());
   const files = () => (disk && !ctx.pretend ? disk : page);   // a pretend keyboard leaves nothing in Documents
-  let list = [], timer = null, last = null, lastId = null, failed = 0;   // failed: copies in a row that could not be made
+  let list = [], timer = null, last = null, lastId = null, failed = 0, chain = Promise.resolve();   // failed: copies in a row that could not be made; chain: one copy at a time
+  const factoryKey = () => "soulhe-factory-" + fnv(ctx.kbId || "");
+  const readFactory = () => { try { return JSON.parse(globalThis.localStorage?.getItem(factoryKey()) || "null"); } catch { return null; } };
+  const writeFactory = (o) => { try { globalThis.localStorage?.setItem(factoryKey(), JSON.stringify(o)); } catch { /* no room: the key-only question still works */ } };
   const caps = () => ({ N: ctx.N, layers: ctx.BOARD.numLayers, gameKeys: ctx.gameKeys, v208: ctx.v208, echoGuard: ctx.echoGuard, proof: ctx.proof, rtPlus: !!ctx.rtPlus, numProfiles: ctx.numProfiles || 1 });
   const can = () => !!(ctx.kb && ctx.kbId);
   const mine = () => list.filter((f) => f.tag === fnv(ctx.kbId || ""));
   async function look() {
-    try { list = (await files().list()).map(readName).filter(Boolean).sort((a, b) => b.at - a.at); } catch { list = []; }
+    try { list = (await files().list()).map(readName).filter(Boolean).sort((a, b) => b.at - a.at || b.name.localeCompare(a.name)); } catch { list = []; }
     return list;
   }
   async function newest() {
     for (const f of mine()) try { return { file: f, data: fromJson(await files().read(f.name)) }; } catch { /* damaged: the one before it */ }
     return null;
   }
-  // One copy now. Answers its name, or null when nothing changed since the last
-  async function keep(why, now = null) {
-    const id = ctx.kbId, kb = ctx.kb, meta = metaOf();
-    const o = now || await collectKeyboard(kb, caps());
+  // A name that is not already a copy. The name only has the time to the
+  // second, so two copies of one keyboard in that second would sort as a
+  // tie and the older one could look newest. Each copy gets its own second.
+  async function unusedName(board, id, why) {
+    const have = await files().list();
+    const tag = fnv(id);
+    let d = new Date();
+    for (let i = 0; i < 16; i++) {
+      const n = fileName(board, id, why, d), at = readName(n)?.at;
+      const taken = have.some((old) => { const f = readName(old); return old === n || (f && f.tag === tag && at && +f.at === +at); });
+      if (!taken) return n;
+      d = new Date(d.getTime() + 1000);
+    }
+    throw new Error("A copy from this second is already kept.");
+  }
+  // A keyboard that is back at its defaults, while the last copy has settings
+  // of yours, is asked about instead of having the defaults saved over it.
+  async function shouldAsk(now, capsNow) {
+    const had = await newest();
+    if (!had || sameSettings(had.data, now) || had.data.keys !== ctx.N) return null;
+    const snap = readFactory();
+    const clean = factoryWhole(snap) ? untouched(now, capsNow) && sameSettings(now, snap) : factoryLook(now, capsNow);
+    return clean ? had : null;
+  }
+  function showAsk(had) {
+    $("backtext").textContent = `This keyboard is back at its defaults. Your settings from ${when(had.file.at).replace("Today", "today")} are kept. Put them back?`;
+    $("backbar").classList.remove("hidden"); $("backgo").dataset.name = had.file.name;
+  }
+  // One copy now. Answers its name, null when nothing changed since the last,
+  // or { ask } when a connect copy found the keyboard back at its defaults.
+  async function keepNow(why, who, ask) {
+    const { kb, id, meta } = who;
     if (kb !== ctx.kb || id !== ctx.kbId) throw new Error("The keyboard was unplugged.");
-    const text = toJson(o, meta), was = why === "auto" && (lastId === id ? last : (await newest())?.data);
-    const next = fromJson(text), name = was && sameSettings(was, next) ? null : fileName(meta.board, id, why);
+    // Always read the keyboard here. A capture taken before this copy was
+    // queued can already be older than a copy that finished while it waited.
+    const o = await collectKeyboard(kb, caps());
+    if (kb !== ctx.kb || id !== ctx.kbId) throw new Error("The keyboard was unplugged.");
+    const text = toJson(o, meta), next = fromJson(text);
+    if (ask) {
+      const had = await shouldAsk(next, meta.caps);
+      if (had) return { ask: had };
+    }
+    const was = why === "auto" && (lastId === id ? last : (await newest())?.data);
+    const name = was && sameSettings(was, next) ? null : await unusedName(meta.board, id, why);
     if (name) await files().save(name, text);
     // only now: a copy that was not saved is not the last one
     last = next; lastId = id;
@@ -92,6 +160,14 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
     if (name) await look();
     if (name || back) onChange();
     return name;
+  }
+  function keep(why, ask = false) {
+    // Remember the keyboard that asked. A copy that waits must not read
+    // whichever keyboard is plugged in when the wait ends.
+    const who = { kb: ctx.kb, id: ctx.kbId, meta: metaOf() };
+    const run = chain.then(() => keepNow(why, who, ask), () => keepNow(why, who, ask));
+    chain = run.then(() => {}, () => {});
+    return run;
   }
   // A copy could not be made: Settings says so, and it tries again
   function trouble(e, retry = soon) {
@@ -135,14 +211,31 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
         if (kb !== ctx.kb || !can()) return;
         if (busy()) return void this.connect();
         try {
-          const now = await collectKeyboard(kb, caps()), had = await newest(), clean = untouched(now, metaOf().caps);
+          const now = await collectKeyboard(kb, caps()), had = await newest(), capsNow = metaOf().caps;
           if (kb !== ctx.kb) return;
-          if (clean && had && !untouched(had.data, metaOf().caps) && had.data.keys === ctx.N) {
-            $("backtext").textContent = `This keyboard is back at its defaults. Your settings from ${when(had.file.at).replace("Today", "today")} are kept. Put them back?`;
-            $("backbar").classList.remove("hidden"); $("backgo").dataset.name = had.file.name;
+          // Remember the factory look the first time this keyboard is seen
+          // with Soul's own lights, so a later lights-only or options-only
+          // reset can still ask. Asking just because the last copy differs
+          // would offer to undo a change you just made.
+          const hadSnap = readFactory();
+          // A first read can miss the lights or the options. Keep that from
+          // standing as the factory look: a later complete factory read replaces it.
+          if (canRememberFactory(now, capsNow) && (!hadSnap || !factoryWhole(hadSnap))) writeFactory(now);
+          const snap = readFactory();
+          // With a remembered factory look, ask only when the keyboard matches
+          // it. Without one, ask only when the keyboard is at that factory look
+          // now: a lights-only reset still asks, a refused lights read still
+          // asks, and a change you just made does not.
+          const clean = factoryWhole(snap) ? untouched(now, capsNow) && sameSettings(now, snap) : factoryLook(now, capsNow);
+          if (clean && had && !sameSettings(had.data, now) && had.data.keys === ctx.N) {
+            showAsk(had);
             return;   // no copy of the defaults until you answer, so the question comes back after a re-plug
           }
-          await keep("auto", now);
+          // The copy reads the keyboard again. If it waited, and the keyboard
+          // was reset meanwhile, that later read must ask instead of saving
+          // the defaults over the copy that still has your settings.
+          const keptNow = await keep("auto", true);
+          if (keptNow?.ask) showAsk(keptNow.ask);
         } catch (e) { if (kb === ctx.kb) trouble(e, (ms) => { this.t = setTimeout(() => this.connect(), ms); }); }
       }, first);
     },

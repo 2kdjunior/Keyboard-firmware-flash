@@ -213,6 +213,12 @@ ok(RY.columns("gen2", 0x0507).unit === 0.005 && RY.columns("gen2", 0x0209).unit 
   ok(JSON.stringify(fk.t) === JSON.stringify(t0) && fk.rapid === 0 && fk.bad.length === 0, "DrunkDeer A75 Ultra: Undo puts every table back");
   const short = await openStock(new FakeDrunkDeer({ ids: [11, 4, 4], fw: 81, mode: "new", dropChunk: 3 }).asHid(), opt());
   await throws(() => short.driver.readSettings(short.io, short.info), /did not send its settings/, "DrunkDeer: a missing part of a table is an error, not a guess");
+  {
+    const fk = new FakeDrunkDeer({ ids: [11, 4, 4], fw: 81, mode: "new" }), hid = fk.asHid(), add = hid.addEventListener;
+    hid.addEventListener = (t, f) => add(t, (e) => { const u = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength); f({ reportId: e.reportId, data: u[0] === 0xfd ? new DataView(u.slice(0, 10).buffer) : e.data }); });
+    const cut = await openStock(hid, opt());
+    await throws(() => cut.driver.readSettings(cut.io, cut.info), /did not send its settings/, "DrunkDeer: a cut-short table part is an error, not a guess");
+  }
 
   const old = new FakeDrunkDeer();   // G65, firmware 19: 0.01 mm steps, can't be read
   const o = await openStock(old.asHid(), opt());
@@ -257,6 +263,11 @@ ok(RY.columns("gen2", 0x0507).unit === 0.005 && RY.columns("gen2", 0x0209).unit 
   await s.driver.undo(s.io, s.info, snapshot(cur));
   ok([...fk.flash[0x0d]].join() === t0.join() && [...fk.flash[0x0e]].join() === r0.join() && fk.bad.length === 0, "MadLions: Undo puts both tables back byte for byte");
   await throws(() => openStock(new FakeMadLions({ protocol: 10 }).asHid(), FAST), /version 10/, "MadLions: another settings version is refused");
+  {
+    const fk = new FakeMadLions(), hid = fk.asHid(), add = hid.addEventListener;
+    hid.addEventListener = (t, f) => add(t, (e) => f({ reportId: e.reportId, data: new DataView(e.data.buffer.slice(e.data.byteOffset, e.data.byteOffset + 10)) }));
+    await throws(() => openStock(hid, FAST), /cut short/, "MadLions: a cut-short settings read is refused");
+  }
   for (const [b, what] of [[[0x0b], "jump to update mode"], [[0x0a], "settings wipe"], [[2, 0x96, 0x98], "firmware"], [[2, 0x96, 0x18], "calibration"], [[3, 0x96, 0x15], "reset"], [[3, 0x96, 0x0d, 0, 0, 0, 70, 11, 0], "a write past the end"], [[3, 0x96, 0x0d, 0, 0, 0, 0, 1, 3], "the save form the maker never uses"]]) {
     let no = false; try { await s.io.ask(b); } catch (e) { no = !!e.refused; }
     ok(no, `MadLions guard: ${what} refused`);

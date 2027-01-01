@@ -7,6 +7,7 @@
 // Beta: checked with the pretend keyboards only, not yet on a real one.
 import { DRIVERS, driverFor, openStock, snapshot, clone, applyPreset, setSnapPair, STOCK_PRESETS, USAGE } from "./stockcfg/index.mjs";
 import { pcKeys, pcText } from "./keycode.mjs";
+import { apart, oneKeyboard, two } from "./safewrite.mjs";
 
 const UNDO_KEY = "soulhe-stockcfg-undo";   // { id, when, before }
 const MAXPOLL_KEY = "soulhe-stockcfg-maxpoll";   // { [settings id]: Hz }
@@ -52,6 +53,17 @@ const SPOT = (() => {
 let sess = null, cur = null, sel = new Set(), edit = {}, busy = false, msg = { text: "", kind: "" }, device = null;
 
 async function hidList() { try { return navigator.hid ? await navigator.hid.getDevices() : []; } catch { return []; } }
+const matchesOf = (list) => list.filter((x) => driverFor(x));
+const onlyMatch = (list) => {
+  const m = matchesOf(list);
+  // Two different stock keyboards: USB can tell them apart, but this box
+  // talks to one of them, so it must not guess which.
+  if (m.length > 1 && !apart(m)) {
+    oneKeyboard(m, "plugged in that look the same on USB");
+    throw two("plugged in that Soul HE can change settings on");
+  }
+  return m[0] || null;
+};
 const opts = () => (window.__stockcfgFast ? { waitMs: 0, gapMs: 0, settleMs: 0, timeoutMs: 300 } : {});
 const undoFor = (s) => { const u = jget(UNDO_KEY); return u && s && u.id === s.id ? u : null; };
 
@@ -67,6 +79,7 @@ const run = (fn) => async () => {
 };
 
 async function connect() {
+  onlyMatch(await hidList());
   sess = await openStock(device, opts());
   const seen = jget(MAXPOLL_KEY) || {};
   const sid = sess.info.driver + ":" + (sess.info.devId ?? sess.info.pid);
@@ -80,6 +93,7 @@ async function connect() {
 
 // Every write goes through here: keep the values read before the first change for Undo
 async function save(want, what) {
+  onlyMatch(await hidList());
   // A keyboard that can't say what it is set to: the owner agrees first
   if (cur.blind) {
     if (!window.confirm(`${cur.blind}\n\nGo on?`)) throw new Error("Nothing was sent.");
@@ -108,6 +122,7 @@ async function saveKeys() {
 }
 
 async function doUndo() {
+  onlyMatch(await hidList());
   const u = undoFor(cur);
   if (!u) throw new Error("There is nothing to undo for this keyboard.");
   cur = await sess.driver.undo(sess.io, sess.info, u.before);
@@ -157,7 +172,12 @@ async function render() {
   const my = ++drawing;
   const list = await hidList();
   if (my !== drawing || busy) return;   // a newer redraw, or a job that draws when it ends
-  const d = list.find((x) => driverFor(x));
+  let d = null;
+  try { d = onlyMatch(list); }
+  catch (e) {
+    box.innerHTML = `<div class="card" id="stockcfgcard"><h3>Change its settings, no flashing</h3><p>${esc(e.message)}</p></div>`;
+    sess = null; cur = null; device = null; return;
+  }
   if (!d) { box.innerHTML = ""; sess = null; cur = null; device = null; return; }
   if (device && d !== device && !list.includes(device)) { sess = null; cur = null; }
   device = sess ? device : d;
@@ -207,7 +227,14 @@ async function render() {
   box.querySelectorAll("[data-preset]").forEach((b) => { b.onclick = run(async () => { const p = STOCK_PRESETS.find((x) => x.id === b.dataset.preset); edit = {}; await save(applyPreset(cur, p), `${p.name}: set on every key.`); }); });
   if (q("#scsnap")) q("#scsnap").onchange = run(async () => { const on = q("#scsnap").checked; await save(setSnapPair(cur, clone(cur), USAGE.A, USAGE.D, on), on ? pcText("Snap Tap is on for A and D.") : "Snap Tap is off."); });
   if (q("#scpoll")) q("#scpoll").onchange = run(async () => save({ ...clone(cur), polling: +q("#scpoll").value }, `Polling rate ${q("#scpoll").value} Hz.`));
-  if (q("#scprof")) q("#scprof").onchange = run(async () => { const n = +q("#scprof").value; cur = await sess.driver.writeSettings(sess.io, sess.info, cur, { ...clone(cur), profile: n }); sel = new Set(); edit = {}; say(`Profile ${n + 1} is on. These are its settings.`, "ok"); });
+  if (q("#scprof")) q("#scprof").onchange = run(async () => {
+    const n = +q("#scprof").value;
+    if (n === cur.profile) { say(""); return; }
+    onlyMatch(await hidList());
+    if (!undoFor(cur)) jset(UNDO_KEY, { id: cur.id, when: Date.now(), before: snapshot(cur) });
+    cur = await sess.driver.writeSettings(sess.io, sess.info, cur, { ...clone(cur), profile: n });
+    sel = new Set(); edit = {}; say(`Profile ${n + 1} is on. These are its settings.`, "ok");
+  });
   if (q("#scdzsave")) q("#scdzsave").onclick = run(async () => save({ ...clone(cur), deadzone: { top: +q("#scdzt").value, bottom: +q("#scdzb").value } }, "Dead zones changed."));
   if (q("#scundo")) q("#scundo").onclick = run(doUndo);
   q("#screread").onclick = run(async () => { cur = await sess.driver.readSettings(sess.io, sess.info); edit = {}; say("Read again.", "ok"); });

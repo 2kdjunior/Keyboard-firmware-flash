@@ -8,9 +8,10 @@ import { Keyboard, AK, SOCD, CMD } from "../protocol.mjs";
 import { fakeKeyboard } from "../fake.mjs";
 import { BOARD } from "../board.js";
 import { UI_BOARDS } from "../ui/boards.mjs";
-import { layoutOf } from "../kbid.mjs";
+import { layoutOf, fnv } from "../kbid.mjs";
 import * as S from "../share.mjs";
 import { createAutoBackup, fileName, readName, tooMany, isWrite, sameSettings, untouched } from "../autobackup.mjs";
+import { readStock, looksRight, stockToSoul, stockExchange, STOCK_PROTOCOL } from "../stock.mjs";
 import { createRequire } from "node:module";
 
 let fails = 0;
@@ -169,6 +170,293 @@ ok(isWrite(CMD.SET_ACTUATION_MAP, [0]) && isWrite(CMD.QSTOP, [0, 1, 3, 40]) && !
   const had = tries; ok((await kept.before("reset")) === false && tries === had, "no answer for the macros: not kept, and no half copy is saved");
   kb.macros = macros; ok((await kept.before("reset")) === true, "it answers again: kept");
   ctx.kb = null; ok((await kept.before("update")) === null, "no keyboard open: nothing to keep, which is not a failure");
+}
+ok(same(tooMany([...Array(5).keys()].map((i) => fileName("K", "x", "auto", new Date(2026, 0, 1, 0, 0, i))), 3).length, 2), "in a browser the newest three of a kind stay");
+{
+  const tie = ["Aa", "Bb", "Cc", "Dd"].map((b) => fileName(b, "x", "auto", new Date(2026, 0, 1, 0, 0, 1)));
+  ok(same(tooMany(tie, 3), [tie[0]]), "same-second copies: the name look() treats as older is the one that goes", tooMany(tie, 3).join(" "));
+}
+
+{ // browser storage: last three, write the new copy before dropping an old one, same-second names, one copy at a time
+  const store = new Map();
+  const storage = {
+    get length() { return store.size; },
+    key(i) { return [...store.keys()][i]; },
+    getItem(k) { return store.has(k) ? store.get(k) : null; },
+    setItem(k, v) { if (storage.full && !store.has(k) && store.size >= storage.cap) throw new Error("full"); store.set(k, String(v)); },
+    cap: 99,
+    removeItem(k) { store.delete(k); },
+    full: false,
+  };
+  globalThis.window = { localStorage: storage };
+  globalThis.localStorage = storage;
+  const kb = new Keyboard(fakeKeyboard(), 68), els = { backbar: { classList: { add() { els.asked = false; }, remove() { els.asked = true; } } }, backtext: { textContent: "" }, backgo: { dataset: {} } };
+  const ctx = { $: (id) => els[id] || { classList: { add() {}, remove() {} }, dataset: {} }, desktop: null, pretend: true, kb, kbId: "page", kbName: "K", BOARD, N: 68, travelUm: 4000, gameKeys: true, v208: true, echoGuard: true, proof: true, numProfiles: 4 };
+  const kept = createAutoBackup(ctx, { wait: { quiet: 20, first: 5, again: 40 } });
+  const names = () => [...store.keys()].filter((k) => k.startsWith("soulhe-kept-")).map((k) => k.slice("soulhe-kept-".length));
+  const wait = async (f) => { for (let i = 0; i < 400 && !f(); i++) await new Promise((r) => setTimeout(r, 10)); return f(); };
+  await kept.connect();
+  ok(await wait(() => names().length === 1), "browser: a first copy is kept");
+  for (let i = 0; i < 4; i++) { await kb.setKey(0, 0, 3, 5 + i); ok(await kept.before("update"), "browser: copy " + (i + 2)); }
+  ok(names().filter((n) => n.endsWith("_auto.json")).length <= 3 && names().filter((n) => n.endsWith("_update.json")).length === 3, "browser: the newest three of each kind stay", names().join(" "));
+  const before = names().slice();
+  storage.cap = store.size; storage.full = true;
+  await kb.setKey(0, 0, 3, 12);
+  const failed = await kept.before("reset");
+  ok(failed === true && names().length >= before.length - 1 && names().some((n) => n.endsWith("_reset.json")), "browser: a full store drops only a copy that would go anyway, then keeps the new one", names().join(" "));
+  storage.full = false; storage.cap = 99;
+  const a = kept.before("update"), b = kept.before("reset");
+  ok(await a && await b, "two copies at once both finish");
+  const sameSec = names().filter((n) => /_update\.json$/.test(n) || /_reset\.json$/.test(n));
+  ok(new Set(sameSec).size === sameSec.length && sameSec.length >= 2, "two copies close together keep different names", sameSec.join(" "));
+
+  // lights only: a reset asks; changing lights yourself does not
+  store.clear(); storage.full = false;
+  const kb2 = new Keyboard(fakeKeyboard(), 68);
+  ctx.kb = kb2; ctx.kbId = "lights";
+  const kept2 = createAutoBackup(ctx, { wait: { quiet: 20, first: 5, again: 40 } });
+  els.asked = false;
+  await kept2.connect();
+  ok(await wait(() => names().length === 1), "lights: factory copy kept");
+  await kb2.setRgb({ effect: 2, hue: 10, sat: 20, val: 30, speed: 40, range: 255 });
+  ok(await kept2.before("update"), "lights: the copy with your lights is kept");
+  els.asked = false;
+  await kept2.connect();
+  await new Promise((r) => setTimeout(r, 800));
+  ok(!els.asked, "lights changed, not reset: no question about defaults");
+  // a trip away and back: a new keyboard object, already at the defaults, as a re-plug is
+  ctx.kb = new Keyboard(fakeKeyboard(), 68);
+  els.asked = false;
+  await kept2.connect();
+  ok(await wait(() => els.asked) && /back at its defaults/.test(els.backtext.textContent), "lights back at the defaults: asked to put yours back", els.backtext.textContent);
+
+  // first seen with your lights: no factory snapshot, a later reset still asks
+  store.clear(); storage.full = false;
+  const kb3 = new Keyboard(fakeKeyboard(), 68);
+  await kb3.setRgb({ effect: 2, hue: 10, sat: 20, val: 30, speed: 40, range: 255 });
+  ctx.kb = kb3; ctx.kbId = "lights-first";
+  const kept3 = createAutoBackup(ctx, { wait: { quiet: 20, first: 5, again: 40 } });
+  els.asked = false;
+  await kept3.connect();
+  ok(await wait(() => names().length === 1), "lights first: a copy of your lights is kept");
+  ctx.kb = new Keyboard(fakeKeyboard(), 68);
+  els.asked = false;
+  await kept3.connect();
+  ok(await wait(() => els.asked) && /back at its defaults/.test(els.backtext.textContent), "first seen with your lights, then back at the defaults: still asked", els.backtext.textContent);
+
+  // a failed retry after dropping copies puts the older copies back
+  store.clear(); storage.full = false; storage.cap = 99; storage.blockUnknown = false;
+  const kbHold = new Keyboard(fakeKeyboard(), 68);
+  ctx.kb = kbHold; ctx.kbId = "hold";
+  const keptHold = createAutoBackup(ctx, { wait: { quiet: 5000, first: 5, again: 40 } });
+  await keptHold.connect();
+  ok(await wait(() => names().filter((n) => n.endsWith("_auto.json")).length === 1), "hold: a first copy is kept");
+  for (let i = 0; i < 3; i++) { await kbHold.setKey(0, 0, 3, 20 + i); ok(await keptHold.before("auto"), "hold: copy " + (i + 2)); }
+  const held = names().slice();
+  ok(held.filter((n) => n.endsWith("_auto.json")).length === 3, "hold: three plain copies before the store fills", held.join(" "));
+  const frozen = new Set(store.keys());
+  storage.blockUnknown = true;
+  storage.setItem = (k, v) => { if (storage.blockUnknown && !frozen.has(k)) throw new Error("full"); store.set(k, String(v)); };
+  await kbHold.setKey(0, 0, 3, 30);
+  ok((await keptHold.before("auto")) === false && held.every((n) => names().includes(n)) && names().length === held.length, "a full store that still cannot keep the new copy puts the older copies back", names().join(" "));
+  storage.blockUnknown = false;
+  storage.setItem = (k, v) => { if (storage.full && !store.has(k) && store.size >= storage.cap) throw new Error("full"); store.set(k, String(v)); };
+
+  // same-second names already in the store: prune keeps the ones look() treats as newer
+  store.clear(); storage.full = false; storage.cap = 99;
+  const when = new Date(2026, 0, 1, 12, 0, 0);
+  const seeded = ["Aa", "Bb", "Cc", "Dd"].map((b) => fileName(b, "ties", "auto", when));
+  for (const n of seeded) store.set("soulhe-kept-" + n, "{}");
+  const kbTie = new Keyboard(fakeKeyboard(), 68);
+  ctx.kb = kbTie; ctx.kbId = "ties"; ctx.kbName = "K";
+  const keptTie = createAutoBackup(ctx, { wait: { quiet: 5000, first: 5, again: 40 } });
+  await kbTie.setKey(0, 0, 3, 7);
+  ok(await keptTie.before("auto"), "ties: a newer copy is kept");
+  ok(!names().includes(seeded[0]) && !names().includes(seeded[1]) && names().includes(seeded[2]) && names().includes(seeded[3]), "same-second prune keeps the names look() treats as newer", names().join(" "));
+
+  // connect must not save a capture that a later copy has already replaced
+  store.clear(); storage.full = false;
+  const kbStale = new Keyboard(fakeKeyboard(), 68);
+  ctx.kb = kbStale; ctx.kbId = "stale";
+  const keptStale = createAutoBackup(ctx, { wait: { quiet: 5000, first: 0, again: 40 } });
+  await keptStale.connect();
+  ok(await wait(() => names().length === 1), "stale: a first copy is kept");
+  await kbStale.setKey(0, 0, 3, 5);
+  ok(await keptStale.before("update"), "stale: the copy before the race is kept");
+  let release, heldAt;
+  const waiting = new Promise((r) => { heldAt = r; });
+  const gate = new Promise((r) => { release = r; });
+  const act = kbStale.actuations.bind(kbStale);
+  let arm = false;
+  kbStale.actuations = async (...a) => { if (arm) { arm = false; heldAt(); await gate; } return act(...a); };
+  arm = true;
+  const racing = keptStale.before("update");
+  await waiting;
+  await keptStale.connect();
+  await new Promise((r) => setTimeout(r, 600));
+  await kbStale.setKey(0, 0, 3, 9);
+  release();
+  ok(await racing, "stale: the copy that waited finishes");
+  await new Promise((r) => setTimeout(r, 400));
+  const newest = names().map(readName).filter((f) => f && f.tag === fnv("stale")).sort((a, b) => b.at - a.at || b.name.localeCompare(a.name))[0];
+  const saved = JSON.parse(store.get("soulhe-kept-" + newest.name));
+  ok(saved.profiles[0].keymap[0][3] === 9, "connect does not save an older capture over a newer copy", String(saved.profiles[0].keymap[0][3]));
+
+  // an incomplete factory read must not block a later complete one
+  store.clear(); storage.full = false;
+  const kbPart = new Keyboard(fakeKeyboard(), 68);
+  const rgb = kbPart.rgb.bind(kbPart);
+  kbPart.rgb = async () => { throw new Error("The keyboard refused command 0xe0"); };
+  ctx.kb = kbPart; ctx.kbId = "partial";
+  const keptPart = createAutoBackup(ctx, { wait: { quiet: 5000, first: 5, again: 40 } });
+  els.asked = false;
+  await keptPart.connect();
+  ok(await wait(() => names().length === 1), "partial: a first copy is kept even when the lights read is refused");
+  kbPart.rgb = rgb;
+  const incomplete = await S.collectKeyboard(kbPart, { N: 68, layers: 4, gameKeys: true, v208: true, echoGuard: true, proof: true, numProfiles: 4 });
+  incomplete.light = null;
+  store.set("soulhe-factory-" + fnv("partial"), JSON.stringify(incomplete));
+  await kbPart.setKey(0, 0, 3, 8);
+  ok(await keptPart.before("update"), "partial: the copy with your key is kept");
+  ctx.kb = new Keyboard(fakeKeyboard(), 68);
+  els.asked = false;
+  await keptPart.connect();
+  ok(await wait(() => els.asked) && /back at its defaults/.test(els.backtext.textContent), "a later complete factory read still asks after an incomplete one", els.backtext.textContent);
+
+  // lights refused: a wipe still asks, even though no factory snapshot can be kept
+  store.clear(); storage.full = false;
+  const kbNoLight = new Keyboard(fakeKeyboard(), 68);
+  kbNoLight.rgb = async () => { throw new Error("The keyboard refused command 0xe0"); };
+  ctx.kb = kbNoLight; ctx.kbId = "nolight";
+  const keptNoLight = createAutoBackup(ctx, { wait: { quiet: 5000, first: 5, again: 40 } });
+  els.asked = false;
+  await keptNoLight.connect();
+  ok(await wait(() => names().length === 1), "no lights: a first copy is kept");
+  await kbNoLight.setKey(0, 0, 3, 11);
+  ok(await keptNoLight.before("update"), "no lights: the copy with your key is kept");
+  const wiped = new Keyboard(fakeKeyboard(), 68);
+  wiped.rgb = async () => { throw new Error("The keyboard refused command 0xe0"); };
+  wiped.options = async () => { throw new Error("The keyboard refused command 0x9"); };
+  ctx.kb = wiped;
+  els.asked = false;
+  await keptNoLight.connect();
+  ok(await wait(() => els.asked) && /back at its defaults/.test(els.backtext.textContent), "lights refused: a keyboard back at its defaults is still asked", els.backtext.textContent);
+
+  // connect decided to save, then the keyboard was reset while that copy waited
+  store.clear(); storage.full = false;
+  const kbReset = new Keyboard(fakeKeyboard(), 68);
+  ctx.kb = kbReset; ctx.kbId = "resetwait";
+  const keptReset = createAutoBackup(ctx, { wait: { quiet: 5000, first: 0, again: 40 } });
+  await keptReset.connect();
+  ok(await wait(() => names().length === 1), "reset wait: a first copy is kept");
+  await kbReset.setKey(0, 0, 3, 5);
+  ok(await keptReset.before("update"), "reset wait: the copy with your key is kept");
+  let releaseReset, resetHeld, releaseKeep, keepHeld;
+  const resetWaiting = new Promise((r) => { resetHeld = r; });
+  const resetGate = new Promise((r) => { releaseReset = r; });
+  const keepWaiting = new Promise((r) => { keepHeld = r; });
+  const keepGate = new Promise((r) => { releaseKeep = r; });
+  const actReset = kbReset.actuations.bind(kbReset);
+  let reads = 0;
+  kbReset.actuations = async (...a) => {
+    reads++;
+    if (reads === 1) { resetHeld(); await resetGate; }
+    if (reads === 9) { keepHeld(); await keepGate; }
+    return actReset(...a);
+  };
+  const resetting = keptReset.before("update");
+  await resetWaiting;
+  await keptReset.connect();
+  await new Promise((r) => setTimeout(r, 600));
+  releaseReset();
+  ok(await resetting, "reset wait: the copy ahead of connect finishes");
+  await keepWaiting;
+  await kbReset.setKey(0, 0, 3, 30);
+  els.asked = false;
+  releaseKeep();
+  ok(await wait(() => els.asked) && /back at its defaults/.test(els.backtext.textContent), "a reset while the connect copy waits still asks", String(reads) + " " + els.backtext.textContent);
+  const resetNewest = names().map(readName).filter((f) => f && f.tag === fnv("resetwait")).sort((a, b) => b.at - a.at || b.name.localeCompare(a.name))[0];
+  ok(JSON.parse(store.get("soulhe-kept-" + resetNewest.name)).profiles[0].keymap[0][3] === 5, "that waiting copy does not save the defaults over your settings");
+
+  // a waiting copy stays with the keyboard that asked for it
+  store.clear(); storage.full = false;
+  const kbB = new Keyboard(fakeKeyboard(), 68);
+  ctx.kb = kbB; ctx.kbId = "swap-b";
+  const keptSwap = createAutoBackup(ctx, { wait: { quiet: 5000, first: 5, again: 5000 } });
+  await keptSwap.connect();
+  ok(await wait(() => names().some((n) => readName(n)?.tag === fnv("swap-b"))), "swap: the first keyboard's copy is kept");
+  await kbB.setKey(0, 0, 3, 6);
+  ok(await keptSwap.before("update"), "swap: the copy with that keyboard's key is kept");
+  const kbA = new Keyboard(fakeKeyboard(), 68);
+  await kbA.setKey(0, 0, 3, 7);
+  ctx.kb = kbA; ctx.kbId = "swap-a";
+  let releaseSwap, swapHeld;
+  const swapWaiting = new Promise((r) => { swapHeld = r; });
+  const swapGate = new Promise((r) => { releaseSwap = r; });
+  const actA = kbA.actuations.bind(kbA);
+  let holdA = true;
+  kbA.actuations = async (...a) => { if (holdA) { holdA = false; swapHeld(); await swapGate; } return actA(...a); };
+  const swapping = keptSwap.before("update");
+  await swapWaiting;
+  const queuedA = keptSwap.keepDefaults();
+  ctx.kb = new Keyboard(fakeKeyboard(), 68); ctx.kbId = "swap-b";
+  releaseSwap();
+  await swapping; await queuedA;
+  const bNames = names().filter((n) => readName(n)?.tag === fnv("swap-b"));
+  const bNewest = bNames.map(readName).sort((a, b) => b.at - a.at || b.name.localeCompare(a.name))[0];
+  ok(JSON.parse(store.get("soulhe-kept-" + bNewest.name)).profiles[0].keymap[0][3] === 6, "a waiting copy does not save the keyboard that plugged in later", String(bNewest && JSON.parse(store.get("soulhe-kept-" + bNewest.name)).profiles[0].keymap[0][3]));
+  els.asked = false;
+  await keptSwap.connect();
+  ok(await wait(() => els.asked) && /back at its defaults/.test(els.backtext.textContent), "the later keyboard still asks before its defaults are saved", els.backtext.textContent);
+}
+
+{ // MadLions stock reads: a cut-short answer is not treated as settings
+  const slots = BOARD.stockSlot;
+  const full = async (pkt) => {
+    const r = new Uint8Array(32); r.set(pkt.slice(0, 8));
+    if (pkt[0] === 0x01) { r[2] = 9; return r; }
+    if (pkt[0] === 0x02 && pkt[1] === 0x04) { r[2] = 1; return r; }
+    if (pkt[0] === 0x02 && pkt[1] === 0x96 && pkt[2] === 0x0d) { for (let i = 0; i < pkt[7]; i++) r[9 + i * 2] = 200; return r; }
+    if (pkt[0] === 0x02 && pkt[1] === 0x96 && pkt[2] === 0x0e) return r;
+    if (pkt[0] === 0x02 && pkt[1] === 0x96 && pkt[2] === 0x0b) { r[4] = 20; r[6] = 20; return r; }
+    if (pkt[0] === 0x02 && pkt[1] === 0x96 && pkt[2] === 0x20) { r[7] = 0; return r; }
+    if (pkt[0] === 0x12) { for (let i = 0; i < pkt[3]; i++) r[4 + i] = i % 2 ? 4 : 0; return r; }
+    return r;
+  };
+  const raw = await readStock(full);
+  ok(looksRight(raw, slots), "a full MadLions settings read looks right");
+  const cut = (kind) => async (pkt) => {
+    const r = await full(pkt);
+    if (kind === "map" && pkt[0] === 0x12 && ((pkt[1] << 8) | pkt[2]) > 0) return r.subarray(0, 8);
+    if (kind === "ak" && pkt[0] === 0x02 && pkt[2] === 0x20 && pkt[7] === 0) { const s = r.slice(); s[7] = 2; return s.subarray(0, 14); }
+    return r;
+  };
+  let threw = false; try { await readStock(cut("map")); } catch { threw = true; }
+  ok(threw, "a cut-short key map read is refused");
+  threw = false; try { await readStock(cut("ak")); } catch { threw = true; }
+  ok(threw, "a cut-short advanced-key read is refused");
+  const bad = { ...raw, keymap: raw.keymap.map((l) => l.slice()), advanced: [{ index: 0, mode: 2, key1: NaN, key2: NaN, layer: undefined }] };
+  bad.keymap[0][2] = NaN;
+  ok(!looksRight(bad, slots), "nonsense keys or advanced keys do not look right");
+  ok(stockToSoul({ ...raw, advanced: [{ index: 0, mode: 2, key1: NaN, key2: 1, layer: 0 }] }, BOARD, 4000).socd.length === 0, "a damaged SOCD pair is left out, not written as NaN");
+
+  const listeners = [];
+  const device = {
+    addEventListener(type, fn) { if (type === "inputreport") listeners.push(fn); },
+    async sendReport(_, pkt) {
+      const r = new Uint8Array(32); r.set(pkt.slice(0, 8));
+      if (pkt[0] === 0x01) r[2] = STOCK_PROTOCOL;
+      if (pkt[0] === 0x02 && pkt[1] === 0x04) r[2] = 1;
+      if (pkt[0] === 0x02 && pkt[1] === 0x96 && pkt[2] === 0x0d) for (let i = 0; i < pkt[7]; i++) r[9 + i * 2] = 200;
+      if (pkt[0] === 0x02 && pkt[1] === 0x96 && pkt[2] === 0x0b) { r[3] = 0; r[4] = 20; r[5] = 0; r[6] = 30; }
+      if (pkt[0] === 0x12) for (let i = 0; i < pkt[3]; i++) r[4 + i] = i % 2 ? 4 : 0;
+      const copy = r.slice();
+      queueMicrotask(() => { for (const fn of listeners) fn({ data: new DataView(copy.buffer) }); });
+    },
+  };
+  const viaHid = await readStock(stockExchange(device, 200));
+  ok(viaHid.deadBand.top === 0.2 && viaHid.deadBand.bottom === 0.3, "a dead-band reply is kept when bytes 5 and 6 hold the bottom dead band", JSON.stringify(viaHid.deadBand));
+  ok(looksRight(viaHid, slots), "that MadLions settings read through the reply matcher looks right");
 }
 console.log(fails ? `${fails} FAILED` : "all ok");
 process.exit(fails ? 1 : 0);

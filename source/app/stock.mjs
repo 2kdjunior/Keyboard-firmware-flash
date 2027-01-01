@@ -18,25 +18,33 @@ const SLOTS = 75;                 // 5 x 15 matrix
 const LAYERS = 4;
 const ADVANCED_SLOTS = 16;
 
-// Request/reply over a WebHID device. Replies are matched on their first
-// bytes, so a stray telemetry report (02 96 14 ...) can't answer a read.
+// Request/reply over a WebHID device. Replies are matched on the question
+// they answer (the table, and the place in it), so a stray telemetry report
+// (02 96 14 ...) or a late answer from the last place can't pass as this one.
 export function stockExchange(device, timeoutMs = 1500) {
   let waiting = null;
   device.addEventListener("inputreport", (e) => {
-    const r = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength).slice(0, 32);
+    const r = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength);
     if (waiting && waiting.match(r)) { const w = waiting; waiting = null; w.resolve(r); }
   });
   return async (pkt) => {
-    const head = pkt[1] === CH ? [pkt[0], CH, pkt[2]] : [pkt[0]];
+    // The reply repeats the question: the table, and for a bulk read the place in it.
+    // Matching only the first bytes let a late answer from the last place through.
+    // The dead-band reply puts the bottom dead band in bytes 5 and 6, so those
+    // bytes are not an echo of the request and must not be matched.
+    const match = (r) => r[0] === 0xff || (pkt[0] === 0x12 ? r[0] === 0x12 && r[1] === pkt[1] && r[2] === pkt[2]
+      : pkt[1] === CH ? r[0] === pkt[0] && r[1] === CH && r[2] === pkt[2] && (pkt[2] === SUB.DEAD_BAND || (r[5] === pkt[5] && r[6] === pkt[6]))
+      : r[0] === pkt[0] && (pkt[0] !== 0x02 || r[1] === pkt[1]));
     const reply = new Promise((resolve) => {
-      waiting = { resolve, match: (r) => head.every((b, i) => r[i] === b) };
+      waiting = { resolve, match };
       setTimeout(() => { if (waiting && waiting.resolve === resolve) { waiting = null; resolve(null); } }, timeoutMs);
     });
     await device.sendReport(0, pkt);
     const r = await reply;
     if (!r) throw new Error("The keyboard did not answer a settings read.");
     if (r[0] === 0xff) throw new Error("The keyboard's firmware does not know this settings read.");
-    return r;
+    if (r.length < 32) throw new Error("The keyboard's settings read was cut short.");
+    return r.length > 32 ? r.subarray(0, 32) : r;
   };
 }
 
@@ -54,6 +62,7 @@ export async function readStock(xchg) {
     while (out.length < SLOTS) {
       const want = Math.min(per, SLOTS - out.length);
       const r = await xchg(packet([GET, CH, sub, 0, 0, out.length >> 8, out.length & 255, want]));
+      if (r.length < 8 + want * size) throw new Error("The keyboard's settings read was cut short.");
       for (let i = 0; i < want; i++) out.push(decode(r.subarray(8 + i * size, 8 + (i + 1) * size)));
     }
     return out;
@@ -61,10 +70,12 @@ export async function readStock(xchg) {
   const actuation = await bulk(SUB.ACTUATION, 12, 2, (e) => u16(e, 0) / 100);
   const rapid = await bulk(SUB.RT, 4, 5, (e) => ({ on: !!e[0], release: u16(e, 1) / 100, press: u16(e, 3) / 100 }));
   const db = await xchg(packet([GET, CH, SUB.DEAD_BAND]));
+  if (db.length < 7) throw new Error("The keyboard's settings read was cut short.");
   const deadBand = { top: u16(db, 3) / 100, bottom: u16(db, 5) / 100 };
   const advanced = [];
   for (let i = 0; i < ADVANCED_SLOTS; i++) {
     const r = await xchg(packet([GET, CH, SUB.ADVANCED, 0, 0, 0x01, i, i]));
+    if (r.length < 18) throw new Error("The keyboard's settings read was cut short.");
     if (r[7] === AK.NONE) continue;
     advanced.push({ index: i, mode: r[7], key1: r[13] * 15 + r[14], key2: r[15] * 15 + r[16], layer: r[17] });
   }
@@ -72,6 +83,7 @@ export async function readStock(xchg) {
   for (let off = 0; off < LAYERS * SLOTS * 2;) {
     const want = Math.min(28, LAYERS * SLOTS * 2 - off);
     const r = await xchg(packet([0x12, off >> 8, off & 255, want]));
+    if (r.length < 4 + want) throw new Error("The keyboard's settings read was cut short.");
     bytes.push(...r.subarray(4, 4 + want));
     off += want;
   }
@@ -125,6 +137,7 @@ export function stockToSoul(raw, board, travelUm, currentKeymap = board.defaultK
   const deadZones = { top, bottom };
   const socd = [];
   for (const a of raw.advanced) {
+    if (![a.mode, a.key1, a.key2, a.layer].every(Number.isInteger)) continue;
     const mode = SOCD_FROM_STOCK[a.mode];
     const ka = keyOf.get(a.key1), kb = keyOf.get(a.key2);
     if (mode === undefined) { notes.push("One OKS key (MadLions' two-actions-on-one-key) has no Soul match and was left out."); continue; }
@@ -147,6 +160,9 @@ export function stockToSoul(raw, board, travelUm, currentKeymap = board.defaultK
 // Values sane enough to trust? (a different stock format reads as nonsense)
 export function looksRight(raw, slots) {
   const okMm = (v) => v > 0 && v <= 4.5;
-  return slots.every((s) => okMm(raw.actuation[s]) && (!raw.rapid[s].on || (okMm(raw.rapid[s].press) && okMm(raw.rapid[s].release))))
+  const okCode = (c) => Number.isInteger(c) && c >= 0 && c <= 0xffff;
+  const keysOk = Array.isArray(raw.keymap) && raw.keymap.length === LAYERS && raw.keymap.every((layer) => Array.isArray(layer) && layer.length === SLOTS && layer.every(okCode));
+  const advOk = Array.isArray(raw.advanced) && raw.advanced.every((a) => [a.mode, a.key1, a.key2, a.layer].every(Number.isInteger) && a.key1 >= 0 && a.key1 < SLOTS && a.key2 >= 0 && a.key2 < SLOTS && a.layer >= 0 && a.layer < LAYERS);
+  return keysOk && advOk && slots.every((s) => raw.rapid[s] && okMm(raw.actuation[s]) && (!raw.rapid[s].on || (okMm(raw.rapid[s].press) && okMm(raw.rapid[s].release))))
     && raw.deadBand.top >= 0 && raw.deadBand.top < 2 && raw.deadBand.bottom >= 0 && raw.deadBand.bottom < 2;
 }
