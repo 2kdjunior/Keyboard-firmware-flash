@@ -18,6 +18,16 @@ export const MODES = ["Keep their effect", "Go dark", "Light in the layer's colo
 export const modeOf = (raw) => (raw & OPT.LAYER_MODE) / (OPT.LAYER_MODE & -OPT.LAYER_MODE);
 export const modeBits = (m) => (m * (OPT.LAYER_MODE & -OPT.LAYER_MODE)) & OPT.LAYER_MODE;
 
+// Keep the colour the owner picked when it still means the same HSV the
+// keyboard has: 8-bit RGB to HSV and back can move a channel by a few steps
+export function shownHex(current, hsv, max = 255) {
+  if (/^#[0-9a-fA-F]{6}$/.test(current || "")) {
+    const got = hexToHsv(current, max);
+    if (got[0] === hsv[0] && got[1] === hsv[1] && got[2] === hsv[2]) return current.toLowerCase();
+  }
+  return hsvToHex(hsv, max);
+}
+
 // The keyboard keeps hue, saturation, brightness (0-255, brightness up to
 // max); the picker shows the colour as bright as this keyboard goes
 export function hsvToHex([h, s, v], max = 255) {
@@ -61,7 +71,13 @@ export function createStatusLights(ctx) {
   const { $ } = ctx;
   // what the keyboard has; null = not there on this one
   let opts = null, lit = null, caps = null, layers = null, shown = 0;
+  // The hex the owner chose, and a pick that is still waiting to be written.
+  // A redraw must not compare that pick with the HSV from before the write.
+  let keptCaps = "", pendingCaps = "";
+  let keptLayers = [], pendingLayers = [];
   let q = Promise.resolve();
+  // Undo waits for writes already queued, and a later change waits for Undo
+  let undoWait = Promise.resolve();
   const one = (f) => { const p = q.then(f, f); q = p.catch(() => {}); return p; };
   const ask = async (f) => { try { return await f(); } catch { return null; } };
 
@@ -86,6 +102,26 @@ export function createStatusLights(ctx) {
 
   const capsKey = () => ctx.BOARD.defaultKeymap[0].slice(0, ctx.N).indexOf(KC_CAPS);
   const hasCaps = () => !!caps && capsKey() >= 0;
+  const hexOk = (h) => /^#[0-9a-fA-F]{6}$/.test(h || "");
+  // A pick that has not been written yet stays on the picker. After that,
+  // keep the owner's hex only while it still means the keyboard HSV.
+  function paintColour(el, pending, kept, hsv) {
+    if (hexOk(pending)) { el.value = pending.toLowerCase(); return kept; }
+    const next = shownHex(kept || "", hsv, lit.max);
+    el.value = next;
+    return next;
+  }
+  function settleColour(l, hex, colour, picked) {
+    if (l) {
+      if (layers) layers[l - 1] = colour;
+      keptLayers[l - 1] = hex;
+      if (!picked || pendingLayers[l - 1] === picked) pendingLayers[l - 1] = "";
+    } else {
+      caps = colour;
+      keptCaps = hex;
+      if (!picked || pendingCaps === picked) pendingCaps = "";
+    }
+  }
 
   function render() {
     const has = !!ctx.kb && opts !== null;
@@ -110,11 +146,11 @@ export function createStatusLights(ctx) {
       $("stcapson").checked = !(opts & OPT.CAPS_LIGHT_OFF);
       $("stlayeron").checked = !(opts & OPT.LAYER_LIGHT_OFF);
       $("stmode").value = modeOf(opts || 0);
-      if (caps) $("stcaps").value = hsvToHex(caps, lit.max);
+      if (caps) keptCaps = paintColour($("stcaps"), pendingCaps, keptCaps, caps);
       const n = layers?.length || 0;
       if ($("stcols").children.length !== n) $("stcols").innerHTML = [...Array(n).keys()].map((i) =>
         `<span class="stcol" data-stshow="${i + 1}"><label for="stlayer${i + 1}">${esc(ctx.layerName(i + 1))}</label><input type="color" id="stlayer${i + 1}" data-stlayer="${i + 1}"></span>`).join("");
-      layers?.forEach((c, i) => { $("stlayer" + (i + 1)).value = hsvToHex(c, lit.max); });
+      layers?.forEach((c, i) => { keptLayers[i] = paintColour($("stlayer" + (i + 1)), pendingLayers[i], keptLayers[i], c); });
     }
     for (const owner of ["typing", "lights"]) {
       const u = ctx.undoAll.of(owner);
@@ -146,6 +182,7 @@ export function createStatusLights(ctx) {
   // One change: do it, offer the way back, read what the keyboard has now
   async function change(owner, row_, name, redo, back) {
     try {
+      await undoWait;
       await one(async () => {
         await redo();
         const u = ctx.undoAll.note(owner, name, back);
@@ -173,17 +210,44 @@ export function createStatusLights(ctx) {
   $("stmode").addEventListener("change", () => setBits("lights", "", "the other keys while a layer is held", OPT.LAYER_MODE, modeBits(+$("stmode").value)));
   box.addEventListener("change", (e) => {
     if (e.target.type !== "color") return;
-    const l = +e.target.dataset.stlayer || 0, hsv = hexToHsv(e.target.value, lit.max);
-    let was = null;
+    const l = +e.target.dataset.stlayer || 0, picked = e.target.value.toLowerCase(), hsv = hexToHsv(picked, lit.max);
+    // Keep the Undo shade with this change, taken from the shade that is
+    // saved when this write runs. A pick still waiting ahead of it is the
+    // right Undo target only if that earlier write lands and stays.
+    if (l) pendingLayers[l - 1] = picked; else pendingCaps = picked;
+    let was = null, before = "";
     const put = (c) => (l ? ctx.kb.setRgbLayer(l, c) : ctx.kb.setRgbCaps(c));
-    change("lights", "", `${l ? ctx.layerName(l) : "Caps Lock"} colour`, async () => { was = l ? await ctx.kb.rgbLayer(l) : await ctx.kb.rgbCaps(); await put(hsv); }, () => put(was));
+    change("lights", "", `${l ? ctx.layerName(l) : "Caps Lock"} colour`, async () => {
+      try {
+        before = l ? (keptLayers[l - 1] || "") : keptCaps;
+        was = l ? await ctx.kb.rgbLayer(l) : await ctx.kb.rgbCaps();
+        await put(hsv);
+        // A refresh can drop `layers` while the write is in flight
+        settleColour(l, picked, hsv, picked);
+      } catch (err) {
+        if (l) { if (pendingLayers[l - 1] === picked) pendingLayers[l - 1] = ""; }
+        else if (pendingCaps === picked) pendingCaps = "";
+        throw err;
+      }
+    }, async () => {
+      await put(was);
+      // Put back the shade from before this pick. A nearby pick can round to
+      // the same HSV, and shownHex would otherwise keep the undone shade.
+      settleColour(l, before, was);
+    });
   });
-  document.querySelectorAll("[data-stundo]").forEach((b) => b.addEventListener("click", async () => {
-    try {
-      const u = await ctx.undoAll.undo(b.dataset.stundo);
-      if (u) ctx.status(`Undone: ${u.name}.`, "ok");
-    } catch (e) { ctx.status(`Undo stopped: ${goneWords(e)}. Press Undo again.`, "bad"); }
-    await read();
+  document.querySelectorAll("[data-stundo]").forEach((b) => b.addEventListener("click", () => {
+    undoWait = undoWait.then(async () => {
+      try {
+        // A colour chosen while a refresh is still reading has not been written
+        // yet. Undo after that write, or the write lands on top of the Undo.
+        await q.catch(() => {});
+        const u = await ctx.undoAll.undo(b.dataset.stundo);
+        if (u) ctx.status(`Undone: ${u.name}.`, "ok");
+      } catch (e) { ctx.status(`Undo stopped: ${goneWords(e)}. Press Undo again.`, "bad"); }
+      await read();
+    }, () => {});
+    return undoWait;
   }));
 
   // ---- The picture: pointing at a colour shows which keys take it
@@ -193,8 +257,13 @@ export function createStatusLights(ctx) {
     let keys = new Set(), hex = "", rest = false;
     if (what === "caps" && hasCaps()) { keys = new Set([capsKey()]); hex = $("stcaps").value; }
     else if (what > 0 && layers) {
-      const mode = modeOf(opts || 0);
-      keys = layerKeys(ctx.keymap, ctx.aks, +what, mode); hex = $("stlayer" + what).value; rest = mode === 1;
+      // A refresh can come back with fewer layer colours and drop that picker
+      const picker = $("stlayer" + what);
+      if (!picker) shown = 0;
+      else {
+        const mode = modeOf(opts || 0);
+        keys = layerKeys(ctx.keymap, ctx.aks, +what, mode); hex = picker.value; rest = mode === 1;
+      }
     }
     els.forEach((el, k) => {
       if (!el) return;

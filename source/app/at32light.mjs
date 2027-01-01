@@ -187,11 +187,17 @@ export function encodeLight(b, max) {
   return b.chip ? Uint8Array.from([...out, ...encodeChip(b.chip, max)]) : out;
 }
 
-// max: the firmware's max LEDs (default: worked out from the size of a block
-// with no chip part). checkOk covers the chip part too when there is one.
+// max: the firmware's max LEDs (default: worked out from the size; a chip
+// block is the chain block plus the chip part). checkOk covers the chip part
+// too when there is one.
 export function decodeLight(bytes, max) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (max === undefined) max = Math.floor((b.length - (L.keyLed + SA.MAX_KEYS) - 4) / 3);
+  if (max === undefined) {
+    const chain = Math.floor((b.length - (L.keyLed + SA.MAX_KEYS) - 4) / 3);
+    const chipMax = (b.length - lightBlockSize(0) - chipPartSize(0)) / 6;
+    max = b.length > L.order && b[L.order] === ORDER_CHIP && Number.isInteger(chipMax) && chipMax >= 0
+      && lightBlockSize(chipMax) + chipPartSize(chipMax) === b.length ? chipMax : chain;
+  }
   const o = lightOffsets(max);
   if (max < 0 || b.length < o.size || new TextDecoder().decode(b.slice(0, 4)) !== LIGHT_MAGIC) return null;
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
@@ -397,14 +403,17 @@ export class At32Lights {
   }
 
   async readSaved() {
+    if (!this.max) await this.info();
+    const cap = lightBlockSize(this.max) + chipPartSize(this.max);
     const parts = [];
     let size = 1;
     for (let off = 0; off < size; ) {
       const f = await this.op(LIGHT_OP.READ, off & 255, off >> 8);
-      size = u16(f, 1);
-      if (!f[3]) break;
-      parts.push(...f.slice(4, 4 + f[3]));
-      off += f[3];
+      size = Math.min(u16(f, 1), cap);
+      const n = Math.min(f[3], Math.max(0, cap - off), Math.max(0, size - off));
+      if (!n) break;
+      parts.push(...f.slice(4, 4 + n));
+      off += n;
     }
     return new Uint8Array(parts);
   }

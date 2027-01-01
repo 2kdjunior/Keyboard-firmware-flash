@@ -98,6 +98,11 @@ function mapper(kbd, lights, { script = {} } = {}) {
   ok(JSON.stringify(d.keyLed) === JSON.stringify(keyLed) && JSON.stringify(d.points.slice(0, 70)) === JSON.stringify(b.points)
     && JSON.stringify(d.flags.slice(0, 70)) === JSON.stringify(b.flags), "key_led, points and flags round trip");
   ok(decodeLight(bytes).max === max, "max worked out from the size");
+  {
+    const chip = encodeLight({ ...b, count: 1, chip: { kind: 1, csPin: 40, sckPin: 42, misoPin: 43, globalCurrent: 80, scaling: 200, reg: [[1, 2, 3]] } }, max);
+    const dc = decodeLight(chip);
+    ok(dc && dc.isChip && dc.max === max && dc.checkOk, "a chip block without max: size gives the same max");
+  }
   const bad = bytes.slice(); bad[200] ^= 1;
   ok(!decodeLight(bad, max).checkOk, "a changed byte fails the check");
   ok(decodeLight(new Uint8Array(lightBlockSize(max)), max) === null, "no magic: not a light block");
