@@ -42,6 +42,7 @@ ok(hsvToHex([0, 255, 255]) === "#ff0000" && same(hexToHsv("#ff0000"), [0, 255, 2
 ok(same(hexToHsv("#00ff00"), [85, 255, 255]) && same(hexToHsv("#ffffff"), [0, 0, 255]) && same(hexToHsv("#000000"), [0, 0, 0]), "green, white, black");
 ok(same(hexToHsv("#ffffff", 180), [0, 0, 180]) && hsvToHex([0, 0, 180], 180) === "#ffffff", "a keyboard with less than full brightness");
 ok(shownHex("#000101", hexToHsv("#000101"), 255) === "#000101" && shownHex("#00ff00", [0, 255, 255], 255) === "#ff0000", "the picker keeps a colour that still matches the keyboard");
+ok(shownHex("#1ee3f0", hexToHsv("#1ee6f0"), 255) === "#1ee3f0" && shownHex("#1ee6f0", hexToHsv("#1ee6f0"), 255) === "#1ee6f0", "a nearby shade can map to the same HSV the keyboard already has");
 
 {
   const maps = [[4, 5, 6, 0], [1, 9, 1, 0]];
