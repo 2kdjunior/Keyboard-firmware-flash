@@ -1,14 +1,24 @@
 // app/kbid.mjs: chip IDs, keyboard ids, the PC's list of keyboards, and the
 // pretend keyboard's GET_SERIAL (protocol.mjs + fake.mjs).
 // usage: node kbid_check.mjs
-import { cleanSerial, identityOf, modelKey, layoutOf, createRegistry, kbKey, shortId } from "../kbid.mjs";
+import { cleanSerial, identityOf, modelKey, layoutOf, createRegistry, kbKey, shortId, REGISTRY } from "../kbid.mjs";
 import { Keyboard } from "../protocol.mjs";
 import { fakeKeyboard } from "../fake.mjs";
 import { BOARD } from "../board.js";
 
 let fails = 0;
 const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++; };
-const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m }; };
+const mem = () => {
+  const m = new Map();
+  return {
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => m.set(k, String(v)),
+    removeItem: (k) => m.delete(k),
+    get length() { return m.size; },
+    key: (i) => [...m.keys()][i] ?? null,
+    m,
+  };
+};
 
 ok(cleanSerial("3a0021001a4b5735312e3031\0\0") === "3A0021001A4B5735312E3031", "chip ID: trailing zero bytes dropped, upper case");
 ok(["", "000000000000000000000000", "FFFFFFFFFFFFFFFFFFFFFFFF", "not hex at all!", "12AB"].every((s) => cleanSerial(s) === ""), "blank, all-0, all-F, non-hex and short IDs are no use");
@@ -27,6 +37,49 @@ ok(/^[0-9a-f]{8}$/.test(l1) && l1 !== l2 && l1 === layoutOf(JSON.parse(JSON.stri
 const f1 = identityOf({ serial: "", model: "soul68", layout: l1 }), f2 = identityOf({ serial: "", model: "at32", layout: l2 });
 ok(f1.via === "model" && /^soul68-fp[0-9a-f]{8}$/.test(f1.id) && f1.id !== f2.id && f1.id === identityOf({ serial: null, model: "soul68", layout: l1 }).id,
   "no chip ID: an id from model and key order (stable, models apart)");
+{
+  const serial = "3A0021001A4B5735312E3080";
+  const named = modelKey({ numKeys: 80 });
+  const kept = identityOf({ serial, model: named });
+  const old = identityOf({ serial, model: "soul68" });
+  ok(named === "soul-80" && kept.id === old.id && kept.id === `soul68-${serial}`,
+    "an 80-key board keeps the soul68 id its saved records use: " + kept.id);
+  const keptFp = identityOf({ serial: "", model: named, layout: l1 });
+  ok(keptFp.id === identityOf({ serial: "", model: "soul68", layout: l1 }).id,
+    "no chip ID: an 80-key board keeps the soul68 fingerprint id");
+  const st80 = mem(), reg80 = createRegistry(st80);
+  reg80.remember(old, "80-key board", "soul68");
+  reg80.set(old.id, "watch", { on: true, rules: ["cs2.exe"] });
+  st80.setItem(kbKey(old.id, "winlock-auto"), "cs2.exe");
+  st80.setItem(`soul-blind:${old.id}`, JSON.stringify({ home: 0 }));
+  st80.setItem("soulhe-keep-rate", JSON.stringify([old.id]));
+  let again = reg80.remember(kept, "80-key board", named);
+  ok(again.known && again.previous === null && reg80.get(kept.id, "watch")?.on === true,
+    "the same 80-key board is known, and its saved rules are still under that id");
+  ok(st80.getItem(kbKey(kept.id, "winlock-auto")) === "cs2.exe" && JSON.parse(st80.getItem("soulhe-keep-rate")).includes(kept.id),
+    "Windows-key lock and the kept polling rate stay with that keyboard");
+
+  // A copy that already wrote soul-80-<serial> is moved back onto soul68-<serial>
+  const moved = "soul-80-" + serial;
+  const stNew = mem(), regNew = createRegistry(stNew);
+  stNew.setItem(REGISTRY, JSON.stringify({ last: moved, boards: { [moved]: { name: "80-key board", model: "soul-80", via: "chip", first: "2026-01-01T00:00:00.000Z", seen: "2026-01-01T00:00:00.000Z" } } }));
+  stNew.setItem(kbKey(moved, "watch"), JSON.stringify({ on: true, rules: ["valorant.exe"] }));
+  stNew.setItem(`soul-blind:${moved}`, JSON.stringify({ home: 1 }));
+  stNew.setItem("soulhe-keep-rate", JSON.stringify([moved]));
+  stNew.setItem("soulhe-madlions-settings", JSON.stringify({ pid: 1, kb: moved, not: moved }));
+  again = regNew.remember(kept, "80-key board", named);
+  ok(again.known && again.previous === null && regNew.read().boards[kept.id] && !regNew.read().boards[moved],
+    "a soul-80 id already saved is the same keyboard, not a new one");
+  ok(regNew.get(kept.id, "watch")?.rules?.[0] === "valorant.exe" && stNew.getItem(kbKey(moved, "watch")) === null,
+    "its Switch by game rules move back to the soul68 id");
+  ok(stNew.getItem(`soul-blind:${kept.id}`) && !stNew.getItem(`soul-blind:${moved}`)
+    && JSON.parse(stNew.getItem("soulhe-keep-rate")).includes(kept.id)
+    && JSON.parse(stNew.getItem("soulhe-madlions-settings")).kb === kept.id,
+    "blind-test, polling rate and MadLions records move with it");
+  const other = identityOf({ serial: "3A0021001A4B5735312E3999", model: named });
+  again = regNew.remember(other, "another 80-key board", named);
+  ok(!again.known && again.previous?.id === kept.id, "another chip is still a new keyboard");
+}
 
 const st = mem(), reg = createRegistry(st);
 let r = reg.remember(a, "Soul 68 HE", "soul68");

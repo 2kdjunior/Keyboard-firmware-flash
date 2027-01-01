@@ -9,6 +9,11 @@
 // Firmware that does not answer GET_SERIAL (none known, kept for safety) gets
 // "<model>-fp<hash of model, key count and default keymap>": that tells
 // models and layouts apart, but not two keyboards of the same model.
+// Boards that modelKey now calls soul-<n> were saved as soul68-<chip id>
+// (and soul68-fp...). The page looks up only the id identityOf returns, so
+// that saved id stays. modelKey still names the key count. A soul-<n> id
+// written in between is moved back onto the soul68 id when that keyboard
+// connects again.
 //
 // What this program keeps on the PC for one keyboard is stored under that id
 // (keyKey(id, what)); nothing saved for one keyboard is put on another by
@@ -60,15 +65,101 @@ export function modelKey(info = {}) {
 // Which key is where: the default keymap's main layer
 export function layoutOf(board) { return fnv(`${board.numKeys}|${JSON.stringify(board.defaultKeymap?.[0] || [])}`); }
 
+// Ids already on this PC used "soul68" for every board modelKey now calls
+// soul-<n>. Keep that prefix so the saved records still belong to it.
+export function savedModel(model) {
+  return /^soul-\d+$/.test(String(model || "")) ? "soul68" : model;
+}
+
 // { id, via: "chip" | "model", serial }
 export function identityOf({ serial, model, layout = "" }) {
+  const m = savedModel(model);
   const s = cleanSerial(serial);
-  if (s) return { id: `${model}-${s}`, via: "chip", serial: s };
-  return { id: `${model}-fp${fnv(`${model}|${layout}`)}`, via: "model", serial: "" };
+  if (s) return { id: `${m}-${s}`, via: "chip", serial: s };
+  return { id: `${m}-fp${fnv(`${m}|${layout}`)}`, via: "model", serial: "" };
 }
 
 // The end of the chip id, to tell two keyboards of the same name apart
 export const shortId = (ident) => (ident.serial ? ident.serial.slice(-4) : "");
+
+// Keys a browser store holds. A stand-in may only have getItem/setItem.
+function storeKeys(storage) {
+  try {
+    if (storage && typeof storage.key === "function" && storage.length != null) {
+      const out = [];
+      for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (typeof k === "string") out.push(k); }
+      return out;
+    }
+  } catch { /* no list */ }
+  if (storage?.m instanceof Map) return [...storage.m.keys()];
+  return [];
+}
+
+function takeKey(storage, from, to) {
+  if (!from || from === to) return;
+  try {
+    const v = storage.getItem(from);
+    if (v == null) return;
+    if (storage.getItem(to) == null) storage.setItem(to, v);
+    if (storage.getItem(to) != null) storage.removeItem(from);
+  } catch { /* full: the old key stays */ }
+}
+
+function rewriteJson(storage, key, fn) {
+  try {
+    const raw = storage.getItem(key);
+    if (raw == null) return;
+    const next = fn(JSON.parse(raw));
+    if (next !== undefined) storage.setItem(key, JSON.stringify(next));
+  } catch { /* leave it */ }
+}
+
+function swapId(list, from, to) {
+  if (!Array.isArray(list) || !list.includes(from)) return list;
+  return [...new Set(list.map((id) => (id === from ? to : id)))];
+}
+
+// Move one soul-<n> id's PC records onto the soul68 id the page still uses.
+function adoptId(storage, o, from, to) {
+  if (!from || !to || from === to) return;
+  if (o.boards[from] && !o.boards[to]) o.boards[to] = o.boards[from];
+  else if (o.boards[from] && o.boards[to] && o.boards[from].first && (!o.boards[to].first || o.boards[from].first < o.boards[to].first))
+    o.boards[to] = { ...o.boards[to], first: o.boards[from].first };
+  delete o.boards[from];
+  if (o.last === from) o.last = to;
+  const kbFrom = `soulhe-kb-${from}-`, kbTo = `soulhe-kb-${to}-`;
+  for (const k of storeKeys(storage)) {
+    if (k.startsWith(kbFrom)) takeKey(storage, k, kbTo + k.slice(kbFrom.length));
+    else if (k === `soul-blind:${from}`) takeKey(storage, k, `soul-blind:${to}`);
+  }
+  // Known keys even when the store cannot list itself
+  takeKey(storage, kbKey(from, "watch"), kbKey(to, "watch"));
+  takeKey(storage, kbKey(from, "winlock-auto"), kbKey(to, "winlock-auto"));
+  takeKey(storage, `soul-blind:${from}`, `soul-blind:${to}`);
+  rewriteJson(storage, "soulhe-keep-rate", (v) => swapId(v, from, to));
+  rewriteJson(storage, "soulhe-watch-v1-not", (v) => swapId(v, from, to));
+  rewriteJson(storage, "soulhe-madlions-settings", (v) => {
+    if (!v || typeof v !== "object") return v;
+    if (v.kb === from) v.kb = to;
+    if (v.not === from) v.not = to;
+    return v;
+  });
+}
+
+// soul-<n>-<chip id> written while the id followed modelKey. Same chip, so
+// the same keyboard: put it back on soul68-<chip id>.
+function adoptSoulCount(storage, o, ident) {
+  if (!ident?.serial || ident.id !== `soul68-${ident.serial}`) return;
+  const found = new Set();
+  for (const id of Object.keys(o.boards)) {
+    if (/^soul-\d+-/.test(id) && id.endsWith(`-${ident.serial}`)) found.add(id);
+  }
+  for (const k of storeKeys(storage)) {
+    const m = /^soulhe-kb-(soul-\d+-[0-9A-F]+)-/.exec(k) || /^soul-blind:(soul-\d+-[0-9A-F]+)$/.exec(k);
+    if (m && m[1].endsWith(`-${ident.serial}`)) found.add(m[1]);
+  }
+  for (const from of found) adoptId(storage, o, from, ident.id);
+}
 
 // The keyboards this PC has seen. storage: localStorage or a stand-in.
 export function createRegistry(storage) {
@@ -82,6 +173,7 @@ export function createRegistry(storage) {
     // A keyboard connected: { previous: { id, name } or null, known, saved }
     remember(ident, name, model) {
       const o = read();
+      adoptSoulCount(storage, o, ident);
       const prevId = o.last;
       const previous = prevId && prevId !== ident.id ? { id: prevId, name: o.boards[prevId]?.name || "another keyboard" } : null;
       const known = !!o.boards[ident.id];
