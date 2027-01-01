@@ -154,8 +154,16 @@ const WITH_PICTURE = ["keys", "keymap", "socd", "extras", "bygame", "light", "li
   if (await page.isChecked("#rton")) await page.click("#rton");
   await page.waitForTimeout(80);
   ok(await page.$eval("#rtp", (e) => e.disabled) && /Turn Rapid Trigger on/.test(await page.textContent("#rtpline")), "Rapid Trigger off: Rapid Trigger + waits");
+  await page.click("#rton"); await page.waitForTimeout(80);
+  ok(await page.isChecked("#rton") && !(await page.$eval("#rtp", (e) => e.disabled)), "Rapid Trigger on again: Rapid Trigger + can be used");
+  await page.click("#rton"); await page.waitForTimeout(80);
   await only("Q"); await only("W"); await page.waitForTimeout(80);
   ok(!(await page.isChecked("#rton")) && await page.$eval("#rtp", (e) => e.disabled) && /Turn Rapid Trigger on/.test(await page.textContent("#rtpline")), "back on W: Rapid Trigger + still follows the unsaved Rapid Trigger change");
+  await page.click("#discard");
+  await only("W"); await slide(page, "#tdz", 10); await page.waitForTimeout(40);
+  if (await page.isChecked("#rton")) await page.click("#rton");
+  await page.waitForTimeout(80);
+  ok(!(await page.isChecked("#rton")) && await page.$eval("#rtp", (e) => e.disabled) && /Turn Rapid Trigger on/.test(await page.textContent("#rtpline")), "after another unsaved change: Rapid Trigger off still makes Rapid Trigger + wait");
   await page.click("#discard");
   await page.click('[data-sel="none"]');
 

@@ -2979,7 +2979,7 @@ const desk = createDeskCheck(ctx208, { recalibrated: () => calib.offer("recal") 
 f208.push(desk); checks.push(desk); pageWatchers.push((name) => desk.page(name));
 // 4.0: Rapid Trigger + on Actuation (rtplus.mjs). rtOn: Rapid Trigger as the page has it for a key, saved or not
 import { createRtPlus } from "./rtplus.mjs";
-rtPlusUi = createRtPlus(Object.create(ctx208, { rtOn: { value: (k) => { const h = heldOf(k); if (h) return !!h.act.rtDown; return touched.has("rton") && targets().includes(k) ? $("rton").checked : rtOf(k); } },
+rtPlusUi = createRtPlus(Object.create(ctx208, { rtOn: { value: (k) => { if (touched.has("rton") && targets().includes(k)) return $("rton").checked; const h = heldOf(k); return h ? !!h.act.rtDown : rtOf(k); } },
   picked: { value: () => (sel.size ? targets().filter((k) => act[k] && soul[k]) : []) }, unsaved: { value: () => touched.has("rtp") || !!(held && held.profile === profile && [...held.byKey].some(([k, e]) => !!e.soul.rtPlus !== !!soul[k]?.rtPlus)) } }));
 f208.push(rtPlusUi); pageWatchers.push(() => rtPlusUi.paint());
 // 4.0: how much the floor under a key gives, reads only (pressurecheck.mjs, Test page)
