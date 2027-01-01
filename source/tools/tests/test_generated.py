@@ -25,6 +25,9 @@ class Generated(unittest.TestCase):
     def test_ry_models(self):
         self.check("gen_ry_models.py")
 
+    def test_at32_builds(self):
+        self.check("gen_at32_builds.py")
+
 
 if __name__ == "__main__":
     unittest.main()

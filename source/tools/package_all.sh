@@ -46,6 +46,12 @@ if [ ! -f "$REPO/upload/Soul-HE-$V.md" ]; then
   echo "upload/Soul-HE-$V.md (the release notes) is not there yet"
   [ -n "$REHEARSAL" ] || exit 1
 fi
+for f in "$REPO/guide/Soul-HE-guide.md" "$REPO/guide/Discord-posts.md"; do
+  if [ -f "$f" ] && ! grep -q "Soul-HE-$V.exe" "$f"; then
+    echo "$f does not name $EXE"
+    [ -n "$REHEARSAL" ] || exit 1
+  fi
+done
 if [ -z "$REHEARSAL" ] && git -C "$REPO" cat-file -e "HEAD:upload/$EXE.sha256" 2>/dev/null; then
   echo "$V is already in upload/: the workflow never replaces a release. Raise the version in desktop/package.json"
   exit 1
@@ -59,6 +65,7 @@ step "generated tables still match their sources"
 python3 "$HERE/tools/gen_app_data.py" --check
 python3 "$HERE/tools/gen_ui_boards.py" --check
 python3 "$HERE/tools/gen_ry_models.py" --check
+python3 "$HERE/tools/gen_at32_builds.py" --check
 python3 "$HERE/tools/he_coverage.py" --check
 python3 "$HERE/tools/tests/test_instant_reader.py"
 python3 "$HERE/tools/tests/test_instant_bundle.py"
