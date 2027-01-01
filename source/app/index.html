@@ -1646,9 +1646,15 @@ async function drawScan(my) {
       : `<p class="note">Press <b>Connect the keyboard</b> above, or <b>Check again</b> under Other ways in, and pick your keyboard in the list.</p>`;
     return;
   }
-  box.innerHTML = "";
+  // Read kept family copies before the list is cleared. A newer scan must be
+  // able to drop this one after the wait, or the older cards come back twice.
   for (const k of list) {
     if (k.status === "family" && k.pid) await loadFamilyStock(k.pid);
+  }
+  if (BOARD.generic && BOARD.stockPid && BOARD.stockPid !== 0x105c) await loadFamilyStock(BOARD.stockPid);
+  if (my !== scanTurn) return scanLast;
+  box.innerHTML = "";
+  for (const k of list) {
     const div = document.createElement("div");
     div.className = "dev " + k.status;
     const fw = FIRMWARE[k.kind !== "soul" ? k.pid : isMad68(k) ? 0x105c : 0];
@@ -1689,7 +1695,7 @@ async function drawScan(my) {
       else if (vendor) actions.push(...cfui.soulActions(link, vendor));
       else actions.push(["Restart in recovery mode (to put the stock firmware back)", () => at32ui.toRecovery(link, soulOf(k)?.productName)]);
     } else if (k.kind === "soul" && BOARD.generic && kb) {
-      const stockFile = loadStockFile(BOARD.stockPid);
+      const stockFile = BOARD.stockPid === 0x105c ? loadStockFile(BOARD.stockPid) : familyStockBytes(BOARD.stockPid);
       const maker = KEYBOARDS.find((x) => x.pid === BOARD.stockPid)?.brand || "MadLions";
       state = `The Soul firmware is on it, set up for the ${esc(BOARD.name)} from its own stock firmware. Its settings are in the pages on the left.` + updateLine();
       if (soulUpd) actions.push(updateAction());
@@ -2108,6 +2114,12 @@ async function loadFamilyStock(pid) {
     familyHere.set(pid, bytes);
     return bytes;
   } catch { return null; }
+}
+function familyStockBytes(pid) {
+  const held = loadStockFile(pid);
+  if (familyStockFileOk(held, pid)) return held;
+  const here = familyHere.get(pid);
+  return familyStockFileOk(here, pid) ? here : null;
 }
 function familyStockKept(pid) {
   return familyCopyKept({ inProgram: loadStockFile(pid), session: familyHere.get(pid), disk: familyHere.get(pid), pid });

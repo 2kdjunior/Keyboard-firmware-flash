@@ -60,3 +60,14 @@ ok(page.includes("rememberFamilyStock") && page.includes("loadFamilyStock") && p
   "family install and resume read the Documents copy as well as the in-program copy");
 ok(page.includes("if (!inProgram) throw new Error(\"The stock firmware could not be kept on this PC"),
   "MAD68 keep still requires the in-program stock copy");
+
+const draw = page.slice(page.indexOf("async function drawScan"), page.indexOf("const isMad68"));
+ok(draw.includes("await loadFamilyStock(k.pid);\n  }\n  if (BOARD.generic && BOARD.stockPid && BOARD.stockPid !== 0x105c) await loadFamilyStock(BOARD.stockPid);\n  if (my !== scanTurn) return scanLast;\n  box.innerHTML = \"\";"),
+  "family stock is read, then a newer scan can drop this one, before the device list is cleared");
+const cardLoop = draw.indexOf('box.innerHTML = "";\n  for (const k of list)');
+ok(cardLoop > 0 && !draw.slice(cardLoop).includes("await loadFamilyStock"),
+  "the card loop does not wait on a stock read after the list is cleared");
+ok(page.includes("familyStockBytes(BOARD.stockPid)"),
+  "a running family Soul card uses the Documents copy for put-back and rebuild");
+ok(page.includes("mad68StockKept()") && page.includes("keptMad68Stock(loadStockFile(0x105c))"),
+  "MAD68 Install still needs the in-program stock copy");
