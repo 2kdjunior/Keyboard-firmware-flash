@@ -181,7 +181,7 @@ export class Dfu {
   async command(cmd, addr) {
     await this.download(0, new Uint8Array([cmd, addr & 255, (addr >>> 8) & 255, (addr >>> 16) & 255, (addr >>> 24) & 255]));
   }
-  inFlash(addr, len) { const L = this.layout; return addr >= L.start && addr + len <= L.start + L.size; }
+  inFlash(addr, len) { const L = this.layout; return len >= 0 && addr >= L.start && addr + len <= L.start + L.size; }
 
   // Read len bytes at addr. A locked chip stalls the read or sends nothing:
   // that comes back as an error with .locked set.

@@ -172,10 +172,12 @@ function parseHex(text) {
     const m = line.slice(1).trim().match(/../g);
     if (!m) continue;
     const b = m.map((h) => parseInt(h, 16));
+    if (b.some((x) => Number.isNaN(x))) continue;
     const len = b[0], addr = (b[1] << 8) | b[2], type = b[3];
+    if (b.length !== len + 5 || ((b.reduce((s, x) => s + x, 0) & 255) !== 0)) continue;
     if (type === 0) parts.push([upper + addr, b.slice(4, 4 + len)]);
-    else if (type === 4) upper = ((b[4] << 8) | b[5]) * 0x10000;
-    else if (type === 2) upper = ((b[4] << 8) | b[5]) * 16;
+    else if (type === 4 && len === 2) upper = ((b[4] << 8) | b[5]) * 0x10000;
+    else if (type === 2 && len === 2) upper = ((b[4] << 8) | b[5]) * 16;
   }
   return assemble(parts);
 }
@@ -532,12 +534,17 @@ export function fingerprint(bytes, { name = "" } = {}) {
     const fs = flashStart(r.base);
     if (fs !== null && !r.rp2040) r.bootloaderKB = (r.base - fs) / 1024;
     img = prog;
-  } else if (elfArch !== "riscv" && yichipStubTables(img, 0x20000).length) {      // YiChip: start table in ROM, stubs at 0x200 (oddchips)
+  } else if (elfArch !== "riscv" && yichipStubTables(img, 0x20000).length) {      // YiChip: start table in ROM, stubs at flash 0x0100021C
     const o = yichipStubTables(img, 0x20000)[0];
-    r.arch = "arm"; r.yichip = { stubs: o, imageStart: o >= 0x21c ? o - 0x21c : null };
-    r.base = 0x01000000; r.cortex = cortexClass(img, o);
+    // RongYuan update files: file offset 0 is flash 0x01000200 (stubs at file 0x1C).
+    // RT-Thread whole-flash images: file offset 0 is flash 0x01000000 (stubs at 0x21C).
+    const rongyuan = o < 0x200;
+    r.arch = "arm"; r.yichip = { stubs: o, imageStart: rongyuan ? 0 : o >= 0x21c ? o - 0x21c : null, fileBase: rongyuan ? 0x01000200 : 0x01000000 };
+    r.base = r.yichip.fileBase; r.cortex = cortexClass(img, o);
     r.archText = "ARM Cortex-M0 (YiChip layout: the chip's ROM holds the start table, the program's entry stubs sit at flash 0x01000200)";
-    if (r.yichip.imageStart) notes.push(`flash 0x01000000 starts at offset 0x${r.yichip.imageStart.toString(16).toUpperCase()} of the file`);
+    if (rongyuan) notes.push("file offset 0 is flash 0x01000200 (RongYuan YiChip update file)");
+    else if (r.yichip.imageStart) notes.push(`flash 0x01000000 starts at offset 0x${r.yichip.imageStart.toString(16).toUpperCase()} of the file`);
+    else notes.push("file offset 0 is flash 0x01000000 (whole-flash YiChip image)");
   } else if (rvJump || elfArch === "riscv" || hpmHeader || nops >= 8) {
     r.arch = "riscv";
     r.archText = `RISC-V${hpmHeader ? " (HPMicro-style boot header)" : nops >= 8 ? " (WCH-style start: a jump, then a table of no-op words)" : ""}`;

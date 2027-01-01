@@ -215,7 +215,11 @@ export async function stockFromFile(file) {
     return { ok: false, errors: [`This updater holds ${found.length} different programs (${found.map((f) => f.model).join(", ")}): Soul HE can't tell which one is this keyboard's.`] };
   const f = found[0];
   const model = W669_MODELS[f.model] || null;
-  return { ok: true, errors: [], ...f, modelName: model?.name || `W669 board ${f.model || "(model not named)"}`, install: model?.install || "beta-keys" };
+  // Witmod's update mode cannot read the chip back, so the kept file is the
+  // only way back. An unknown model code is refused rather than kept as a
+  // generic "beta-keys" board (K686 / K552 / K617 codes are not known yet).
+  if (!model) return { ok: false, errors: [`This program names model ${f.model || "(none)"}, which is not a W669 board this program knows. Nothing was kept.`] };
+  return { ok: true, errors: [], ...f, modelName: model.name, install: model.install };
 }
 
 //--------------------------------------------------------------------+
@@ -443,18 +447,33 @@ export function w669Kind(d) {
 
 export function hidIo(device) {
   let chain = Promise.resolve();
-  const raw = (p) => device.sendReport(REPORT_ID, p.subarray(1));
-  const request = (p, ms) => (chain = chain.then(() => new Promise((resolve, reject) => {
-    const on = (ev) => {
-      if (ev.reportId !== REPORT_ID) return;
-      clearTimeout(t); device.removeEventListener("inputreport", on);
-      resolve(new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength).slice());
-    };
-    const t = setTimeout(() => { device.removeEventListener("inputreport", on); reject(new Error("Witmod's update mode stopped answering. It stays in update mode: unplug it, hold the boot keys, plug it back in and write again.")); }, ms);
-    device.addEventListener("inputreport", on);
-    raw(p).catch((e) => { clearTimeout(t); device.removeEventListener("inputreport", on); reject(e); });
-  })));
-  const send = (p) => (chain = chain.then(() => raw(p).catch(() => {})));
+  const guard = (p) => {
+    const seq = (p[3] << 8) | p[4];
+    guardPacket(p, seq === SEQ_END ? -1 : seq);
+  };
+  const raw = (p) => { guard(p); return device.sendReport(REPORT_ID, p.subarray(1)); };
+  const request = (p, ms) => {
+    const run = () => new Promise((resolve, reject) => {
+      try { guard(p); } catch (e) { reject(e); return; }
+      const on = (ev) => {
+        if (ev.reportId !== REPORT_ID) return;
+        clearTimeout(t); device.removeEventListener("inputreport", on);
+        resolve(new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength).slice());
+      };
+      const t = setTimeout(() => { device.removeEventListener("inputreport", on); reject(new Error("Witmod's update mode stopped answering. It stays in update mode: unplug it, hold the boot keys, plug it back in and write again.")); }, ms);
+      device.addEventListener("inputreport", on);
+      device.sendReport(REPORT_ID, p.subarray(1)).catch((e) => { clearTimeout(t); device.removeEventListener("inputreport", on); reject(e); });
+    });
+    const next = chain.then(run, run);
+    chain = next.catch(() => {});
+    return next;
+  };
+  const send = (p) => {
+    const run = () => raw(p).catch(() => {});
+    const next = chain.then(run, run);
+    chain = next.catch(() => {});
+    return next;
+  };
   return { request, send };
 }
 

@@ -179,25 +179,27 @@ export function parseBlock(bytes) {
   const problems = [];
   if ((get("size") | (get("size", 1) << 8)) !== BLOCK_SIZE) problems.push("size");
   if (fnv1a(b, CHECK_AT) !== check) problems.push("check");
+  if (!n || n > MAX_KEYS) problems.push("keys");
   if (!cols || cols > MAX_COLS) problems.push("columns");
-  const seen = new Array(n).fill(0);
+  const keys = n > 0 && n <= MAX_KEYS ? n : 0;
+  const seen = new Array(keys).fill(0);
   for (let c = 0; c < MAX_COLS; c++) for (let r = 0; r < ROWS; r++) {
     const k = get("matrix", c * ROWS + r);
     if (k === NONE) continue;
-    if (k >= n || c >= cols || seen[k]++) problems.push("matrix");
+    if (k >= keys || c >= cols || seen[k]++) problems.push("matrix");
   }
   if (seen.some((s) => s !== 1)) problems.push("keys");
   const name = new TextDecoder().decode(b.subarray(OFF.name, OFF.name + 32)).replace(/\0.*$/s, "");
   const keymap = [];
-  for (let l = 0; l < LAYERS; l++) keymap.push(arr("keymap", LAYERS * MAX_KEYS).slice(l * MAX_KEYS, l * MAX_KEYS + n));
+  for (let l = 0; l < LAYERS; l++) keymap.push(arr("keymap", LAYERS * MAX_KEYS).slice(l * MAX_KEYS, l * MAX_KEYS + keys));
   const pos = [];
-  for (let k = 0; k < n; k++) pos.push({ x: get("key_pos", k * 3) / 4, y: get("key_pos", k * 3 + 1), w: get("key_pos", k * 3 + 2) / 4 || 1 });
+  for (let k = 0; k < keys; k++) pos.push({ x: get("key_pos", k * 3) / 4, y: get("key_pos", k * 3 + 1), w: get("key_pos", k * 3 + 2) / 4 || 1 });
   return {
     ok: problems.length === 0, problems, name, numKeys: n, numCols: cols,
     stockPid: get("stock_pid") | (get("stock_pid", 1) << 8), stockBoot: get("stock_boot") | (get("stock_boot", 1) << 8),
     keys: { esc: get("bootmagic_key"), caps: get("caps_key"), a: get("key_a"), d: get("key_d"), w: get("key_w"), s: get("key_s") },
     colPort: arr("col_port", cols), colPin: arr("col_pin", cols), rowChannel: arr("row_channel", ROWS),
-    keySlot: arr("key_slot", n), keyLed: arr("key_led", n), keymap, pos,
+    keySlot: arr("key_slot", keys), keyLed: arr("key_led", keys), keymap, pos,
   };
 }
 

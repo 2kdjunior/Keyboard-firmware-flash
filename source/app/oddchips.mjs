@@ -145,9 +145,18 @@ export function ryYiChipImage(bytes) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const at = yichipStubTables(b, b.length);
   if (!at.length) return null;
-  const starts = at.map((o) => o - 0x21c).filter((o) => o >= 0);
-  return { chip: "YiChip YC3121 / YC3123", stubTables: at, programStarts: starts, flashBase: 0x01000000,
-    note: "Flash addresses assume offset 0 of the file is flash 0x01000000, as in files linked with RT-Thread's startup. RongYuan's update files start at flash 0x01000200 instead (round 5, app/yichip.mjs)" };
+  // One layout per file: RongYuan update files keep stubs near the start
+  // (file 0x1C = flash 0x0100021C). RT-Thread whole-flash images keep them
+  // after a 0x200-byte header (file 0x21C = flash 0x0100021C).
+  const rongyuan = at[0] < 0x200;
+  const stubOff = rongyuan ? 0x1c : 0x21c;
+  const flashBase = rongyuan ? 0x01000200 : 0x01000000;
+  const starts = at.map((o) => o - stubOff).filter((o) => o >= 0);
+  return { chip: "YiChip YC3121 / YC3123", stubTables: at, programStarts: starts, flashBase,
+    layout: rongyuan ? "RongYuan update file" : "whole-flash / RT-Thread image",
+    note: rongyuan
+      ? "Flash addresses assume offset 0 of the file is flash 0x01000200 (RongYuan YiChip update file, app/yichip.mjs)"
+      : "Flash addresses assume offset 0 of the file is flash 0x01000000, as in files linked with RT-Thread's startup" };
 }
 
 // --- SteelSeries GG files ------------------------------------------------------------

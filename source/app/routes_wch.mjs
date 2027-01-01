@@ -1,6 +1,8 @@
 // Catalogue rows proposed for the two RISC-V routes (app/wchisp.mjs and
-// app/xsyd.mjs), kept here so the lead can merge them into devices.mjs /
-// the install pages. Nothing in the program imports this file yet.
+// app/xsyd.mjs). Live WCH / XSYD rows are written in app/devices.mjs; this
+// file is the research list those rows were taken from. Every row stays
+// offered: false. Whether the WCH open-the-case box stays reachable while
+// catalogue rows say research is a product decision, not a change here.
 //
 // route "wch-isp": open the case once, hold BOOT0 high while plugging in;
 //   WCH's ROM loader (4348:55E0) takes the write. Needs the maker's

@@ -3,9 +3,9 @@
 // brands with no chip on record). Round 3 research "armids", 2026-12-19:
 // docs/research/any-keyboard-r3/armids.md has the full table and every source.
 //
-// Read only. Nothing here is acted on by itself: the lead decides which rows
-// move into app/devices.mjs. A row with `supersedes` changes what an existing
-// devices.mjs row says about that USB ID, and says why.
+// Read only. devices.mjs already lists these USB IDs; this table is the
+// research record of chip and route. A row with `supersedes` says what an
+// older devices.mjs row used to say about that USB ID, and why.
 //
 // Fields of a row:
 //   brand, model       as sold
@@ -42,8 +42,9 @@ export const ROUTES = {
   "hpm": { existing: true, statuses: ["opencase", "later", "research", "no"], text: "Soul HPM through the HPMicro chip's own ROM recovery mode (34B7:0005, BOOT pins set: open the case once; round 5 beta, app/opencaseui.mjs)" },
   "sparklink-xs117": { existing: true, statuses: ["beta", "research", "later"], text: "Soul HPM (soul-hpm-sparklink) through SparkLink's own XS117 loader, case shut (round 4 beta: app/sparklink.mjs)" },
   "m480": { existing: true, statuses: ["opencase", "later", "research", "no"], text: "Soul M480 through a debug probe on the ICE pads or Nuvoton's ISP loader (open the case once; round 5 beta, app/opencaseui.mjs)" },
-  "sonix": { existing: false, statuses: ["later", "research", "no"], text: "new Sonix SN34F280 port / overlay (round 3)" },
-  "gd32f303": { existing: false, statuses: ["later", "research", "no"], text: "new GigaDevice GD32F303 port (round 3, Wooting 60HE+)" },
+  "sonix": { existing: true, statuses: ["beta", "later", "research", "no"], text: "Sonix SN34F280 overlay through the chip's own update channel (interface 3, or loader 0C45:7210), case shut (beta: app/sonix.mjs)" },
+  "w669-casefree": { existing: true, statuses: ["casefree"], text: "Soul AT32 through Witmod's own update mode (2E3C:2F00), case shut; stock file kept first (app/w669.mjs)" },
+  "gd32f303": { existing: true, statuses: ["beta", "later", "research", "no"], text: "Wooting 60HE+: Soul through Wooting's factory bootloader, case shut (beta: app/wooting.mjs)" },
   "none": { existing: false, statuses: ["no", "research"], text: "no Soul route yet" },
   "nations-casefree": { existing: true, statuses: ["beta", "research"], text: "Soul N32H HE through the maker's own bootloader, case shut (round 4: Luminkey Magger60 HE beta; MCHOSE N32H research), app/nations.mjs" },
 };
@@ -52,8 +53,8 @@ export const ROUTES = {
 const W669_EVID = "Witmod W669 board on Artery's USB vendor ID. WIN 68 HE (SI2828HEARGB): register map (CRM 0x40023800, DWC2 USB 0x40040000, chip ID read at 0x1FFFF7E0) "
   + "and an open firmware (levifrsn63/win68he-re \"Mirage 68\") that runs on the board, linked at 0x08004000 behind a 16 KB HID bootloader; our fingerprint of that build: Artery AT32 F4 class, high confidence. "
   + "Five boards share 2E3C:C365 and the W669 firmware string; Aether-HE (GPL-3) lists WIN 60 HE, WIN 68 HE and KP-TE153 on it.";
-const W669_OWED = "Soul AT32 build for the W669 layout (linked at 0x08004000, the W669 header at 0x08010000 and the stock info block copied, 0x08021800-0x08021FFF left alone); "
-  + "a W669 writer in Soul HE (2E3C:2F00, report 1, packets 01 0C seq, data XOR 0xFF, 0xFFFF ends; no read-back); the key finder taught this wiring (8 row-select lines PB9..PB2 x 16 ADC inputs, or the 3-bit mux variant). Until then: open case once (ROM recovery).";
+const W669_OWED = "The case-shut install is built (app/w669.mjs, beta): stock file kept first, then Soul AT32 or the kept stock through Witmod 2E3C:2F00. "
+  + "Owed: one run on a real keyboard other than the confirmed WIN 68 HE, and the Redragon model codes (K686 / K552 / K617) once a stock file names them.";
 const W669_WAY_AULA = "AULA's own updater .exe holds bootloader + app unencrypted (WIN 68 HE 3.14.30 at file offsets 0x2CFE08 / 0x2D3E08); Soul HE takes the user's copy and checks it before erasing";
 const W669_WAY_USER = "no public stock file found: the user must give Soul HE the maker's updater first (the W669 bootloader can't read back), or use the ROM recovery route, which saves the whole chip";
 const XS117_EVID = "SparkLink XS117 = HPMicro HPM5300 family: the AE64 Pro stock files (SparkLink app file, CRC-32 checks) fingerprint as RISC-V with 6/6 HPM addresses and CherryUSB; "
@@ -72,7 +73,7 @@ const SPARK_ARM_OWED = "one stock image through chipid (vendor hosts are blocked
 const UNKNOWN_OWED = "one stock firmware file or one clear photo of the main chip";
 
 const w669 = (brand, model, productString, chipSure, way) => ({ brand, model, vid: 0x2e3c, pid: 0xc365, productString, bootVidPid: "2E3C:2F00",
-  chip: "Artery AT32F405 (RCT7 on the WIN 68 HE)", chipSure, evidence: W669_EVID, route: "at32-romdfu", caseFree: true, wayBack: way, owed: W669_OWED });
+  chip: "Artery AT32F405 (RCT7 on the WIN 68 HE)", chipSure, evidence: W669_EVID, route: "w669-casefree", caseFree: true, wayBack: way, owed: W669_OWED });
 const mchoseArm = (model, vid, pid) => ({ brand: "MCHOSE", model, vid, pid, bootVidPid: null, chip: "Nations N32H48x class (ARM Cortex-M4F, high-speed USB)", chipSure: "likely",
   evidence: NATIONS_EVID, route: "nations-casefree", caseFree: true, wayBack: NATIONS_WAY + "; until E0 is proven on MCHOSE, the maker's stock file is required first (app/nations.mjs)",
   owed: "round 4 built Soul N32H HE and the writer (app/nations.mjs); owed: MCHOSE's update-mode USB ID, one M HUB update capture showing the same 81/80/82/83/84 bootloader, and whether its stock app answers E0. Update-mode USB ID not public yet (Ace 60 uses 41E4:2102)." });

@@ -51,7 +51,7 @@ for (const r of WCH_ROUTES) for (const p of r.pids) {
 // 3. routes_nuvoton: wired, and (round 5) moved to the open-the-case box
 for (const r of NUVOTON_ROWS) for (const p of r.pids) {
   const d = identify(r.vid, p);
-  ok(d && r.status === "research" && d.status === "opencase" && !!d.updater === !!r.updater, `Nuvoton ${hex(r.vid)}:${hex(p)}: opencase (route file still says research)`);
+  ok(d && r.status === "opencase" && d.status === "opencase" && !!d.updater === !!r.updater, `Nuvoton ${hex(r.vid)}:${hex(p)}: opencase in the route file and the live list`);
 }
 
 // 3b. Round 5: "opencase" only on the rows the open-the-case tests prove, each

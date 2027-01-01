@@ -86,7 +86,13 @@ ok(yichipStubTables(y).length === 1 && yichipStubTables(y)[0] === 0x21c, "YiChip
 const fy = fingerprint(y);
 ok(fy.arch === "arm" && fy.family === "yichip" && fy.base === 0x01000000 && /M0/.test(fy.archText), `chipid: ${fy.arch} / ${fy.family} @ 0x${(fy.base ?? 0).toString(16)}`);
 const yy = ryYiChipImage(y);
-ok(yy && yy.programStarts[0] === 0, "program start = file offset 0 = flash 0x01000000");
+ok(yy && yy.programStarts[0] === 0 && yy.flashBase === 0x01000000, "program start = file offset 0 = flash 0x01000000");
+{
+  const ry = yichip({ header: 0 });
+  const yr = ryYiChipImage(ry), fr = fingerprint(ry);
+  ok(yichipStubTables(ry)[0] === 0x1c && yr && yr.flashBase === 0x01000200 && yr.programStarts[0] === 0, "RongYuan update file: file offset 0 = flash 0x01000200");
+  ok(fr.family === "yichip" && fr.base === 0x01000200, `chipid RongYuan YiChip base 0x${(fr.base ?? 0).toString(16)}`);
+}
 ok(yichipStubTables(new Uint8Array(0x4000)).length === 0, "an empty file has no YiChip stubs");
 
 // --- 5. SteelSeries GG files ---

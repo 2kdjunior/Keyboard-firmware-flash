@@ -363,6 +363,7 @@ export async function writeImage(io, image, { board = BOARDS[0], progress = () =
   const bad = checkImage(image, board);
   if (bad.length) throw new NationsError(bad[0] + " Nothing was sent.", { nothingSent: true });
   if (!OFFERED.includes(board)) throw new NationsError(`${board.name}: its update mode is not confirmed. Nothing was sent.`, { nothingSent: true });
+  if (io) { io.board = board; io.image = image; }
   const send = async (p, what, ms = TIMEOUT.cmd) => {
     const r = await io.request(p, ms).catch(() => null);
     if (!bootOk(r)) throw new NationsError(`The update mode reported a problem during ${what}. The keyboard stays in update mode: write again, or put the stock firmware back.`, { inUpdateMode: true });
@@ -388,22 +389,34 @@ export async function writeImage(io, image, { board = BOARDS[0], progress = () =
 
 // Request / reply over a WebHID HIDDevice (report ID 0, 64 bytes).
 // kind "stock": guardStock, the reply starts AA/AB + the command, ENTER gets
-// no reply. kind "boot": guardBoot was applied by the builders already.
+// no reply. kind "boot": guardBoot on every packet. WRITE / VERIFY need the
+// image: writeImage puts it on this io before the first packet.
 export function hidIo(device, kind) {
+  const io = { board: kind === "boot" ? boardOfBoot(device) : null, image: null };
   let chain = Promise.resolve();
-  const request = (p, ms) => (chain = chain.then(() => new Promise((resolve, reject) => {
-    if (kind === "stock") guardStock(p);
-    const noReply = (kind === "stock" && same(p, ENTER_UPDATE)) || (kind === "boot" && p[0] === BOOT.RUN);
-    const on = (ev) => {
-      const r = new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength).slice();
-      if (kind === "stock" && !((r[0] === 0xaa || r[0] === 0xab) && r[1] === p[1])) return;   // other traffic
-      clearTimeout(t); device.removeEventListener("inputreport", on); resolve(r);
-    };
-    const t = setTimeout(() => { device.removeEventListener("inputreport", on); noReply ? resolve(null) : reject(new NationsError("The keyboard stopped answering.")); }, noReply ? 50 : ms);
-    if (!noReply) device.addEventListener("inputreport", on);
-    device.sendReport(0, p).catch((e) => { clearTimeout(t); device.removeEventListener("inputreport", on); reject(e); });
-  })));
-  return { request };
+  const request = (p, ms) => {
+    const run = () => new Promise((resolve, reject) => {
+      if (kind === "stock") guardStock(p);
+      if (kind === "boot") {
+        if (!io.board) throw new NationsError("This is not a Nations keyboard in a confirmed update mode. Nothing was sent.");
+        guardBoot(p, io.image, io.board);
+      }
+      const noReply = (kind === "stock" && same(p, ENTER_UPDATE)) || (kind === "boot" && p[0] === BOOT.RUN);
+      const on = (ev) => {
+        const r = new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength).slice();
+        if (kind === "stock" && !((r[0] === 0xaa || r[0] === 0xab) && r[1] === p[1])) return;   // other traffic
+        clearTimeout(t); device.removeEventListener("inputreport", on); resolve(r);
+      };
+      const t = setTimeout(() => { device.removeEventListener("inputreport", on); noReply ? resolve(null) : reject(new NationsError("The keyboard stopped answering.")); }, noReply ? 50 : ms);
+      if (!noReply) device.addEventListener("inputreport", on);
+      device.sendReport(0, p).catch((e) => { clearTimeout(t); device.removeEventListener("inputreport", on); reject(e); });
+    });
+    const next = chain.then(run, run);
+    chain = next.catch(() => {});
+    return next;
+  };
+  io.request = request;
+  return io;
 }
 // The stock app's read interface: usage page 0x01, usage 0x00 (open-magger60)
 export const pickStockHid = (list) => list.find((d) => boardOfStock(d) && d.collections?.some((c) => c.usagePage === 0x01 && c.usage === 0x00)) || null;

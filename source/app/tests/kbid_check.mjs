@@ -14,6 +14,7 @@ ok(cleanSerial("3a0021001a4b5735312e3031\0\0") === "3A0021001A4B5735312E3031", "
 ok(["", "000000000000000000000000", "FFFFFFFFFFFFFFFFFFFFFFFF", "not hex at all!", "12AB"].every((s) => cleanSerial(s) === ""), "blank, all-0, all-F, non-hex and short IDs are no use");
 
 ok(modelKey({ at32: true }) === "at32" && modelKey({ boardBlock: true }) === "v1" && modelKey({}) === "soul68", "model from Soul INFO");
+ok(modelKey({ boardId: 5 }) === "instant" && modelKey({ numKeys: 68 }) === "soul68" && modelKey({ numKeys: 80 }) === "soul-80", "Instant, Soul 68 HE, and another key count are not all soul68");
 const a = identityOf({ serial: "3A0021001A4B5735312E3031", model: "soul68" });
 const b = identityOf({ serial: "3A0021001A4B5735312E3999", model: "soul68" });
 const x = identityOf({ serial: "3A0021001A4B5735312E3031", model: "at32" });
@@ -37,6 +38,13 @@ ok(r.previous?.id === a.id && r.previous.name === "Soul 68 HE", "another keyboar
 ok(reg.read().last === x.id && Object.keys(reg.read().boards).length === 2, "the PC's list: two keyboards, the last one used");
 reg.set(a.id, "watch", { on: true });
 ok(reg.get(a.id, "watch").on === true && reg.get(x.id, "watch") === null && st.getItem(kbKey(a.id, "watch")) !== null, "each keyboard's own saved data, under its id");
+{
+  const full = { getItem: () => null, setItem: () => { throw new Error("full"); }, removeItem() {} };
+  const bad = createRegistry(full);
+  const miss = bad.remember(a, "Soul 68 HE", "soul68");
+  ok(miss.saved === false && miss.known === false, "a full store: remember reports that the list was not saved");
+  ok(bad.set(a.id, "watch", { on: true }) === false, "a full store: per-keyboard set still returns false");
+}
 
 const kb = new Keyboard(fakeKeyboard({ serial: "3A0021001A4B5735312E3031" }));
 ok((await kb.serial()) === "3A0021001A4B5735312E3031", "GET_SERIAL (command 14) on the pretend keyboard");

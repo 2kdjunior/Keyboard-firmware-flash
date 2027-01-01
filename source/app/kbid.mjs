@@ -3,7 +3,7 @@
 // MAD68s apart. The firmware can: libhmk's GET_SERIAL (command 14) answers
 // the chip's own 96-bit unique ID as 24 hex digits (board_serial(), the same
 // text as the USB serial string). Every Soul build has it (Soul 68 HE,
-// Soul V1, Soul AT32, Soul Bytech).
+// Soul V1, Soul AT32, Soul Bytech, and the other chip families).
 //
 // A keyboard's id is "<model>-<chip id>", for example "soul68-3A0021...".
 // Firmware that does not answer GET_SERIAL (none known, kept for safety) gets
@@ -43,9 +43,19 @@ export function fnv(text) {
   return h.toString(16).padStart(8, "0");
 }
 
-// The firmware family a keyboard runs (from Soul INFO): Soul 68 HE's own
-// build, Soul V1 (a board block, built from the stock firmware) or Soul AT32
-export function modelKey(info) { return info.at32 ? "at32" : info.boardId === 5 ? "instant" : info.boardBlock ? "v1" : "soul68"; }
+// The firmware family a keyboard runs (from Soul INFO). INFO byte 20 is 2
+// (AT32), 1 (V1, a board block) or 0 (every other Soul build: Soul 68 HE,
+// Keychron, Wooting, Nations, HPM, CH32V, and the rest). boardId 5 is Instant.
+// Key count tells the 68-key Soul 68 HE build apart from those other families
+// when they report a different size. A 68-key board whose INFO is otherwise
+// the same still uses "soul68": USB name is not passed in here.
+export function modelKey(info = {}) {
+  if (info.at32) return "at32";
+  if (info.boardId === 5) return "instant";
+  if (info.boardBlock) return "v1";
+  if (info.numKeys && info.numKeys !== 68) return `soul-${info.numKeys}`;
+  return "soul68";
+}
 
 // Which key is where: the default keymap's main layer
 export function layoutOf(board) { return fnv(`${board.numKeys}|${JSON.stringify(board.defaultKeymap?.[0] || [])}`); }
@@ -66,10 +76,10 @@ export function createRegistry(storage) {
     try { const o = JSON.parse(storage.getItem(REGISTRY) || "null"); if (o && o.boards) return o; } catch { /* fresh */ }
     return { last: null, boards: {} };
   };
-  const write = (o) => { try { storage.setItem(REGISTRY, JSON.stringify(o)); } catch { /* full */ } };
+  const write = (o) => { try { storage.setItem(REGISTRY, JSON.stringify(o)); return true; } catch { return false; } };
   return {
     read,
-    // A keyboard connected: { previous: { id, name } or null, known }
+    // A keyboard connected: { previous: { id, name } or null, known, saved }
     remember(ident, name, model) {
       const o = read();
       const prevId = o.last;
@@ -78,8 +88,8 @@ export function createRegistry(storage) {
       const now = new Date().toISOString();
       o.boards[ident.id] = { ...(o.boards[ident.id] || { first: now }), name, model, via: ident.via, seen: now };
       o.last = ident.id;
-      write(o);
-      return { previous, known };
+      const saved = write(o);
+      return { previous, known, saved };
     },
     name(id) { return read().boards[id]?.name || ""; },
     get(id, what) { try { return JSON.parse(storage.getItem(kbKey(id, what)) || "null"); } catch { return null; } },

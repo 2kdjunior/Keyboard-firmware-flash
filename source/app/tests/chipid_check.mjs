@@ -6,7 +6,7 @@
 import { fingerprint, chipLines, randomShare } from "../chipid.mjs";
 import { checkFirmwareFile } from "../fwcheck.mjs";
 import { forbiddenCommand } from "../devices.mjs";
-import { installSendGuard } from "../sendguard.mjs";
+import { installSendGuard, installUsbSendGuard } from "../sendguard.mjs";
 import fs from "node:fs";
 
 let fails = 0;
@@ -307,6 +307,28 @@ real("/tmp/armids-dl/8/repo/webui/public/win68he-0.9.0.bin", (r) => r.vendor ===
   await new FakeHID(0x1532).sendReport(0, new Uint8Array(8)).catch(() => refused++);
   await new FakeHID(0x373b).sendReport(0, new Uint8Array([0x10, 0x83]));
   ok(refused === 2 && sent.length === 1 && sent[0][0] === 0x373b, "the guard stops both Razer reports and lets the MadLions one through");
+  const usbSent = [];
+  class FakeUSB {
+    constructor(v) { this.vendorId = v; }
+    controlTransferOut(setup, data) { usbSent.push([this.vendorId, "ctrl", data]); return Promise.resolve({ status: "ok" }); }
+    transferOut(ep, data) { usbSent.push([this.vendorId, "bulk", data]); return Promise.resolve({ status: "ok" }); }
+  }
+  ok(installUsbSendGuard(FakeUSB.prototype) && !installUsbSendGuard(FakeUSB.prototype), "USB send guard installs once");
+  let usbRefused = 0;
+  await new FakeUSB(0x1532).controlTransferOut({ requestType: "class", recipient: "interface", request: 9, value: 0, index: 3 }, new Uint8Array(8)).catch(() => usbRefused++);
+  await new FakeUSB(0x1532).transferOut(1, new Uint8Array(8)).catch(() => usbRefused++);
+  await new FakeUSB(0x373b).transferOut(1, new Uint8Array(8));
+  ok(usbRefused === 2 && usbSent.length === 1 && usbSent[0][0] === 0x373b, "the USB guard stops Razer transfers and lets a MadLions transfer through");
+}
+{
+  const bad = new TextEncoder().encode(":100000000102030405060708090A0B0C0D0E0F1000\n:00000001FF\n");
+  const good = (() => {
+    const rec = [16, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+    const sum = (256 - (rec.reduce((s, x) => s + x, 0) & 255)) & 255;
+    return new TextEncoder().encode(":" + [...rec, sum].map((x) => x.toString(16).toUpperCase().padStart(2, "0")).join("") + "\n:00000001FF\n");
+  })();
+  ok(fingerprint(good).wrapper === "Intel HEX", "a HEX file with a matching checksum still unwraps");
+  ok(fingerprint(bad).wrapper !== "Intel HEX" || fingerprint(bad).arch === "unknown" || !fingerprint(bad).base, "a HEX record with a wrong checksum is not taken as the program");
 }
 
 console.log(fails ? `${fails} FAILED` : "all ok");

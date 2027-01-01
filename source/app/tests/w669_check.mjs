@@ -56,6 +56,7 @@ ok((await stockFromFile(new Uint8Array([0x4d, 0x5a, 1, 2, 3]))).ok === false, "a
   ok(!r2.ok && /2 different programs/.test(r2.errors.join()), "an updater with two different programs -> refused (which one is unclear)");
 }
 ok((await stockFromFile(stock)).ok, "a bare program .bin is taken too");
+ok((await stockFromFile(makeStockApp({ model: "SITEST" }))).ok === false, "an unknown W669 model code is refused, not kept as a generic board");
 ok(stockRecord(rec).notReadable && stockRecord(rec).sha256 === rec.sha256, "the record says the file is the only way back");
 
 // 2. The same answers from tools/w669_extract.py
@@ -111,6 +112,14 @@ ok(refuses(() => guardPacket(bad(3, 0, 0x12), 3), /bootloader/), "a byte for the
 ok(refuses(() => guardPacket(dataPacket(st, 5), 4), /due/), "a packet out of order refused");
 { const p = dataPacket(st, 7); p[5] = 60; ok(refuses(() => guardPacket(p, 7), /4 to 56/), "a 58-byte write refused"); }
 { const p = endPacket(); p[7] = 1; ok(refuses(() => guardPacket(p, 0), /end packet/), "an end packet with data refused"); }
+{
+  const sent = [];
+  const io = hidIo({ sendReport(_id, _d) { sent.push(1); return Promise.resolve(); }, addEventListener() {}, removeEventListener() {} });
+  const badPkt = dataPacket(st, 0); badPkt[1] = 0x0d;
+  let refused = false;
+  await io.request(badPkt, 20).catch((e) => { refused = /command/.test(e.message); });
+  ok(refused && sent.length === 0, "hidIo refuses an unknown W669 packet before it is sent");
+}
 ok(refuses(() => buildStream(mine, { pages: [{ addr: 0x08021000, bytes: new Uint8Array(16) }] }), /outside Soul's own area/), "a page below 0x08022000 refused");
 
 // 5. Stock file first
