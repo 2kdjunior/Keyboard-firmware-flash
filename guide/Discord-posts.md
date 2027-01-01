@@ -2,19 +2,20 @@
 
 Post them in this order: paste the text, then add the pictures (from the `images` folder). Discord takes 2,000 characters a post, and every post fits.
 
-For Soul HE 3.3.0.
+For Soul HE 4.1.0.
 
 ---
 
-## Post 1 (1175 characters)
+## Post 1 (1161 characters)
 
 Pictures: none
 
 ```
-# Soul HE 3.3: the guide
+# Soul HE 4.1: the guide
 Soul HE is a Windows program for **Hall effect keyboards**. It puts the **Soul firmware** on, and then you set your keys: Rapid Trigger, how early they fire, SOCD, lights and more.
 
-**New in 3.3:** many fixes in installing, going back and saving. Keys let go and press again sooner. A blind test finds out which of two profiles is better for you. (Speed was measured in a simulation, not on a real keyboard yet.)
+**New in 4.1:** Rapid Trigger + also works on a key whose floor gives little, for a smaller gain.
+**New in 4.0:** every switched-on setting can adjust itself while you play. Lowest point learns more. Rapid Trigger +.
 
 **Read this first**
 - Almost every keyboard says **Not tried on a real one yet**. It works in our tests on a PC with a pretend keyboard. It can still go wrong. Need your keyboard tonight? Wait.
@@ -22,7 +23,7 @@ Soul HE is a Windows program for **Hall effect keyboards**. It puts the **Soul f
 - Use the **cable**. Plug in one keyboard. Keep a mouse at hand. **Never unplug while a bar is moving.**
 
 **1. Get it**
-1. Download **Soul-HE-3.3.0.exe**: https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest
+1. Download **Soul-HE-4.1.0.exe**: https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest
 2. Double-click it. Nothing is installed.
 3. **Windows protected your PC**? Press **More info**, then **Run anyway**. The program is not signed.
 4. Plug in your keyboard. Soul HE finds it.
@@ -99,7 +100,7 @@ Rules change. Check your game's rules yourself.
 
 ---
 
-## Post 6 (690 characters)
+## Post 6 (817 characters)
 
 Pictures: images/33-socd.webp, images/38-lowest-point.webp, images/40-watch-keys.webp, images/42-settings.webp
 
@@ -107,7 +108,8 @@ Pictures: images/33-socd.webp, images/38-lowest-point.webp, images/40-watch-keys
 **6. The other pages**
 - **Keys**: what each key does, Fn layer, two jobs on one key.
 - **Game keys**: SOCD, Quick Stop, Multi-tap, switch profile by game. CS2 kicks for SOCD and Quick Stop.
-- **Key Print**: record 5 to 10 minutes of play, then **Auto optimise**. Also Lowest point mode, misclick protection and drills. **Blind test** (Practice) says which of two profiles is better for you. It never keeps what you type.
+- **Actuation**: Rapid Trigger + (Soul 4.0; Soul 4.1 also on a stiff floor). A held key lets go when the finger eases off.
+- **Key Print**: record 5 to 10 minutes of play, then **Auto optimise**. Also Lowest point mode and **Let every key adjust itself**. **Blind test** (Practice) says which of two profiles is better for you. It never keeps what you type.
 - **Lights**: effect, colour, brightness.
 - **Test**: watch keys live, check them, and see why a key fired.
 - **Settings**: polling rate (8000 Hz if your keyboard can), backup and share, keyboard speed with **Always reading**, firmware.

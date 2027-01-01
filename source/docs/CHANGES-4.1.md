@@ -10,7 +10,7 @@ either way?"
 There is, for a smaller gain, and with limits. Both are below. The feature as a whole is in
 `RAPID-TRIGGER-PLUS.md`; its part "A floor that gives little" says the same in more words.
 
-**4.1 has not run on a real keyboard.** Every number here comes from a made-up stem or a made-up finger on a
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). **4.1 has not run on a real keyboard.** Every number here comes from a made-up stem or a made-up finger on a
 PC, or from the firmware file in an emulator. None was measured on a keyboard.
 
 ## In short

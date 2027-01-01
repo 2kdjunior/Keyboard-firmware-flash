@@ -1,6 +1,6 @@
 # Soul HE 2.24.0: more keyboards, and the Wooting 80HE brought up to date
 
-Nothing in this release has run on a real keyboard yet. Every build runs in an
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). Every build in this release runs in an
 emulator test and every install step runs against a pretend keyboard.
 
 ## Wooting 80HE (case shut, beta)

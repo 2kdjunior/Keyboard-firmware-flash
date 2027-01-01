@@ -6,7 +6,7 @@ keyboard, no vendor program or downloaded binary was executed, and nobody was co
 (bpcdn.atkgear.com) and the Bytech firmware API (hubx.pro) are blocked from this sandbox, so **no stock image was read
 byte by byte here**. Claims marked **[guess]** are inference. "Confirmed" means a public source states it or shows it on hardware.
 
-Builds on `soul68/docs/OTHER-BRANDS.md` and `docs/research/{aula,vxe-atk,attackshark,others,case-free-install}.md`.
+Builds on `docs/OTHER-BRANDS.md` and `docs/research/{aula,vxe-atk,attackshark,others,case-free-install}.md`.
 
 ## Verdict key
 
@@ -24,7 +24,7 @@ analog front end); **XL** = several chips to reverse-engineer.
 What a port costs in Soul: libhmk's core is portable C. All ARM-specific code sits in `fw/src/hardware/<chip>/`
 (analog.c, board.c, flash.c, crc32.c, timer.c: about 1,000 lines a chip), plus a linker script, a PlatformIO
 platform entry in `fw/scripts/drivers.py`, and a TinyUSB `CFG_TUSB_MCU`. The local TinyUSB checkout
-(`/home/claude/deps/tinyusb`, 2025-11-20) has ports for **CH32V307, CH32V20x, CH32V103, CH32F20x**, all Artery
+(`~/deps/tinyusb`, 2025-11-20) has ports for **CH32V307, CH32V20x, CH32V103, CH32F20x**, all Artery
 AT32 parts and STM32F4/H7, but **none for HPMicro, Sonix, Geehy-by-name, Holtek HT32, Nuvoton M480, YiChip or
 Sinowealth**. Geehy APM32F4 already works through the STM32F4 (DWC2) driver, as in Soul V1. HPMicro ships its own
 TinyUSB and CherryUSB port inside hpm_sdk.
@@ -271,7 +271,7 @@ which is the Geehy-based family in section 1.
 - VGN Flash 68 (512 + 2×240 MHz, not ATK): https://m.sohu.com/a/1007999991_122362510/
 - BY Tech = Sinowealth 8051: https://github.com/www4lker/Firmware-Backup-for-BY-Tech-Gaming-Keyboard
 - Attack Shark M36 HE: https://attackshark.com/products/attack-shark-m36he-one-handed-hall-effect-magnetic-switch-keyboard-5-layer-noise-reducing-8khz-polling-rate-for-pc-mac
-- TinyUSB MCU list: local checkout /home/claude/deps/tinyusb/src/tusb_option.h (upstream https://github.com/hathach/tinyusb)
+- TinyUSB MCU list: local checkout ~/deps/tinyusb/src/tusb_option.h (upstream https://github.com/hathach/tinyusb)
 
 Blocked from here (could not be read): bpcdn.atkgear.com (ATK firmware and hub bundle), hubx.pro (Bytech firmware API).
 The YC3121 datasheet links returned empty pages.

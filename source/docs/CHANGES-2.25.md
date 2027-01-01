@@ -15,7 +15,7 @@ keyboards…" for good, on every keyboard. The page tests run from `app/`, so th
 The firmware files are the same as in 2.25.0.
 
 Program 2.25.0 (2.23.0 was skipped: 2.24.0 came out first), firmware 2.13 for the MAD68 HE Limited (INFO byte 24 = 6), Soul AT32 1.15.0
-for the other AT32 boards. Research and audits: research/round6-2026-12-22.
+for the other AT32 boards. Research and audits: those round 6 notes are not in this repository.
 
 ## Firmware bugs fixed
 
@@ -71,7 +71,7 @@ per instruction. Settle time (at least 20 us) and sample time are unchanged.
 
 ## Actuation and Rapid Trigger from the keyboard
 
-Round 6 gap #4 (research/round6-2026-12-22/SYNTHESIS-A.md section 3): change when your keys
+Round 6 gap #4 (SYNTHESIS-A.md section 3; those notes are not in this repository): change when your keys
 fire with the program closed, as Razer's Fn keys and the ASUS wheel do. Four new Fn keys, on
 the MAD68 HE's default Fn layer:
 
@@ -155,7 +155,7 @@ by key), and the fullest Keychron build still has 800 B left over its stack rese
 ## Switch by game in the tray, and the Windows key lock (round 6, gaps 1 and 2)
 
 Program only: no firmware change. Gaps 1 and 2 of
-`research/round6-2026-12-22/SYNTHESIS-A.md` section 3.
+SYNTHESIS-A.md section 3 (those notes are not in this repository).
 
 ### Switch by game keeps working with the window closed (Windows program)
 
@@ -237,7 +237,7 @@ path is covered by the stand-in test).
 
 ## Back up everything, copy a profile, and two jobs on one key (program only)
 
-Round 6 gaps 3 and 5 (research/round6-2026-12-22, SYNTHESIS-A section 3). No firmware
+Round 6 gaps 3 and 5 (SYNTHESIS-A section 3; those notes are not in this repository). No firmware
 change: everything uses commands every Soul build already answers.
 
 ### Back up and share (Settings)

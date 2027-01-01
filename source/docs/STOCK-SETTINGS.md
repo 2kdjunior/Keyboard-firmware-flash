@@ -90,7 +90,7 @@ those in the maker's app.
 
 ## Where the knowledge comes from
 
-All public, all with licences that fit Soul HE (GPL-3). No code was copied; the command meanings and
+All public, all with licences that fit Soul HE (GPL-3.0-or-later). No code was copied; the command meanings and
 the model list come from:
 
 - RongYuan: **sharkfin** by dniminenn (GPL-3.0-or-later): the protocol notes and the list of 835 models

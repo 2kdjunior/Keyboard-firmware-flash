@@ -6,9 +6,9 @@ file I decoded, I read with `python -I` in an empty scratch dir from a public
 repo (`echtzeit-solutions/monsgeek-akko-linux` `firmwares/2949-v408/resources/x1`).
 
 Builds on, and does not repeat, round 1:
-`soul68/docs/research/{attackshark,case-free-install}.md`,
-`soul68/docs/{OTHER-BRANDS,CASE-FREE}.md`, `app/ry_models.mjs`,
-`research/any-keyboard-2026-12-16/{nuphy-drunkdeer-others,chip-families,universal-route}.md`.
+`docs/research/{attackshark,case-free-install}.md`,
+`docs/{OTHER-BRANDS,CASE-FREE}.md`, `app/ry_models.mjs`,
+`research/any-keyboard/{nuphy-drunkdeer-others,chip-families,universal-route}.md`.
 Known going in: RY5088 = Artery AT32F405; entering RongYuan update mode (502A)
 erases the app; RongYuan's cloud (`api2.rongyuan.tech:3816`) has stock images
 for 34 of 291 models. This pass asked whether there is *any other* case-free way

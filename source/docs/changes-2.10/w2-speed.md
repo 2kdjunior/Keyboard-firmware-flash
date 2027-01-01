@@ -2,7 +2,7 @@
 
 Research behind it: `research/swarm-2026-12-19/latency.md` items 1, 2, 3 and 6a/6b,
 `chip-limits.md` item 7, `windows-driver.md` item 1. Everything below is proven in the
-core tests and the Unicorn emulator only. **Nothing has run on a real board.**
+core tests and the Unicorn emulator only. Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once).
 
 ## What changed
 
@@ -146,7 +146,7 @@ core tests and the Unicorn emulator only. **Nothing has run on a real board.**
   settings v5). This work adds 252 B there with `SOUL_STATS 0` (layout gate +280 B, noise
   sampling, speed divide; STATS on would be ~+900 B). The integrator has to find room on
   that build anyway; the AT32 build has no rand() to drop.
-- AT32 builds need the deps as `at32lib` (`/home/claude/deps` names it
+- AT32 builds need the deps as `at32lib` (`~/deps` names it
   `AT32F402_405_Firmware_Library`); I built them with a symlink farm in `/tmp/w2deps`.
 
 ## Not proven on hardware

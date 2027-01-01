@@ -7,7 +7,7 @@ yours, tells you how to go back, installs it, and then sets your keys: Rapid Tri
 
 **New here? Read the [step-by-step guide with pictures](guide/Soul-HE-guide.md)** (also as a [PDF](guide/Soul-HE-guide.pdf)).
 
-The program is on the [Releases](../../releases) page: `Soul-HE-<version>.exe`.
+The program is on the [Releases](https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest) page. Today that is `Soul-HE-4.1.0.exe`.
 It is one file: double-click it, nothing is installed. It is too big (110 MB) to keep in
 the repository itself, because GitHub only takes files up to 100 MB there.
 
@@ -21,8 +21,8 @@ The list has **704 models from 182 brands** ([`source/docs/COVERAGE.md`](source/
 
 | Way | What happens | Case | Models |
 |---|---|---|---|
-| Known | Soul HE speaks this maker's updater and installs by itself | shut | 358 |
-| Learn | you run the maker's own updater once, Soul HE watches, learns it, and proves the way back first | shut | 194 can be tried |
+| Known | Soul HE speaks this maker's updater and installs by itself | shut | 359 |
+| Learn | you run the maker's own updater once, Soul HE watches, learns it, and proves the way back first | shut | 193 can be tried |
 | Open once | the chip's own loader, or a small USB probe; the whole chip is saved first (WCH chips can't be read: you bring the maker's file) | opened once | 69 |
 | Settings only | the maker's firmware stays, Soul HE changes its settings | shut | 31 |
 | Can't | locked or scrambled updates, or no Soul for the chip | | 52 |
@@ -48,7 +48,7 @@ and the program marks them **Not tried on a real one yet**.
 
 What is kept and how to go back, for every kind of keyboard: [Can I go back?](guide/Soul-HE-guide.md#can-i-go-back)
 
-What 3.2.0 changed: [`source/docs/CHANGES-3.2.0.md`](source/docs/CHANGES-3.2.0.md). How learning works and which chips Soul runs on: [`source/docs/CHANGES-3.0.md`](source/docs/CHANGES-3.0.md),
+What 4.1.0 changed: [`source/docs/CHANGES-4.1.md`](source/docs/CHANGES-4.1.md), and the release notes [`upload/Soul-HE-4.1.0.md`](upload/Soul-HE-4.1.0.md). What 4.0.0 changed: [`source/docs/CHANGES-4.0.md`](source/docs/CHANGES-4.0.md). How learning works and which chips Soul runs on: [`source/docs/CHANGES-3.0.md`](source/docs/CHANGES-3.0.md),
 [`source/docs/ANY-CHIP.md`](source/docs/ANY-CHIP.md). Getting a stock file by hand:
 [`source/docs/GET-STOCK-FIRMWARE.md`](source/docs/GET-STOCK-FIRMWARE.md).
 
@@ -58,7 +58,7 @@ What 3.2.0 changed: [`source/docs/CHANGES-3.2.0.md`](source/docs/CHANGES-3.2.0.m
   - `source/app`: the program's pages (`addkb` the wizard, `learn` the updates learned from a
     recording, `ui` the look, `firmware` the built files it carries)
   - `source/desktop`: the Windows program (Electron)
-  - `source/fw`: the Soul firmware, a libhmk fork (GPL-3); `source/core`: its press logic, with tests
+  - `source/fw`: the Soul firmware, a libhmk fork (GPL-3.0-or-later); `source/core`: its press logic, with tests
   - `source/tools`: helpers, `test_all.py` (every check), the guide's pictures and PDF
   - `source/docs`: one page per chip, brand and version
 - `guide/`: the guide with pictures, the same as a PDF, and short Discord posts.

@@ -3,7 +3,7 @@
 Abel asked for a higher report rate, more accurate readings and a scan rate of 256,000 key
 readings a second or more. Firmware 2.14 for the MAD68 HE Limited, Soul AT32 1.16.0.
 
-**Nothing here has run on a real keyboard.** Every number comes from the emulator or the PC
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). Every number on this page comes from the emulator or the PC
 model, unless it says otherwise. "Key readings a second" counts every real key once per scan
 (61 keys on the MAD Light 60 HE).
 

@@ -2,11 +2,10 @@
 
 Firmware 2.11 adds **Echo Guard** and the **Proof Recorder** (with the depth floor it can earn), to the MAD68 HE Limited, the other
 MadLions V1 boards (Soul V1) and every non-lean build that has room for it. It was picked
-from a 12-agent research pass (`/mnt/project-files/madlions-68he/research/flagship-2026-12-22/`,
-`SYNTHESIS.md` there) on "what would let every key sit at the lowest actuation point
+from a 12-agent research pass (the notes and `SYNTHESIS.md` are not in this repository) on "what would let every key sit at the lowest actuation point
 without misclicks".
 
-**Nothing in 2.11 has run on a real keyboard.** It is checked in the core tests, a
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). 2.11 is checked in the core tests, a
 stroke-model benchmark against 2.10, the chip emulator on the real MAD68 image and the
 program's page tests. Whether Abel's own misclicks come from neighbouring fingers at all
 is not proven; the event log (0xB4) on his keyboard is what can settle it.
@@ -100,8 +99,7 @@ about 1.2 KB of RAM (state ~670 B, neighbour table 544 B).
 
 ## Proof Recorder and the depth floor
 
-A second research round (11 more agents, `research/flagship-round2-2026-12-22/`, see
-`SYNTHESIS.md` there) found no further feature this sensor can turn into a big win
+A second research round (11 more agents; those notes and `SYNTHESIS.md` are not in this repository) found no further feature this sensor can turn into a big win
 without real data: the shallow end of travel is where the sensor resolves least (about
 0.9 ADC counts per unit near the top on the MAD68). Its pick was to let the keyboard
 prove a change on the player's own hands before it is switched on.
@@ -164,8 +162,7 @@ them (0xB8 out[12] = 0) it never acts.
 
 # Round 3 (Soul HE 2.19.0, Soul AT32 1.13.0)
 
-A third research round (20 agents, two senior reviews; reports in the project files under
-`madlions-68he/research/flagship-round3-2026-12-22/`) checked every claimed bug against
+A third research round (20 agents, two senior reviews; those reports are not in this repository) checked every claimed bug against
 the code. Eight were confirmed; these are fixed here.
 
 ## Fixes
@@ -250,7 +247,7 @@ in clean readings and fewer bugs, not a new trigger.
 
 # Round 5: "Fingers or settings?" (Settings cost card) and two Auto optimise fixes
 
-From the round 5 P1 research (`research/flagship-round5-2026-12-22/P1-settings-cost.md`) and
+From the round 5 P1 research (those notes, including `P1-settings-cost.md`, are not in this repository) and
 its bench, `core/bench/strafe_cost_bench.c` (`make -C core bench-strafe`). Every number
 below comes from that bench: the keyboard side is the real core code, the fingers are a
 model (minimum-jerk strokes, three made-up players FAST, AVG and SLOPPY). None of it is

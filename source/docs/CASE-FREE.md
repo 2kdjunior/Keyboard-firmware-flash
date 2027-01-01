@@ -11,7 +11,7 @@ the stock firmware through the same updater**. Where there isn't, the card
 sends the user to the recovery-mode route, where the whole chip is saved
 first.
 
-Nothing here has run on a real keyboard yet.
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). Other keyboards on this page are untried.
 
 ## Which keyboards
 
