@@ -79,6 +79,26 @@ ok(f1.via === "model" && /^soul68-fp[0-9a-f]{8}$/.test(f1.id) && f1.id !== f2.id
   const other = identityOf({ serial: "3A0021001A4B5735312E3999", model: named });
   again = regNew.remember(other, "another 80-key board", named);
   ok(!again.known && again.previous?.id === kept.id, "another chip is still a new keyboard");
+
+  // Older soul68 records, then newer settings saved under the interim soul-80 id
+  const stBoth = mem(), regBoth = createRegistry(stBoth);
+  stBoth.setItem(REGISTRY, JSON.stringify({ last: moved, boards: {
+    [kept.id]: { name: "80-key board", model: "soul68", via: "chip", first: "2026-01-01T00:00:00.000Z", seen: "2026-01-01T00:00:00.000Z" },
+    [moved]: { name: "80-key board", model: "soul-80", via: "chip", first: "2026-06-01T00:00:00.000Z", seen: "2026-06-01T00:00:00.000Z" },
+  } }));
+  stBoth.setItem(kbKey(kept.id, "watch"), JSON.stringify({ on: true, rules: ["old.exe"] }));
+  stBoth.setItem(kbKey(moved, "watch"), JSON.stringify({ on: true, rules: ["new.exe"] }));
+  stBoth.setItem(kbKey(kept.id, "winlock-auto"), "old.exe");
+  stBoth.setItem(kbKey(moved, "winlock-auto"), "new.exe");
+  stBoth.setItem(`soul-blind:${kept.id}`, JSON.stringify({ home: 0 }));
+  stBoth.setItem(`soul-blind:${moved}`, JSON.stringify({ home: 2 }));
+  again = regBoth.remember(kept, "80-key board", named);
+  ok(again.known && regBoth.get(kept.id, "watch")?.rules?.[0] === "new.exe" && stBoth.getItem(kbKey(moved, "watch")) === null,
+    "newer Switch by game rules from the interim id replace the older soul68 rules");
+  ok(stBoth.getItem(kbKey(kept.id, "winlock-auto")) === "new.exe" && stBoth.getItem(kbKey(moved, "winlock-auto")) === null,
+    "the Windows-key lock last saved under the interim id is kept");
+  ok(JSON.parse(stBoth.getItem(`soul-blind:${kept.id}`)).home === 2 && stBoth.getItem(`soul-blind:${moved}`) === null,
+    "the blind-test record last saved under the interim id is kept");
 }
 
 const st = mem(), reg = createRegistry(st);

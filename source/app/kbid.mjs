@@ -95,14 +95,17 @@ function storeKeys(storage) {
   return [];
 }
 
+// The soul-<n> value is what the page last saved under the interim id.
+// An older soul68 value gives way to it. The interim key is removed only
+// after the kept id holds that same value.
 function takeKey(storage, from, to) {
   if (!from || from === to) return;
   try {
     const v = storage.getItem(from);
     if (v == null) return;
-    if (storage.getItem(to) == null) storage.setItem(to, v);
-    if (storage.getItem(to) != null) storage.removeItem(from);
-  } catch { /* full: the old key stays */ }
+    storage.setItem(to, v);
+    if (storage.getItem(to) === v) storage.removeItem(from);
+  } catch { /* full: the interim key stays */ }
 }
 
 function rewriteJson(storage, key, fn) {
