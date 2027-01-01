@@ -1,4 +1,4 @@
-// Soul HE 2.8.0 layout with the pretend keyboard: sidebar pages, start steps,
+// Soul HE 3.0 layout with the pretend keyboard: rail pages, start steps,
 // Quick setups (+ Undo), Pick by pressing, the save bar (Discard, Ctrl+S).
 // usage: node friendly_ui.cjs   (app served on 127.0.0.1:8768 by app/run.py)
 const { chromium } = require("playwright");

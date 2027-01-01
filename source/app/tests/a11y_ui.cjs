@@ -88,6 +88,16 @@ function focused() {
   const go = async (page, [t, sub]) => { await page.click(`.tabs button[data-tab="${t}"]`); if (sub) await page.click(`.subtabs button[data-tab="${sub}"]`); await page.waitForTimeout(150); };
   const unfold = (page) => page.evaluate(() => document.querySelectorAll("details").forEach((d) => { if (d.checkVisibility()) d.open = true; }));
 
+  // ---- Wizard first screen: Tab follows what is on the page
+  {
+    const page = await open(SIZES[0]);
+    await page.waitForSelector("body.wizard #addkb .akb, body.wizard #addkb [data-screen]", { timeout: 8000 }).catch(() => {});
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press("Tab");
+    ok(await page.evaluate(() => !!document.activeElement?.closest("#addkb")), "wizard first screen: Tab goes to the wizard before the helper links");
+    await page.close();
+  }
+
   // ---- Names, cut-offs and contrast: every page, folds closed and open, every size
   for (const size of SIZES) {
     const page = await open(size), at = size.join("x"), bad = { names: new Set(), wide: new Set(), pale: new Set() };
@@ -179,10 +189,16 @@ function focused() {
     // the picture: arrows and Enter
     await go(page, ["keys"]);
     await page.focus("#kb .k[tabindex='0']");
-    const name = () => on(() => document.activeElement?.getAttribute("aria-label"));
+    const name = () => on(() => (document.activeElement?.getAttribute("aria-label") || "").split(",")[0]);
     const way = [await name()];
     for (const k of ["ArrowDown", "ArrowRight", "ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]) { await key(k); way.push(await name()); }
     ok(way.join() === "Escape,Tab,Q,W,S,A,Q", `${at}: the arrow keys walk over the picture: ${way.join(" ")}`);
+    ok(/fires at/.test(await on(() => document.activeElement?.getAttribute("aria-label") || "")), `${at}: a key's name includes the numbers on the cap`);
+    await page.evaluate(() => { const ap = document.querySelector("#ap"); ap.value = 80; ap.dispatchEvent(new Event("input", { bubbles: true })); });
+    await page.waitForTimeout(80);
+    ok(await on(() => { const d = document.activeElement; const sub = d?.querySelector?.(".sub")?.textContent || ""; const name = d?.getAttribute("aria-label") || ""; return !!sub && name.includes(sub) && /not saved yet/.test(name); }), `${at}: an unsaved Actuation change is in the key's name, with the number on the cap`);
+    await page.click("#discard"); await page.waitForTimeout(80);
+    await page.focus("#kb .k[tabindex='0']");
     await key("ArrowRight"); await key("Enter");
     ok(/1 key picked: W/.test(await page.textContent("#selinfo")), `${at}: Enter picks the key: ${await page.textContent("#selinfo")}`);
     await key("Tab"); await key("Shift+Tab");

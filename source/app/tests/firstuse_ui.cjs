@@ -134,8 +134,10 @@ const ok = (c, m, more = "") => { console.log((c ? "ok   " : "FAIL ") + m + (c ?
   { // saved, not saved, and what the keyboard has
     const p = await open(); await soul(p); await typing(p);
     ok(/^1\.5/.test(await cap(p)), "on the keyboard: 1.50 mm");
-    await slide(p, 120); await p.click("#kb .k >> nth=3"); ok(/not saved/i.test(await status(p)), "other keys picked with a change open: says it is gone", await status(p)); await p.click('[data-sel="none"]');
-    await slide(p, 120); await p.click('[data-prof="1"]'); ok(await says(p, /Showing profile 2.*not saved/i, "#status"), "another profile too", await status(p)); await p.click('[data-prof="0"]'); await says(p, /Showing profile 1/, "#status");
+    await slide(p, 120); await p.click("#kb .k >> nth=3"); ok(await p.$eval("#savebar", (e) => e.classList.contains("dirty")) && (await p.innerText("#glsaved")) === "Not saved yet", "other keys picked with a change open: the change stays", await status(p)); await p.click('[data-sel="none"]');
+    await p.click("#discard"); await p.waitForTimeout(200);
+    await slide(p, 120); await p.click('[data-prof="1"]'); ok(await p.$eval("#savebar", (e) => e.classList.contains("dirty")) && (await p.innerText("#glsaved")) === "Not saved yet" && await says(p, /Showing profile 2.*not saved/i, "#status"), "another profile: the change stays", await status(p)); await p.click('[data-prof="0"]'); await says(p, /Showing profile 1/, "#status");
+    await p.click("#discard"); await p.waitForTimeout(200);
     // the keyboard says no
     await p.evaluate(async () => { const { CMD } = await import("/protocol.mjs"), d = window.__d.S; d.was = d.onReport; d.onReport = async (x, q) => { if (q[0] === CMD.SET_ACTUATION_MAP) throw new Error("The device is busy."); return d.was(x, q); }; });
     await slide(p, 120); await p.click("#savekeys"); await says(p, /Not saved/, "#status"); ok(await p.isVisible("#savebar") && (await p.innerText("#glsaved")) === "Not saved yet", "a save that failed: the change is still there to save again");
