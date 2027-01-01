@@ -20,6 +20,8 @@ Nothing is installed on the PC.
 
 1. Open Soul HE and plug the keyboard in. It finds it by itself.
 2. Press **Start**. First **Save my stock firmware**, then **Install Soul**.
+   On a MAD68 HE Limited, Install stays off until that stock file is kept.
+   In Chrome or Edge, choose the stock file if the program cannot download it.
 3. If it asks, show Soul your keys, then press every key once.
 4. Press **Set up my keys**.
 
@@ -38,6 +40,8 @@ already runs Soul. Installing Soul with a maker's updater needs the Windows prog
 In Soul HE: **Settings**, **Firmware**, **Put the stock firmware back**. The
 [Can I go back?](../../guide/Soul-HE-guide.md#can-i-go-back) table says what happens
 on your keyboard. The kept files are in `Documents\Soul HE\stock-backup`.
+On a MAD68 HE Limited the kept stock file goes back on with that button. If the
+copy is not in the program, pick the saved file.
 
 On a MAD68 HE Limited you can also:
 

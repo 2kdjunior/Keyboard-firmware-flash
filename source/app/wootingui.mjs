@@ -25,6 +25,7 @@ import {
   WOOTING_VID, CONFIG_PAGE, BOOT_PAGE, MODELS, GAPS, baseOf, isUpdateMode, modelOf, bootPidOf, blockingGaps,
   checkImage, parseIntelHex, WootingBootloader, stockAsk, stockToUpdate, STOCK, stockVersion, stockSerial,
 } from "./wooting.mjs";
+import { checked } from "./soulparts.mjs";
 import { newcomer } from "./safewrite.mjs";
 
 const SAVED = (base) => `soulhe-wooting-saved-${base.toString(16)}`;
@@ -93,6 +94,7 @@ export function mountWooting(box, env = {}) {
     if (!bytes || !bytes.length) st = { ok: false, missing: true, why: `The Soul build for the ${m.name} (${f.file}) is not built yet. Install stays off until it is in the program.` };
     else {
       try {
+        bytes = await checked(bytes, f.sha256, f.file);
         const input = /\.hex$/i.test(f.file) ? parseIntelHex(new TextDecoder().decode(bytes)) : bytes;
         st = { ok: true, img: checkImage(input, base), version: f.version };
       } catch (e) { st = { ok: false, why: `The Soul build in the program is not right for the ${m.name}: ${e.message.replace(/ Nothing was written\.$/, "")}` }; }

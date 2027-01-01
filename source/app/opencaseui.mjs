@@ -13,6 +13,7 @@
 // Steps and checks: app/opencase.mjs, app/probe/m480.mjs, app/nuvoton.mjs.
 // Built and checked against pretend chips only; not yet run on a keyboard.
 import { kept, oneKeyboard } from "./safewrite.mjs";
+import { checked } from "./soulparts.mjs";
 import { WCH_ISP_USB, isWchIsp, webUsbIo } from "./wchisp.mjs";
 import { HPM_FILTERS } from "./hpmisp.mjs";
 import { flashNuvoton, hidIo, isIspLoader, checkStock as m480CheckStock, NUVOTON_VID, ISP_PIDS } from "./nuvoton.mjs";
@@ -20,7 +21,7 @@ import { M480ProbeSession, parseM480CopyName } from "./probe/m480.mjs";
 import { PROBE_USB } from "./probe/transport.mjs";
 import { ch32vLook, ch32vCheckStock, ch32vInstall, ch32vRestore, hpmOpen, hpmBackup, hpmInstall, hpmCheckCopy, hpmRestore, HPM_SOUL, SOUL_VERSION } from "./opencase.mjs";
 
-export const M480_SOUL = { id: "soul-m480", file: `firmware/m480/Soul-M480-v${SOUL_VERSION}.bin` };
+export const M480_SOUL = { id: "soul-m480", file: `firmware/m480/Soul-M480-v${SOUL_VERSION}.bin`, sha256: "efa1acbfe3fa244f317a930bae0b8716d19c2f1d18f135af05137df1a9982409" };
 const KEY = { wch: "soulhe-opencase-wch-stock", hpm: "soulhe-opencase-hpm-copy", m480: "soulhe-opencase-m480-copy", nuvo: "soulhe-opencase-m480-stock" };
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
@@ -219,7 +220,7 @@ export function createOpenCaseUI(ctx = {}) {
   }
   async function hpmGo() {
     if (!window.confirm(`Install Soul HPM ${SOUL_VERSION}?\n\nFirst one blank test sector checks that the chip erases before it writes. Then the whole 1 MB is written with Soul and read back. The copy you just saved puts the stock firmware back.`)) return;
-    const soul = await bundled(HPM_SOUL.file);
+    const soul = await checked(await bundled(HPM_SOUL.file), HPM_SOUL.sha256, HPM_SOUL.file);
     if (!soul) throw new Error("The Soul HPM file is missing from this program. Nothing was written.");
     progress("hpm", true, 0, "Installing Soul HPM");
     await hpmInstall(await hpmIsp(), soul, H.backup, { onProgress: (f) => progress("hpm", true, f, "Writing Soul HPM") });
@@ -288,7 +289,7 @@ export function createOpenCaseUI(ctx = {}) {
   }
   async function m480Go() {
     if (!window.confirm(`Install Soul M480 ${SOUL_VERSION}?\n\nThe first 256 KB of the chip's program memory are erased and Soul is written and read back. The LDROM and the chip's settings words are not touched. The copy you just saved puts the stock firmware back.`)) return;
-    const soul = await bundled(M480_SOUL.file);
+    const soul = await checked(await bundled(M480_SOUL.file), M480_SOUL.sha256, M480_SOUL.file);
     if (!soul) throw new Error("The Soul M480 file is missing from this program. Nothing was written.");
     progress("m480", true, 0, "Installing Soul M480");
     await M.s.install(soul, (f, t) => progress("m480", true, f, t));
@@ -333,7 +334,7 @@ export function createOpenCaseUI(ctx = {}) {
     const st = read(KEY.nuvo);
     if (!st) throw new Error("Load the maker's stock file first.");
     oneKeyboard((await navigator.hid.getDevices()).filter(isIspLoader), "in Nuvoton's loader");
-    const soul = await bundled(M480_SOUL.file);
+    const soul = await checked(await bundled(M480_SOUL.file), M480_SOUL.sha256, M480_SOUL.file);
     if (!soul) throw new Error("The Soul M480 file is missing from this program. Nothing was written.");
     if (!window.confirm(which === "soul" ? `Install Soul M480 ${SOUL_VERSION} through Nuvoton's loader?\n\nThe kept stock file (${st.name}) is the only way back.` : `Put the stock file (${st.name}) back through Nuvoton's loader?`)) return;
     progress("m480", true, 0, which === "soul" ? "Installing Soul M480" : "Writing the stock file");

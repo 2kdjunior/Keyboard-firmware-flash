@@ -65,6 +65,15 @@ let reader = null;
 // Tests and other hosts: how a file under app/ is read (path) -> Uint8Array
 export const setReader = (fn) => { reader = fn; cache.clear(); };
 
+async function sha256hex(bytes) {
+  if (globalThis.crypto?.subtle) {
+    const h = await crypto.subtle.digest("SHA-256", bytes);
+    return [...new Uint8Array(h)].map((x) => x.toString(16).padStart(2, "0")).join("");
+  }
+  const { createHash } = await import("node:crypto");
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
 async function read(path) {
   if (reader) return reader(path);
   if (typeof process !== "undefined" && process.versions?.node && !globalThis.document) {
@@ -85,6 +94,7 @@ export async function loadImage(id, { small = false } = {}) {
       const info = JSON.parse(new TextDecoder().decode(await read(`${DIR}${file}.json`)));
       const bytes = await read(`${DIR}${file}.bin`);
       if (bytes.length !== info.size) throw new Error(`${key}: the bundled image is damaged (size)`);
+      if (!info.sha256 || (await sha256hex(bytes)) !== info.sha256) throw new Error(`${key}: the bundled image is damaged (SHA-256)`);
       return { info, bytes };
     })().catch((e) => { cache.delete(key); throw e; }));
   }
@@ -449,6 +459,7 @@ async function fixedFor(id, app, o) {
   if (o.flashKB && o.flashKB < pick.flashKB) return no(`This chip has ${o.flashKB} KB of flash; Soul for it needs ${pick.flashKB} KB.`);
   const bytes = await read(`${DIR}${pick.kb}.bin`);
   if (bytes.length !== pick.size) return no("The bundled image is damaged.");
+  if (!pick.sha256 || (await sha256hex(bytes)) !== pick.sha256) return no("The bundled image is damaged.");
   return { ok: true, why: "", chip: id, bytes, base: pick.base, app: pick.app, image: bytes, pages: null, ways: [], entry: null, back: "box", via: chip.via, keyboard: pick.kb, fields: [], version: "",
     notes: [`Install it through the ${chip.via} in Soul HE: that one knows this chip's way in and its way back.`, "Not tried on a real keyboard with this chip and address yet."] };
 }

@@ -80,7 +80,22 @@ const mock = () => {
   const unplug = (p, who) => p.evaluate((w) => window.__t.remove(window.__d[w]), who);
   const soul = (p, who, serial) => p.evaluate(async ([w, s]) => { (window.__d ??= {})[w] = await window.__t.soul(s); }, [who, serial]);
   const card = async (p, re) => p.waitForFunction((r) => new RegExp(r).test(document.querySelector("#devs .stockset")?.textContent || ""), re.source, { timeout: 15000 }).then(() => true, () => false);
-  const go = (p) => p.locator("#devs button", { hasText: "Install Soul 68 HE" }).first().evaluate((x) => x.click());   // (it may be on a page that is not in front)
+  const keep = async (p) => {
+    await p.evaluate(() => {
+      const image = new Uint8Array(1024), dv = new DataView(image.buffer);
+      dv.setUint32(0, 0x2001ffe0, true); dv.setUint32(4, 0x08020101, true);
+      const b = new Uint8Array(14 + image.length + 4), hv = new DataView(b.buffer);
+      hv.setUint16(0, 0x373b); hv.setUint16(2, 0x105c); hv.setUint16(4, 0x373b); hv.setUint16(6, 0x2027);
+      b[8] = 1; b[9] = 1; hv.setUint32(10, image.length); b.set(image, 14);
+      let s = 0; for (const x of image) s = (s + x) >>> 0;
+      hv.setUint32(14 + image.length, (0x55555555 - s) >>> 0);
+      let t = ""; for (let i = 0; i < b.length; i += 0x8000) t += String.fromCharCode(...b.subarray(i, i + 0x8000));
+      localStorage.setItem("soulhe-stock-file-4188", btoa(t));
+    });
+    await p.click("#scan");
+    await p.waitForSelector("#devs button:has-text('Install Soul 68 HE')");
+  };
+  const go = async (p) => { await keep(p); await p.locator("#devs button", { hasText: "Install Soul 68 HE" }).first().evaluate((x) => x.click()); };   // (it may be on a page that is not in front)
   const log = (p) => p.evaluate(() => window.__t.log);
   const offer = async (p) => { await p.waitForTimeout(900); return p.evaluate(() => (document.querySelector("#importbox").classList.contains("hidden") ? "" : document.querySelector("#importlist").textContent)); };
   const offered = (p, re) => p.waitForFunction((r) => !document.querySelector("#importbox").classList.contains("hidden") && new RegExp(r).test(document.querySelector("#importlist").textContent), re.source, { timeout: 20000 }).then(() => true, () => false);

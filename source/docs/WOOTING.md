@@ -63,7 +63,7 @@ Soul writes only its own settings area (80HE: sector 10 at 0x080C0000;
 
 ## First try on a real 80HE
 
-Soul 2.12 for the 80HE is built and checked in the emulator and in the app's
+Soul 2.19 for the 80HE is built and checked in the emulator and in the app's
 tests only. Nobody has run it on a keyboard yet. This is what to do the first
 time.
 
@@ -80,11 +80,11 @@ time.
 1. Close Wootility. Open the Soul HE program with the 80HE plugged in.
 2. On the "Wooting 80HE" card, press **1. Save its details and the way back**
    and read the box that pops up.
-3. Press **Install Soul 2.12 (no case opening, beta)**. The keyboard drops off
+3. Press **Install Soul 2.19 (no case opening, beta)**. The keyboard drops off
    USB, comes back in Wooting's update mode, gets written and checked, then
    restarts. If it does not switch by itself, the program asks you to unplug
    it, hold **Pause + Right arrow**, and plug it back in.
-4. Wait for "Soul 2.12 is on the Wooting 80HE". The card changes to "Soul on
+4. Wait for "Soul 2.19 is on the Wooting 80HE". The card changes to "Soul on
    your Wooting 80HE".
 
 **What to look for**
