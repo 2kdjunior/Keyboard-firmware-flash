@@ -3,7 +3,7 @@
 Someone else went through 3.1.1 and wrote down what could go wrong. Each point was first played again on the code. What
 was real is fixed, with a check that failed before. After that the program was walked through as an owner would.
 
-**All of it was checked with pretend keyboards, on Linux.** Nothing here has run on a real keyboard or on Windows yet.
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). All of 3.2.0 was checked with pretend keyboards, on Linux.
 
 With one keyboard plugged in, installing goes as before, with no extra question.
 

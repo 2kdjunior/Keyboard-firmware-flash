@@ -6,7 +6,7 @@ double-click it, and follow the [guide](../../guide/Soul-HE-guide.md). The progr
 finds the keyboard, says which way fits, keeps the way back, and writes Soul.
 Nothing is installed on the PC.
 
-**Read `NOT-TESTED.md` first.** This firmware has never run on a real MAD68 HE.
+**Read `NOT-TESTED.md` first.** Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once).
 
 ## What you need
 

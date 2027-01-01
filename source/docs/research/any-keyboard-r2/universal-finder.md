@@ -263,10 +263,10 @@ Limits seen:
     uses a modest instruction subset; VFP instructions can be treated as no-ops for this
     purpose [guess].
     - Estimate: 2-3k lines, 1-2 weeks.
-    - License-clean, our own GPL-3 code.
+    - License-clean, our own GPL-3.0-or-later code.
   - **Option B.** Unicorn as a separate helper process.
     - Unicorn is GPL-2 [check: whether "or later"].
-    - Linking it into the GPL-3.0-only Electron app needs a licence check. A separate
+    - Linking it into the GPL-3.0-or-later Electron app needs a licence check. A separate
       executable is mere aggregation [guess, ask].
 - It needs a stock image:
   - from the maker's updater (MadLions, NuPhy, Wooting, DrunkDeer Ultra);
@@ -524,7 +524,7 @@ Not done in the prototype:
   ADS795x-specific.
 - **RISC-V / 8051 boards** (NuPhy Halo/Field, YC3121, Arbiter) are out of reach whatever
   the finder can do (no Soul port).
-- **Licensing.** The prototype code is our own (GPL-3). The facts used in the pretend
+- **Licensing.** The prototype code is our own (GPL-3.0-or-later). The facts used in the pretend
   boards come from openwoot (MIT), open-air75he (GPL-3), Keychron QMK (GPL-2+) and
   ry5088-flasher; only facts, no code. Unicorn is used only by the research tool.
 

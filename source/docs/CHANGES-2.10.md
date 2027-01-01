@@ -7,7 +7,7 @@ other RongYuan boards, MadLions V2). Made by six builders from the research swar
 https://claude.ai/artifact/XjJ2VXJnB9SB3Dsb1JBBef). Each builder's own notes, with every
 number, are kept in `docs/changes-2.10/` (w1-fixes, w2-speed, w3, W4, w5, w6).
 
-**Nothing in 2.10 has run on a real keyboard.** Everything below is checked in the core
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). Everything below is checked in the core
 tests, the chip emulator and the program's page tests with pretend keyboards. See "Not
 proven on hardware" at the end.
 
@@ -201,7 +201,7 @@ keeping the old layout loop and leaving out the items marked "no" above.
 
 ## Not proven on hardware
 
-Nothing in 2.10 or Soul AT32 1.11.0 has run on a real keyboard. In particular:
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). These 2.10 points were not proven on hardware. In particular:
 
 - **8000 Hz:** the emulator has no PHY. It proves the register writes match stock and
   that the fall-back logic works, not that the link comes up. TinyUSB has never run on

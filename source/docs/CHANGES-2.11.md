@@ -5,7 +5,7 @@ MadLions V1 boards (Soul V1) and every non-lean build that has room for it. It w
 from a 12-agent research pass (the notes and `SYNTHESIS.md` are not in this repository) on "what would let every key sit at the lowest actuation point
 without misclicks".
 
-**Nothing in 2.11 has run on a real keyboard.** It is checked in the core tests, a
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). 2.11 is checked in the core tests, a
 stroke-model benchmark against 2.10, the chip emulator on the real MAD68 image and the
 program's page tests. Whether Abel's own misclicks come from neighbouring fingers at all
 is not proven; the event log (0xB4) on his keyboard is what can settle it.

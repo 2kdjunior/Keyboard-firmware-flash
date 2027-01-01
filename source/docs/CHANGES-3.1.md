@@ -2,7 +2,7 @@
 
 Program only. The firmware is the one of 3.0 (Soul 2.15, Soul AT32 1.18.0), so no keyboard needs an update.
 
-**Nothing here has run on a real keyboard yet.** All checks use the pretend keyboard.
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). All checks for 3.1 use the pretend keyboard.
 
 | New | Where | Files |
 |---|---|---|

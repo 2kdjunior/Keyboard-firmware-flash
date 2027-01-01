@@ -5,7 +5,7 @@ between the others. It is on when you install, and it is a switch in Settings, K
 It checks itself: if its readings don't match the normal ones, it stops until you plug in again, and the
 keys are read the normal way.
 
-**Nothing here has run on a real keyboard.** It was built and checked in emulators and with a PC model of a finger.
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). The numbers on this page come from emulators and a PC model of a finger.
 
 ## In short
 

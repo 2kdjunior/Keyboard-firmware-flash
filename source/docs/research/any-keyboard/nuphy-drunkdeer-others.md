@@ -88,7 +88,7 @@ probe; **no** = not reachable with Soul as it is (wrong CPU or unknown/encrypted
    - **New sensor driver: two SPI ADCs (ADS795x manual mode, command `0x1800 | ch << 7`, 2 frames
      of latency) behind 8:1 muxes.** Soul AT32's key finder only learns internal-ADC + mux/counter
      boards, so it can't learn this board. Use a fixed board profile from open-air75he
-     `firmware/keymap.json` (GPL-3, compatible with Soul's GPL-3) instead of the finder.
+     `firmware/keymap.json` (GPL-3, compatible with Soul's GPL-3.0-or-later) instead of the finder.
      OTG_HS with the built-in PHY → 8 kHz is possible. Lighting: IS31FL3733 ×2 on I2C2
      (optional).
    - **Flasher in the Windows program:** send the 9-byte entry report to 19F5:6120 interface 1

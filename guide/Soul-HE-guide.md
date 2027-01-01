@@ -15,7 +15,7 @@ This guide is for **Soul HE 4.1**.
 
 > **"Not tried on a real one yet"** is on almost every keyboard in Soul HE. It means: it works in our tests on a PC with a pretend keyboard, and nobody has done it on that real keyboard yet. It can go wrong. If you need your keyboard tonight, wait.
 >
-> Soul has run on three real keyboards so far: the MadLions **MAD68 HE Limited**, the MadLions **MAD Light 60 HE**, and the Attack Shark **X68 HE** (that one with its case opened once). What is new in 3.2 and 3.3 has only run on pretend keyboards.
+> Soul has run on three real keyboards so far: the MadLions **MAD68 HE Limited**, the MadLions **MAD Light 60 HE**, and the Attack Shark **X68 HE** (that one with its case opened once).
 
 ## Can I go back?
 

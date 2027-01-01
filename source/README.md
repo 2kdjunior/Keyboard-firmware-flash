@@ -54,7 +54,7 @@ in emulators and with pretend keyboards only: read `docs/NOT-TESTED.md`.
 | `docs/FIRMWARE-3.0.md` | every firmware file in the program: version, size, room left, sha256 (made by `tools/build_all.py`) |
 | `docs/COVERAGE.md` | the master list: every Hall effect keyboard on sale 2024-2026, its status (A case shut / B open case once / C research / D no route) and what is owed (`tools/he_coverage.csv`) |
 | `core/` | Intent Trigger, Ultra Click, bump guard, dead zones and Key Print, as plain C with host tests |
-| `fw/` | the firmware: unmad-firmware (libhmk for MadLions V1 boards, GPL-3) plus board `mad68he-limited` and the Soul hooks |
+| `fw/` | the firmware: unmad-firmware (libhmk for MadLions V1 boards, GPL-3.0-or-later) plus board `mad68he-limited` and the Soul hooks |
 | `tools/` | `test_all.py` (every check), `gen_board.py` (board tables from the stock file), `fwfile.py` (updater file), `fwtool68.py` (PC flasher), `he_coverage.py` (the keyboard list), `guide_shots.cjs` and `guide_pdf.cjs` (the guide's pictures and PDF) |
 
 ## Windows program

@@ -58,7 +58,7 @@ What 4.1.0 changed: [`source/docs/CHANGES-4.1.md`](source/docs/CHANGES-4.1.md), 
   - `source/app`: the program's pages (`addkb` the wizard, `learn` the updates learned from a
     recording, `ui` the look, `firmware` the built files it carries)
   - `source/desktop`: the Windows program (Electron)
-  - `source/fw`: the Soul firmware, a libhmk fork (GPL-3); `source/core`: its press logic, with tests
+  - `source/fw`: the Soul firmware, a libhmk fork (GPL-3.0-or-later); `source/core`: its press logic, with tests
   - `source/tools`: helpers, `test_all.py` (every check), the guide's pictures and PDF
   - `source/docs`: one page per chip, brand and version
 - `guide/`: the guide with pictures, the same as a PDF, and short Discord posts.

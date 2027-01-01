@@ -1,8 +1,9 @@
 # Firmware 2.09 (Soul HE 2.13.1)
 
 One fix, from Abel's report: "sometimes if I'm holding W it'll stop holding it down and
-I have to press it again". Nothing here has run on a real keyboard yet (see
-`NOT-TESTED.md`).
+I have to press it again". Soul has run on three real keyboards: the MadLions MAD68 HE
+Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). See
+`NOT-TESTED.md`.
 
 ## Why a held key let go
 

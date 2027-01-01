@@ -2,7 +2,7 @@
 
 Research behind it: `research/swarm-2026-12-19/latency.md` items 1, 2, 3 and 6a/6b,
 `chip-limits.md` item 7, `windows-driver.md` item 1. Everything below is proven in the
-core tests and the Unicorn emulator only. **Nothing has run on a real board.**
+core tests and the Unicorn emulator only. Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once).
 
 ## What changed
 

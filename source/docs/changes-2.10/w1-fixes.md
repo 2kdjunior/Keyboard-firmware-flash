@@ -3,7 +3,7 @@
 Builder W1. Sources: `research/swarm-2026-12-19/bug-audit.md` (findings 1-4, 6, 7) and
 `upstream-and-open.md` (item 1 ADC chain, item 6 rest drift). Every change has a test that
 fails on the 2.09 base and passes now (core `test_soul.c`, emulator `check_210_fixes_emu.py`,
-`check_207_store_emu.py` test 5). Nothing here has run on a real board.
+`check_207_store_emu.py` test 5). Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once).
 
 ## What changed
 
