@@ -3,7 +3,7 @@
 The goal of this round: put Soul on as many Hall effect keyboards as possible,
 Chinese brands first, Wooting too.
 
-**Nothing in this release has run on a real keyboard.** Every new build was
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark X68 HE (case opened once). Every new build in this release was
 checked in an emulator, and every new install route was checked against a
 pretend keyboard in the program. A real keyboard may still not start, not show
 up on USB, or read keys wrongly. Firmware for the MAD68 HE Limited and the

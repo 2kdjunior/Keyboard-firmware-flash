@@ -1,6 +1,6 @@
 # Porting Soul to more MCU families (porting layer)
 
-Date: 2026-12-16. Scope: what a new chip family needs in Soul (`/home/claude/soul68/fw`), how hard each
+Date: 2026-12-16. Scope: what a new chip family needs in Soul (`fw/`), how hard each
 candidate family is, and an STM32F401/F411 port, which is done and builds.
 
 **Short answer**
@@ -107,7 +107,7 @@ Before item 2, make `build.py` take the toolchain prefix, `-mcpu` flags and the 
 
 - **Worktree / branch:** `/tmp/port401`, branch **`port-f401`**, commit **`4510ec3`** ("STM32F401/F411 driver
   (stm32f401xx) and a compile-only test-f401 target"). The main checkout was not touched.
-- **Build:** `python3 build.py -k test-f401 --deps /home/claude/deps`
+- **Build:** `python3 build.py -k test-f401 --deps ~/deps`
 
   ```
   FLASH:  51,876 B of 384 KB (13.2 %)    FLASH_WL: 128 KB (last 128 KB sector)

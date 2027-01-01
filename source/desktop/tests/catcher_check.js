@@ -44,6 +44,9 @@ app.whenReady().then(() => srv.listen(0, "127.0.0.1", () => {
   let threw = false;
   try { openCatcher("http://example.com/", () => {}); } catch { threw = true; }
   ok(threw, "refuses a plain-http address on the internet");
+  threw = false;
+  try { openCatcher(`http://127.0.0.1:${srv.address().port}/`, () => {}); } catch { threw = true; }
+  ok(threw, "a second maker's page is refused while one is open");
   // Up to 25 s for the two files on a busy computer, then two more seconds for anything that should not have come.
   const t0 = Date.now();
   const look = () => {

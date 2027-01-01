@@ -96,7 +96,7 @@ Otherwise it waits.
 
 ### Build
 
-`python3 build.py -k soul-hpm-sparklink --deps /home/claude/deps` builds
+`python3 build.py -k soul-hpm-sparklink --deps ~/deps` builds
 `soul-hpm-sparklink.bin`, the program for 0x80021000 (no 4 KB head: the PC
 adds it with the keyboard's board ID). The build checks the start address,
 the Soul info block at +0x40, the end before the backup bank and that Soul's
@@ -171,5 +171,5 @@ chip in OpenAula's notes), and each board's key wiring.
   page 0xFFA0.
 - hpmicro/hpm_apps (BSD-3): the same 0xBEAF5AA5 magic in its OTA head (the
   fields differ).
-- Soul's research: `any-keyboard-r3/armids.md`, `hpm.md`; round 4
-  `any-keyboard-r4/sparkhpm.md`.
+- Soul's research: `research/any-keyboard-r3/armids.md`, `research/any-keyboard-r3/hpm.md`.
+  The round-4 note `any-keyboard-r4/sparkhpm.md` is not in this repository.

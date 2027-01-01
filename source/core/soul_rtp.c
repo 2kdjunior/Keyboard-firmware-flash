@@ -55,10 +55,17 @@ void rtp_forget(rtp_slot_t *s) {
 }
 
 rtp_slot_t *rtp_take(uint32_t key) {
+  // key1 is a byte: key 255 would store 0 and look free
+  if (key >= 255u)
+    return NULL;
   rtp_slot_t *s = rtp_slot(key);
   if (!s) {
-    // (a free slot has key1 0: the slot of "key -1")
-    s = rtp_slot(UINT32_MAX);
+    // A free slot has key1 0
+    for (uint32_t i = 0; i < SOUL_RTP_SLOTS; i++)
+      if (rtp_slots[i].key1 == 0) {
+        s = &rtp_slots[i];
+        break;
+      }
     if (s) {
       s->trim = 0;
       s->bits = 0;
@@ -406,6 +413,8 @@ static RTP_COLD bool rtp_level(rtp_slot_t *s, uint32_t in, uint16_t now) {
 
 // (keys 0..254: the firmware's key numbers are a byte, 255 = none)
 rtp_slot_t *rtp_slot(uint32_t key) {
+  if (key >= 255u)
+    return NULL;
   for (uint32_t i = 0; i < SOUL_RTP_SLOTS; i++)
     if (rtp_slots[i].key1 == (uint8_t)(key + 1u))
       return &rtp_slots[i];

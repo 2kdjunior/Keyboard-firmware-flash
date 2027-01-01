@@ -2,8 +2,9 @@
 
 Made by a research swarm (8 reports, in the project files under
 `madlions-68he/research/swarm-2026-12-16/`) and four builders. Same goal as 2.07: play
-on the lowest actuation point on every key without misclicks. Nothing here has run on a
-real keyboard yet (see `NOT-TESTED.md`).
+on the lowest actuation point on every key without misclicks. Soul has run on three real
+keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE, and the Attack Shark
+X68 HE (case opened once). See `NOT-TESTED.md`.
 
 ## Fewer misclicks
 

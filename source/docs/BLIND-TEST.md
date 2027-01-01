@@ -8,7 +8,7 @@ Nothing happens until Start is pressed.
 
 ## Try it without a keyboard
 
-Open `app/run.bat` (or `python3 app/run.py`), press "pretend keyboard", then Key Print, Practice. **See an example** shows a
+Open Soul HE (or `app/run.bat` / `python3 app/run.py`), press **Look around with a pretend keyboard**, then Key Print, Practice. **See an example** shows a
 result from a made-up player and says so. For a whole test, change something on profile 2 first: two profiles with the
 same settings are refused.
 

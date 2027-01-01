@@ -155,7 +155,7 @@ We never read or write OTP. Instead we look at the stock flash:
 
 **Libraries**
 - hpm_sdk 1.13.0, commit ccc5ec46, BSD-3. Shallow sparse clone in
-  /home/claude/deps/hpm_sdk.
+  ~/deps/hpm_sdk.
 - TinyUSB 0.20.0 has no HPMicro port. We use hpm_sdk's TinyUSB fork driver
   `portable/hpm/dcd_hpm.c` (MIT + BSD-3) with `hpm_usb_device.c` (BSD-3).
   build.py patches out one event that is not in 0.20.0.

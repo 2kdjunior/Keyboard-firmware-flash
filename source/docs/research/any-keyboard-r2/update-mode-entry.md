@@ -3,8 +3,8 @@
 Research agent "update-mode entry", round 2, 2026-12-16. Desk research only. Nothing was run on
 any keyboard, chip or probe, no downloaded binary was run, and nobody was contacted.
 
-Read first: `research/any-keyboard-2026-12-16/universal-route.md`, `chip-families.md`,
-`soul68/docs/CASE-FREE.md`, `soul68/docs/research/case-free-install.md`, and the drivers
+Read first: `research/any-keyboard/universal-route.md`, `research/any-keyboard/chip-families.md`,
+`docs/CASE-FREE.md`, `docs/research/case-free-install.md`, and the drivers
 `app/flasher.mjs`, `app/casefree.mjs`, `app/dfu.mjs` plus the branch drivers
 `/tmp/wt3/app-wooting/app/wooting.mjs`, `/tmp/wt3/app-nuphy/app/nuphy.mjs`,
 `/tmp/wt3/app-keychron/app/dfu.mjs`.
@@ -548,4 +548,4 @@ fault handlers, and `LEAVE` 0/1/2.
 - S50 GD32 ROM DFU 28E9:0189: https://wiki.kewl.org/dokuwiki/boards:longan
 - S51 SEGGER KB, GigaDevice GD32 (SPC): https://kb.segger.com/GigaDevice_GD32
 - S53 ST AN3156 (USB DFU in the STM32 bootloader): https://www.st.com/resource/en/application_note/an3156-how-to-use-the-usb-dfu-protocol-in-the-bootloader-on-stm32-mcus-stmicroelectronics.pdf
-- Local: `soul68/docs/CASE-FREE.md`, `soul68/docs/research/case-free-install.md`, `research/any-keyboard-2026-12-16/{universal-route,chip-families}.md`, `soul68/app/{flasher,casefree,dfu}.mjs`, `/tmp/wt3/app-{wooting,nuphy,keychron}/app/*.mjs`
+- Local: `docs/CASE-FREE.md`, `docs/research/case-free-install.md`, `research/any-keyboard/{universal-route,chip-families}.md`, `app/{flasher,casefree,dfu}.mjs`, `/tmp/wt3/app-{wooting,nuphy,keychron}/app/*.mjs`

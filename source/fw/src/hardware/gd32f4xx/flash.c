@@ -132,7 +132,7 @@ bool flash_erase(uint32_t sector) {
 }
 
 bool flash_read(uint32_t addr, void *buf, uint32_t len) {
-  if (addr > FLASH_SIZE || len * 4 > FLASH_SIZE - addr)
+  if (addr > FLASH_SIZE || len > (FLASH_SIZE - addr) / 4)
     return false;
 
   memcpy(buf, (const void *)(GD32_FLASH_BASE + addr), len * 4);
@@ -141,7 +141,7 @@ bool flash_read(uint32_t addr, void *buf, uint32_t len) {
 
 bool flash_write(uint32_t addr, const void *buf, uint32_t len) {
   if (addr < WL_BASE_ADDRESS || addr < GD32_FLASH_WRITE_FLOOR ||
-      addr > FLASH_SIZE || len * 4 > FLASH_SIZE - addr || addr % 4 != 0)
+      addr > FLASH_SIZE || len > (FLASH_SIZE - addr) / 4 || addr % 4 != 0)
     return false;
 
   const uint32_t *buf32 = buf;

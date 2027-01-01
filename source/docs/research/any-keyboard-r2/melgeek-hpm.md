@@ -72,7 +72,7 @@ Sources: `.mg` static analysis (this file);
 HPM5300 SoC map https://hpm-sdk.readthedocs.io/en/latest/api_doc/HPM5300_2HPM5361_2hpm__soc__ip_8h.html ;
 HPM5300 product https://www.hpmicro.com/en/product-center/microcontroller/hpm5300 ;
 HPM5300 datasheet (ADC/flash) https://www.zlgmcu.com/data/upload/file/Carmcu/HPM5300FSV05.pdf ;
-round-1 `0416:0110`, VID-0416 note, Hive/.mg: `../any-keyboard-2026-12-16/melgeek.md`.
+round-1 `0416:0110`, VID-0416 note, Hive/.mg: `../any-keyboard/melgeek.md`.
 
 ---
 
@@ -136,7 +136,7 @@ This means **"way back to stock = Hive Local Update with the vendor `.mg`"** is
 reliable as long as the stock boot header / loader is left intact (else recover
 via ISP/SWD).
 
-Source: round-1 `../any-keyboard-2026-12-16/melgeek.md` (Hive firmware API,
+Source: round-1 `../any-keyboard/melgeek.md` (Hive firmware API,
 Local update, `.mg` container).
 
 ---
@@ -228,5 +228,5 @@ through Hive.
 - TinyUSB on HPM (0.21.0+), SDK samples: https://hpm-sdk.readthedocs.io/en/latest/samples/tinyusb/index_en.html
 - HPMicro families / markets (no keyboard customer named): https://www.lcsc.com/blog/hpmicro-powering-the-future-of-embedded-intelligence/
 - Dual-core RISC-V magnetic-keyboard controller (title only, body gated) [guess]: https://www.zhihu.com/tardis/jm/art/2000579339650102292
-- Round-1 MelGeek notes (VID 0416, Hive API, `.mg` container, teardown video, FCC): `../any-keyboard-2026-12-16/melgeek.md`
-- Round-1 chip-families / universal-route (HPM map guesses, other HE boards): `../any-keyboard-2026-12-16/chip-families.md`, `../any-keyboard-2026-12-16/universal-route.md`
+- Round-1 MelGeek notes (VID 0416, Hive API, `.mg` container, teardown video, FCC): `../any-keyboard/melgeek.md`
+- Round-1 chip-families / universal-route (HPM map guesses, other HE boards): `../any-keyboard/chip-families.md`, `../any-keyboard/universal-route.md`
