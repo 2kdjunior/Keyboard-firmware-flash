@@ -71,6 +71,11 @@ const mock = () => {
   ok(await p.isDisabled("#probeinstall"), "Install is locked until the chip is saved");
   ok(await p.isDisabled("#proberestore"), "nothing to put back yet");
   await (await p.$("#probebox")).screenshot({ path: "/tmp/ui-probe-identified.png" });
+  await p.evaluate(() => { navigator.hid.getDevices = async () => [{ vendorId: 0xc251, productId: 0xf001, productName: "Generic CMSIS-DAP" }]; });
+  await p.click("#probesave");
+  await waitStatus(p, /Two debug probes|Saved the whole chip/);
+  ok(/Two debug probes/.test(await status(p)), "a USB probe and a HID probe with no serial number: nothing is saved");
+  await p.evaluate(() => { navigator.hid.getDevices = async () => []; });
   await p.click("#probesave");
   await waitStatus(p, /Saved the whole chip/);
   const saved = await p.evaluate(() => ({ n: window.__saved.length, name: window.__saved[0]?.name, kind: window.__saved[0]?.kind, same: window.__saved[0]?.bytes.every((v, i) => v === window.__stock[i]) && window.__saved[0].bytes.length === window.__stock.length }));

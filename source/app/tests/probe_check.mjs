@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import { fakeProbe, fakeChip, fakeDap } from "../fake_probe.mjs";
 import { ProbeSession } from "../probe/probe.mjs";
+import { HidTransport, twoProbes } from "../probe/transport.mjs";
 import { Dap } from "../probe/dap.mjs";
 import { Adi } from "../probe/adi.mjs";
 import { createGuard, LOST_SENTENCE } from "../probe/guard.mjs";
@@ -266,6 +267,46 @@ for (const name of ["rdp1", "rdp2-visible", "clone"]) {
   const want = PROBE_USB.map((p) => `${p.vendorId}:${p.productId}`);
   ok(ids.length === want.length && want.every((w) => ids.includes(w)), "desktop/main.js PROBES matches PROBE_USB (2E8A:000C, 1A86:8012, 0D28:0204)");
   ok(/isProbe\(d\.device\)/.test(main) && /select-usb-device[\s\S]*isProbe/.test(main), "main.js grants WebUSB to probes and picks one in the USB chooser");
+}
+
+// 10. a late HID reply after a timeout is dropped, so the next command keeps its own answer
+{
+  const listeners = [];
+  let pending = [];
+  const dev = {
+    opened: true,
+    addEventListener(t, f) { if (t === "inputreport") listeners.push(f); },
+    removeEventListener() {},
+    async open() {}, async close() {},
+    async sendReport(id, data) { pending.push(data[0]); },
+  };
+  const fire = (b0) => { const r = new Uint8Array(64); r[0] = b0; listeners.forEach((f) => f({ data: new DataView(r.buffer) })); };
+  const t = new HidTransport(dev, { timeoutMs: 40 });
+  await t.open();
+  const first = t.xfer(Uint8Array.of(1)).then(() => "ok", (e) => e.message);
+  await new Promise((r) => setTimeout(r, 60));
+  fire(0xaa);
+  ok(/did not answer/.test(await first), "HID: a silent probe times out");
+  const second = t.xfer(Uint8Array.of(2));
+  await new Promise((r) => setTimeout(r, 5));
+  fire(0xbb);
+  const got = await second;
+  ok(got[0] === 0xbb, "HID: the late reply from the timed-out command is dropped; the next command keeps its own answer");
+  const silent = t.xfer(Uint8Array.of(3)).then(() => "ok", (e) => e.message);
+  await new Promise((r) => setTimeout(r, 60));
+  ok(/did not answer/.test(await silent), "HID: a second silent command times out");
+  const third = t.xfer(Uint8Array.of(4));
+  await new Promise((r) => setTimeout(r, 60));
+  fire(0xcc);
+  ok((await third)[0] === 0xcc, "HID: after a timeout with no late reply, the next command keeps its own answer");
+}
+{
+  const probe = (serial) => ({ vendorId: 0x2e8a, productId: 0x000c, serialNumber: serial });
+  ok(!twoProbes([probe("A")], [probe("A")]), "one probe listed by both WebUSB and WebHID is one probe when both serial numbers match");
+  ok(twoProbes([probe("A"), probe("B")], []), "two WebUSB probes are two");
+  ok(twoProbes([probe("A")], [probe("B")]), "a WebUSB probe and a different WebHID probe are two");
+  ok(twoProbes([probe("A")], [{ vendorId: 0x2e8a, productId: 0x000c }]), "a WebUSB probe and a WebHID probe with no serial number are two");
+  ok(!twoProbes([probe("")], []), "one WebUSB probe is one");
 }
 
 console.log(fails ? `${fails} FAILED` : "all probe checks passed");

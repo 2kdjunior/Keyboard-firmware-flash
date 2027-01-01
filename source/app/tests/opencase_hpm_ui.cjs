@@ -83,7 +83,24 @@ const mock = () => {
     return { same: d.mem.every((x, i) => x === want[i]), bad: d.log.filter((l) => l[0] === "forbidden").length, hand: window.__handover };
   });
   ok(st.same && st.bad === 0 && st.hand === 1, "B: the pretend chip holds the Soul install image, nothing forbidden sent, the key finder was called");
-  // C
+  // C: the copy saved in this session is checked first. A read that never answers is reported.
+  await p.evaluate(() => {
+    const d = window.__dev, orig = d.sendReport.bind(d);
+    d.__origSend = orig;
+    d.sendReport = async (id, data) => {
+      const u = data instanceof Uint8Array ? data : new Uint8Array(data.buffer || data);
+      if (u[0] === 0xa5 && u[3] === 5) return;
+      return orig(id, data);
+    };
+  });
+  let sessionChooser = false;
+  p.once("filechooser", (fc) => { sessionChooser = true; fc.setFiles([]).catch(() => {}); });
+  const sessionWrites = await p.evaluate(() => window.__dev.log.filter((l) => l[0] === "write" && l[1] === 0x10000).length);
+  await p.click("#ochpmback");
+  await waitMsg("stopped answering|Pick the saved file|bad");
+  ok(/stopped answering/.test(await msg()) && !/Pick the saved file/.test(await msg()) && !sessionChooser && (await p.evaluate(() => window.__dev.log.filter((l) => l[0] === "write" && l[1] === 0x10000).length)) === sessionWrites, "C: a chip read that fails in this session is reported, and the file picker stays closed");
+  await p.evaluate(() => { window.__dev.sendReport = window.__dev.__origSend; });
+  // C put-back
   await p.click("#ochpmback");
   await waitMsg("back on|bad");
   ok(/saved copy is back on/.test(await msg()) && (await p.evaluate(() => window.__dev.mem.every((x, i) => x === window.__stock[i]))), "C: the saved copy goes back, byte for byte");
@@ -99,6 +116,89 @@ const mock = () => {
   await p.click("#ochpmback");
   await waitMsg("back on|bad");
   ok(/saved copy is back on/.test(await msg()) && (await p.evaluate(() => window.__dev.mem.every((x, i) => x === window.__stock[i]))), "D: later, the copy kept on this PC is checked against the chip and goes back");
+  await p.evaluate(() => {
+    const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
+    const other = Uint8Array.from(window.__stock); other[0x20000] ^= 0xff;
+    const sha = "ff".repeat(32);
+    localStorage.setItem("soulhe-opencase-hpm-copy-" + sha, JSON.stringify({ sha256: sha, name: "other-keyboard.bin", at: 1, b64: b64(other) }));
+    const list = JSON.parse(localStorage.getItem("soulhe-opencase-hpm-copy-shas") || "[]");
+    list.push(sha);
+    localStorage.setItem("soulhe-opencase-hpm-copy-shas", JSON.stringify(list));
+  });
+  await p.reload();
+  await p.evaluate(() => { for (const id of ["moreways", "opencasefold"]) { const d = document.getElementById(id); if (d) d.open = true; } });
+  await p.waitForSelector("#ochpm h4");
+  await p.evaluate(async () => { const m = await import("/opencaseui.mjs"); window.__ui = m.createOpenCaseUI({ connectSoul: async () => { window.__handover++; } }); });
+  await p.evaluate(async () => {
+    const rec = JSON.parse(localStorage.getItem("soulhe-opencase-hpm-copy"));
+    const bin = atob(rec.b64), stock = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) stock[i] = bin.charCodeAt(i);
+    window.__stock = stock;
+    const H = await import("/hpmisp.mjs");
+    const soul = new Uint8Array(await (await fetch("/firmware/hpm/Soul-HPM-v1.22.0.bin")).arrayBuffer());
+    return window.__plug({ flash: H.buildInstallImage(soul, stock) });
+  });
+  await p.evaluate(() => window.__ui.notice());
+  await p.waitForFunction(() => !!document.querySelector("#ochpmback"));
+  const before = await p.evaluate(() => window.__dev.log.filter((l) => l[0] === "write" && l[1] === 0x10000).length);
+  p.once("filechooser", (fc) => fc.setFiles([]).catch(() => {}));
+  await p.click("#ochpmback");
+  await waitMsg("More than one saved copy|back on|bad");
+  ok(/More than one saved copy/.test(await msg()) && (await p.evaluate(() => window.__dev.log.filter((l) => l[0] === "write" && l[1] === 0x10000).length)) === before, "D: two kept copies: the program asks for the file and writes nothing");
+  await p.evaluate(() => {
+    for (const k of Object.keys(localStorage)) if (k.startsWith("soulhe-opencase-hpm-copy-") && k !== "soulhe-opencase-hpm-copy-shas" && k !== "soulhe-opencase-hpm-copy-file") {
+      const rec = JSON.parse(localStorage.getItem(k) || "null");
+      if (rec?.name === "other-keyboard.bin") localStorage.removeItem(k);
+    }
+    const list = JSON.parse(localStorage.getItem("soulhe-opencase-hpm-copy-shas") || "[]").filter((s) => s !== "ff".repeat(32));
+    localStorage.setItem("soulhe-opencase-hpm-copy-shas", JSON.stringify(list));
+  });
+  const goodCopy = await p.evaluate(() => localStorage.getItem("soulhe-opencase-hpm-copy"));
+  await p.evaluate(async () => {
+    const rec = JSON.parse(localStorage.getItem("soulhe-opencase-hpm-copy"));
+    const bin = atob(rec.b64), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    bytes[0] ^= 0xff;
+    const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((x) => x.toString(16).padStart(2, "0")).join("");
+    let t = ""; for (let i = 0; i < bytes.length; i += 0x8000) t += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const next = JSON.stringify({ ...rec, sha256: sha, b64: btoa(t) });
+    localStorage.setItem("soulhe-opencase-hpm-copy", next);
+    localStorage.setItem("soulhe-opencase-hpm-copy-" + rec.sha256, next);
+    localStorage.setItem("soulhe-opencase-hpm-copy-shas", JSON.stringify([rec.sha256]));
+  });
+  await p.reload();
+  await p.evaluate(() => { for (const id of ["moreways", "opencasefold"]) { const d = document.getElementById(id); if (d) d.open = true; } });
+  await p.waitForSelector("#ochpm h4");
+  await p.evaluate(async () => { const m = await import("/opencaseui.mjs"); window.__ui = m.createOpenCaseUI({ connectSoul: async () => { window.__handover++; } }); });
+  const stockBytes = await p.evaluate((raw) => {
+    const rec = JSON.parse(raw);
+    const bin = atob(rec.b64), stock = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) stock[i] = bin.charCodeAt(i);
+    window.__stock = stock;
+    return [...stock];
+  }, goodCopy);
+  await p.evaluate(async () => {
+    const H = await import("/hpmisp.mjs");
+    const soul = new Uint8Array(await (await fetch("/firmware/hpm/Soul-HPM-v1.22.0.bin")).arrayBuffer());
+    return window.__plug({ flash: H.buildInstallImage(soul, window.__stock) });
+  });
+  await p.evaluate(() => window.__ui.notice());
+  await p.waitForFunction(() => !!document.querySelector("#ochpmback"));
+  const stockName = "hpm5300-whole-chip-saved.bin";
+  const [hpmPick] = await Promise.all([p.waitForEvent("filechooser"), p.click("#ochpmback")]);
+  await hpmPick.setFiles({ name: stockName, mimeType: "application/octet-stream", buffer: Buffer.from(stockBytes) });
+  await waitMsg("back on|bad|another keyboard|set-up block");
+  ok(/saved copy is back on/.test(await msg()) && (await p.evaluate(() => window.__dev.mem.every((x, i) => x === window.__stock[i]))), "D: a kept copy that does not match this chip opens the file picker, and the saved file goes back");
+  // D: the chip cannot be read. Say so. Do not ask for a file.
+  await p.evaluate(async () => window.__plug({ flash: window.__stock, readRefused: true }));
+  await p.click("#ochpm .ocfind");
+  await p.waitForSelector("#ochpmback");
+  let readChooser = false;
+  p.once("filechooser", (fc) => { readChooser = true; fc.setFiles([]).catch(() => {}); });
+  const readWrites = await p.evaluate(() => window.__dev.log.filter((l) => l[0] === "write" && l[1] === 0x10000).length);
+  await p.click("#ochpmback");
+  await waitMsg("Could not read the flash|Pick the saved file|bad");
+  ok(/Could not read the flash/.test(await msg()) && !/Pick the saved file/.test(await msg()) && !readChooser && (await p.evaluate(() => window.__dev.log.filter((l) => l[0] === "write" && l[1] === 0x10000).length)) === readWrites, "D: a chip that cannot be read is reported, and the file picker stays closed");
   // E
   const writes = () => p.evaluate(() => window.__dev.log.filter((l) => l[0] === "write" && l[1] === 0x10000).length);
   await p.evaluate(async () => { const F = await import("/fake_hpmisp.mjs"); return window.__plug({ flash: F.makeStockFlash() }); });

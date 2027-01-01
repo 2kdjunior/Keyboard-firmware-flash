@@ -20,7 +20,7 @@ const mock = () => {
   const usb = [], hid = [];
   window.__usb = usb; window.__hid = hid;
   Object.defineProperty(navigator, "usb", { value: {
-    getDevices: async () => [],
+    getDevices: async () => usb.slice(),
     requestDevice: async ({ filters }) => { const d = usb.find((x) => filters.some((f) => f.vendorId === x.vendorId && f.productId === x.productId)); if (!d) throw new Error("none"); return d; },
     addEventListener: (t, f) => L[t] && L[t].push(f),
   } });
@@ -79,6 +79,11 @@ const mock = () => {
   await p.waitForSelector("#ocm480save", { timeout: 30000 });
   const t = await p.textContent("#ocm480 .ocflow");
   ok(/M484SIDAE/.test(t) && /512 KB/.test(t) && /Not locked/.test(t) && !(await p.$("#ocm480install")), "B: identified (" + t.replace(/\s+/g, " ").slice(0, 80) + "), no install before a save");
+  await p.evaluate(() => { window.__hid.length = 0; window.__hid.push({ vendorId: 0xc251, productId: 0xf001, productName: "Generic CMSIS-DAP" }); });
+  await p.click("#ocm480save");
+  await waitMsg("Two debug probes|both reads match|bad");
+  ok(/Two debug probes/.test(await msg()), "B: a USB probe and a HID probe with no serial number: nothing is saved");
+  await p.evaluate(() => { window.__hid.length = 0; document.querySelector("#ocm480 .ocmsg").className = "note ocmsg"; });
   await p.click("#ocm480save");
   await waitMsg("both reads match|bad");
   ok(/read twice, both reads match/.test(await msg()) && (await p.evaluate(() => window.__saved.some((s) => /^m480-[0-9A-F]{24}-512KB-.*\.bin$/.test(s.name) && s.size === 512 * 1024))), "B: whole chip read twice, kept and saved under its chip ID");
@@ -96,6 +101,19 @@ const mock = () => {
   await p.click("#ocm480back");
   await waitMsg("back on|bad");
   ok(/saved copy is back on/.test(await msg()) && (await p.evaluate(() => window.__chip.mem.every((x, i) => x === window.__stock[i]))), "C: the kept copy goes back, byte for byte");
+  await p.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => /^soulhe-opencase-m480-copy-/.test(k)) || "soulhe-opencase-m480-copy";
+    const rec = JSON.parse(localStorage.getItem(key));
+    rec.b64 = rec.b64.slice(0, -4) + "AAAA";
+    localStorage.setItem(key, JSON.stringify(rec));
+    localStorage.removeItem("soulhe-opencase-m480-copy");
+  });
+  const savedName = await p.evaluate(() => window.__saved.find((s) => /^m480-/.test(s.name))?.name);
+  const stockCopy = Buffer.from(await p.evaluate(() => [...window.__stock]));
+  const [pick] = await Promise.all([p.waitForEvent("filechooser"), p.click("#ocm480back")]);
+  await pick.setFiles({ name: savedName, mimeType: "application/octet-stream", buffer: stockCopy });
+  await waitMsg("back on|bad");
+  ok(/saved copy is back on/.test(await msg()) && (await p.evaluate(() => window.__chip.mem.every((x, i) => x === window.__stock[i]))), "C: a damaged kept copy opens the file picker, and the saved file goes back");
   // D
   await p.evaluate(() => window.__loader());
   await p.evaluate(() => { document.querySelector("#ocm480 details:last-of-type").open = true; });
