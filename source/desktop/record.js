@@ -14,21 +14,16 @@ const { openCatcher, allowedUrl } = require("./catcher");
 const { Recorder } = require("./recorder");
 const { UsbRecorder } = require("./usbrec");
 const { UpdaterWatcher, defaultRoots } = require("./updwatch");
+const { docsOf, keepFile } = require("./keep");
 
 const stamp = (d = new Date()) => { const z = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}`; };
 const id16 = (v) => (Number.isInteger(v) && v > 0 && v <= 0xffff ? v : 0);
 
 function registerRecordIpc(ipcMain, getWin, { app, usb = new UsbRecorder(), log = () => {}, tick = 500 } = {}) {
-  const docs = () => path.join(app.getPath("documents"), "Soul HE");
+  const docs = () => path.join(docsOf(app), "Soul HE");
   const send = (msg) => { const w = getWin(); if (w && !w.isDestroyed()) w.webContents.send("record", msg); };
-  const keep = (name, data) => {
-    const folder = path.join(docs(), "recordings");
-    fs.mkdirSync(folder, { recursive: true });
-    let file = path.join(folder, name);
-    for (let n = 2; fs.existsSync(file); n++) file = path.join(folder, name.replace(/(\.[^.]+)$/, `-${n}$1`));
-    fs.writeFileSync(file, data);
-    return file;
-  };
+  // written whole or not at all, and an older recording with that name stays
+  const keep = (name, data) => keepFile(path.join(docs(), "recordings"), name, typeof data === "string" ? Buffer.from(data) : data);
   const withBytes = (item) => { try { return { ...item, bytes: new Uint8Array(fs.readFileSync(item.file)) }; } catch { return item; } };
   let cur = null;                // { mode, rec, win, timer, files, want, stopping }
 
