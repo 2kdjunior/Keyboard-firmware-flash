@@ -250,15 +250,25 @@ export function createLights(ctx) {
       run++;
       await checkWait;
       const c = now();
+      // Snapshot first: painting can change `colors` while the packets go out
+      const snap = colors ? colors.map((x) => x.slice()) : null;
+      const want = JSON.stringify([c, snap, $("lightidle").value]);
       // Key colours stay on the keyboard even if Save is pressed on another effect
-      if (colors && JSON.stringify(colors) !== JSON.stringify(savedColors)) {
-        await ctx.kb.setKeyColors(colors);
-        savedColors = colors.map((x) => x.slice());
+      if (snap && JSON.stringify(snap) !== JSON.stringify(savedColors)) {
+        await ctx.kb.setKeyColors(snap);
+        // The snapshot is what went out. If the keys changed meanwhile, leave
+        // them dirty so a later Save still sends the colours on the screen.
+        if (colors && JSON.stringify(colors) === JSON.stringify(snap)) savedColors = snap.map((x) => x.slice());
       }
       await ctx.kb.setRgb({ ...c, effect: effects.indexOf(c.effect) });
       if (idleWas !== null && +$("lightidle").value !== idleWas) { await ctx.kb.setRgbIdle(+$("lightidle").value); idleWas = +$("lightidle").value; }
-      saved = print(); paint();
-      ctx.status(`Lights saved: ${effectName(c.effect)}.${idleWas ? " Any key wakes them after they go dark." : ""}`, "ok");
+      if (JSON.stringify([now(), colors, $("lightidle").value]) !== want) {
+        paint();
+        ctx.status("The lights were not saved: they changed while they were being written.", "bad");
+      } else {
+        saved = print(); paint();
+        ctx.status(`Lights saved: ${effectName(c.effect)}.${idleWas ? " Any key wakes them after they go dark." : ""}`, "ok");
+      }
     } catch (e) { ctx.status("The lights were not saved: " + e.message, "bad"); }
     finally {
       saving = false;

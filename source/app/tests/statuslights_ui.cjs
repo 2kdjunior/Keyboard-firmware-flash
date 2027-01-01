@@ -14,7 +14,19 @@ const file = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
   // window.__st: the pretend keyboard's memory; __refuse: commands it refuses
   await page.route("**/fake.mjs", (r) => r.fulfill({ contentType: "text/javascript", body: file("fake.mjs")
     .replace("transport.typed = typed;", "transport.typed = typed; globalThis.__st = st;")
-    .replace("switch (id) {", "if ((globalThis.__refuse || []).includes(id)) return refuse(); switch (id) {") }));
+    .replace("switch (id) {", "if ((globalThis.__refuse || []).includes(id)) return refuse(); if (id === 0xeb && globalThis.__refuseLayerReads > 0) { globalThis.__refuseLayerReads--; return refuse(); } switch (id) {")
+    .replace("  return transport;\n}", `  const send = transport;
+  const wrapped = async (out) => {
+    if (globalThis.__holdCmd === out[0]) {
+      globalThis.__heldCmd = out[0];
+      await new Promise((ok) => { globalThis.__releaseCmd = ok; });
+    }
+    return send(out);
+  };
+  wrapped.typed = send.typed; wrapped.st = send.st; wrapped.options = send.options;
+  wrapped.hand = send.hand; wrapped.rtp = send.rtp; wrapped.fnKey = send.fnKey;
+  return wrapped;
+}`) }));
   const go = async (refuse = [], query = "?options=0x1044") => {
     await page.goto(`http://127.0.0.1:${process.env.PORT || 8818}/index.html${query}`);
     await page.evaluate((x) => { window.__refuse = x; }, refuse);
@@ -65,6 +77,34 @@ const file = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
   ok((await st("layerHsv"))[1].join() === "170,255,255", "earlier changes keep their own Undo");
   await page.click("#stundo");
   ok(await until((w) => window.__st.layerHsv[1].join() === w, l2.join()), "Undo: the layer colour");
+
+  const l2b = (await st("layerHsv"))[1];
+  await page.evaluate(() => { window.__holdCmd = 0xeb; window.__heldCmd = 0; });
+  await tab("keymap"); await tab("light");
+  ok(await until(() => window.__heldCmd === 0xeb), "a refresh is reading the layer colours");
+  await pick("#stlayer2", "#ff0000");
+  await page.evaluate(() => { window.__refuseLayerReads = 1; window.__holdCmd = 0; window.__releaseCmd(); });
+  ok(await until(() => document.querySelector("#stlayerrow").classList.contains("hidden")), "that refresh drops the layer list before the colour is stored");
+  ok(await until(() => /Saved:|Not saved:/.test(document.querySelector("#status").textContent)), "the layer colour write finishes");
+  ok((await st("layerHsv"))[1].join() === "0,255,255", "the keyboard got the new layer colour");
+  ok(/Saved:/.test(await page.textContent("#status")), "a layer colour still saves if the layer list went away: " + await page.textContent("#status"));
+  await tab("keymap"); await tab("light");
+  if (!(await page.$eval("#stfold", (e) => e.open))) await page.click("#stfold summary");
+  ok(await until(() => !document.querySelector("#stundo").classList.contains("hidden")), "that colour change still recorded Undo");
+  await page.click("#stundo");
+  ok(await until((w) => window.__st.layerHsv[1].join() === w, l2b.join()), "Undo of the saved layer colour");
+
+  await pick("#stlayer2", "#00ff00");
+  ok(await until(() => window.__st.layerHsv[1].join() === "85,255,255"), "Layer 2 green for the Undo missing-layers check");
+  await page.evaluate(() => { window.__refuse = [0xeb]; });
+  await tab("keymap"); await tab("light");
+  ok(await until(() => document.querySelector("#stlayerrow").classList.contains("hidden")), "a refresh without layer colours drops the layer list");
+  await page.evaluate(() => { window.__refuse = []; });
+  if (!(await page.$eval("#stfold", (e) => e.open))) await page.click("#stfold summary");
+  await page.click("#stundo");
+  ok(await until(() => /Undone:|Undo stopped:/.test(document.querySelector("#status").textContent)), "Undo finishes");
+  ok(/Undone:/.test(await page.textContent("#status")), "Undo still puts the layer colour back if the layer list went away: " + await page.textContent("#status"));
+  ok(await until((w) => window.__st.layerHsv[1].join() === w, l2b.join()), "Undo wrote the colour from before the green pick");
 
   await tab("board");
   ok(await page.isVisible("#macrow") && await page.isChecked("#macon") && !(await page.isChecked("#cwordon")), "Settings shows the switches as they are (Mac on)");

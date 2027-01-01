@@ -12,7 +12,20 @@ const ok = (v, what) => { console.log(`${v ? "ok  " : "FAIL"} ${what}`); if (!v)
   p.on("pageerror", (e) => errs.push(String(e)));
   p.on("dialog", (d) => d.accept());
   const fake = await (await fetch(`http://127.0.0.1:${PORT}/fake.mjs`)).text();
-  await p.route("**/fake.mjs", (r) => r.fulfill({ contentType: "text/javascript", body: fake.replace("transport.typed = typed;", "transport.typed = typed; globalThis.__st = st;") }));
+  await p.route("**/fake.mjs", (r) => r.fulfill({ contentType: "text/javascript", body: fake
+    .replace("transport.typed = typed;", "transport.typed = typed; globalThis.__st = st;")
+    .replace("  return transport;\n}", `  const send = transport;
+  const wrapped = async (out) => {
+    if (globalThis.__holdCmd === out[0]) {
+      globalThis.__heldCmd = out[0];
+      await new Promise((ok) => { globalThis.__releaseCmd = ok; });
+    }
+    return send(out);
+  };
+  wrapped.typed = send.typed; wrapped.st = send.st; wrapped.options = send.options;
+  wrapped.hand = send.hand; wrapped.rtp = send.rtp; wrapped.fnKey = send.fnKey;
+  return wrapped;
+}`) }));
   await p.goto(`http://127.0.0.1:${PORT}/index.html`);
   await p.click("#pretend");
   await p.waitForFunction(() => document.body.classList.contains("connected") && /Soul firmware/.test(document.querySelector("#devfw").textContent), null, { timeout: 20000 });
@@ -54,6 +67,24 @@ const ok = (v, what) => { console.log(`${v ? "ok  " : "FAIL"} ${what}`); if (!v)
   await p.waitForFunction(() => /Lights saved: One colour/.test(document.querySelector("#status").textContent), null, { timeout: 10000 });
   const after = await p.evaluate(() => window.__st.keyColors.map((c) => c.join()));
   ok(after.some((c, i) => c !== before[i]) && after.includes("0,255,0"), "own colours are kept even if Save is pressed on another effect");
+
+  await p.click(`[data-fx="${customId}"]`);
+  await p.click("#kb .k");
+  await p.$eval("#hue", (el) => { el.value = 0; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  await p.$eval("#sat", (el) => { el.value = 255; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  await p.evaluate(() => { window.__holdCmd = 0xe3; window.__heldCmd = 0; });
+  await p.click("#rgbsave");
+  await p.waitForFunction(() => window.__heldCmd === 0xe3, null, { timeout: 10000 });
+  await p.$eval("#hue", (el) => { el.value = 170; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  await p.evaluate(() => { window.__holdCmd = 0; window.__releaseCmd(); });
+  await p.waitForFunction(() => /changed while they were being written/.test(document.querySelector("#status").textContent), null, { timeout: 10000 });
+  const mid = await p.evaluate(() => window.__st.keyColors.map((c) => c.join()));
+  ok(mid.length > 20 && mid.every((c) => c === mid[0]), "Save writes the colours it started with, even if the keys are painted during the write");
+  ok(await p.textContent("#lightdirty") === "Not saved yet", "the page stays dirty when the keys changed during Save");
+  await p.click("#rgbsave");
+  await p.waitForFunction(() => /Lights saved: Your own colours/.test(document.querySelector("#status").textContent), null, { timeout: 10000 });
+  const blue = await p.evaluate(() => window.__st.keyColors.map((c) => c.join()));
+  ok(blue.every((c) => c === blue[0]) && blue[0] !== mid[0], "a later Save still sends the colours the keyboard did not fully get");
 
   await p.click('[data-fxg="moving"]');
   const breath = await p.evaluate(() => [...document.querySelector("#eff").options].find((o) => /^Breathing$/.test(o.textContent.trim())).value);

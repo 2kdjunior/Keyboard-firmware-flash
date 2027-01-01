@@ -189,8 +189,9 @@ export function createStatusLights(ctx) {
     change("lights", "", `${l ? ctx.layerName(l) : "Caps Lock"} colour`, async () => {
       was = l ? await ctx.kb.rgbLayer(l) : await ctx.kb.rgbCaps();
       await put(hsv);
-      if (l) layers[l - 1] = hsv; else caps = hsv;
-    }, async () => { await put(was); if (l) layers[l - 1] = was; else caps = was; });
+      // A refresh can drop `layers` while the write is in flight
+      if (l) { if (layers) layers[l - 1] = hsv; } else caps = hsv;
+    }, async () => { await put(was); if (l) { if (layers) layers[l - 1] = was; } else caps = was; });
   });
   document.querySelectorAll("[data-stundo]").forEach((b) => b.addEventListener("click", async () => {
     try {
