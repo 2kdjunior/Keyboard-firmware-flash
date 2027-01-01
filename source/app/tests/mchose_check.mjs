@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import {
   OP, ALLOWED, ERASE_BYTES, KNOWN_STOCK, APP_BASE, APP_MAX, OFFERED, erasePacket, writePacket, verifyPacket, endPacket,
   exitPacket, guardPacket, replyOk, checkStock, checkSoul, planWrite, writeImage, flashAce60, isAce60Boot, isAce60,
-  n32gPinName, sha256hex,
+  n32gPinName, sha256hex, hidIo,
 } from "../mchose.mjs";
 import { FakeAce60Boot } from "../fake_mchose.mjs";
 import { MCHOSE_ROWS } from "../routes_mchose.mjs";
@@ -157,6 +157,25 @@ if (existsSync(binPath)) {
 }
 
 // 6. Devices and the pin names
+{
+  const sent = [];
+  const listeners = [];
+  const hid = {
+    addEventListener(_t, fn) { listeners.push(fn); },
+    removeEventListener(_t, fn) { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); },
+    sendReport(_id, p) {
+      sent.push(p);
+      const reply = new Uint8Array(64);
+      queueMicrotask(() => { for (const fn of [...listeners]) fn({ data: reply }); });
+      return Promise.resolve();
+    },
+  };
+  const io = hidIo(hid);
+  ok(await rejects(io.request(new Uint8Array(64), 50), /never sent/) && sent.length === 0,
+    "hidIo refuses an unknown Ace 60 packet before it is sent");
+  const reply = await io.request(endPacket(), 50);
+  ok(sent.length === 1 && replyOk(reply), "after a refused packet, hidIo still sends the next Ace 60 packet");
+}
 ok(isAce60Boot({ vendorId: 0x41e4, productId: 0x2102 }) && !isAce60Boot({ vendorId: 0x41e4, productId: 0x2101 }) && isAce60({ vendorId: 0x41e4, productId: 0x2101 }),
   "41E4:2102 is the update mode, 41E4:2101 the keyboard");
 const names = (crystal) => Array.from({ length: 96 }, (_, i) => n32gPinName(i, { crystal })).filter(Boolean);

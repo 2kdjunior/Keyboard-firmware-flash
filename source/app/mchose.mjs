@@ -209,16 +209,22 @@ export async function flashAce60(io, { stock, soul, soulMeta = null, which = "so
 // Request/reply over a WebHID HIDDevice (report ID 0, 64 bytes)
 export function hidIo(device) {
   let chain = Promise.resolve();
-  const request = (p, ms) => (chain = chain.then(() => new Promise((resolve, reject) => {
-    guardPacket(p);
-    const on = (ev) => {
-      clearTimeout(t); device.removeEventListener("inputreport", on);
-      resolve(new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength).slice());
-    };
-    const t = setTimeout(() => { device.removeEventListener("inputreport", on); reject(new Error("The update mode stopped answering.")); }, ms);
-    device.addEventListener("inputreport", on);
-    device.sendReport(0, p).catch((e) => { clearTimeout(t); device.removeEventListener("inputreport", on); reject(e); });
-  })));
+  const request = (p, ms) => {
+    const run = () => new Promise((resolve, reject) => {
+      try { guardPacket(p); } catch (e) { reject(e); return; }
+      const on = (ev) => {
+        clearTimeout(t); device.removeEventListener("inputreport", on);
+        resolve(new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength).slice());
+      };
+      const t = setTimeout(() => { device.removeEventListener("inputreport", on); reject(new Error("The update mode stopped answering.")); }, ms);
+      device.addEventListener("inputreport", on);
+      device.sendReport(0, p).catch((e) => { clearTimeout(t); device.removeEventListener("inputreport", on); reject(e); });
+    });
+    // A refused or unanswered packet must not stop the next request on this io.
+    const next = chain.then(run, run);
+    chain = next.catch(() => {});
+    return next;
+  };
   return { request };
 }
 

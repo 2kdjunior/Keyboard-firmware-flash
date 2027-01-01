@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import {
   CMD, ALLOWED, packet, guardPacket, replyOk, apromPackets, checkStock, checkSoul, planWrite, decodeConfig, partInfo,
-  apromEnd, IspClient, flashNuvoton, M480_PINS, m480PinName, isIspLoader, isWitmodM484,
+  apromEnd, IspClient, flashNuvoton, M480_PINS, m480PinName, isIspLoader, isWitmodM484, hidIo,
 } from "../nuvoton.mjs";
 import { FakeM480 } from "../fake_nuvoton.mjs";
 
@@ -136,6 +136,26 @@ ok(planWrite({ stock, soul, dev: unlocked }).ok, "stock file + Soul file + unloc
 {
   const c = new IspClient({ request: async () => { throw new Error("x"); } });
   ok(await rejects(c.connect(2), /No Nuvoton ISP loader/), "no loader: a plain message");
+}
+{
+  const sent = [];
+  const listeners = [];
+  const hid = {
+    addEventListener(_t, fn) { listeners.push(fn); },
+    removeEventListener(_t, fn) { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); },
+    sendReport(_id, p) {
+      sent.push(p);
+      const reply = new Uint8Array(64);
+      queueMicrotask(() => { for (const fn of [...listeners]) fn({ data: reply }); });
+      return Promise.resolve();
+    },
+  };
+  const io = hidIo(hid);
+  const bad = new Uint8Array(64); put32(bad, 0, CMD.ERASE_ALL);
+  ok(await rejects(io.request(bad, 50), /never sent/) && sent.length === 0,
+    "hidIo refuses ERASE_ALL before it is sent");
+  await io.request(packet(CMD.CONNECT, 1), 50);
+  ok(sent.length === 1, "after a refused packet, hidIo still sends the next loader packet");
 }
 ok(isIspLoader({ vendorId: 0x0416, productId: 0x3f00 }) && !isIspLoader({ vendorId: 0x0416, productId: 0x7372 }), "0416:3F00 is the ISP loader, 0416:7372 is not");
 ok(isWitmodM484({ vendorId: 0x0416, productId: 0x7372 }), "0416:7372 is a Witmod M484 keyboard");
