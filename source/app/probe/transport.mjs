@@ -17,6 +17,18 @@ export const PROBE_USB = [
 export const isProbeHid = (d) => /CMSIS-DAP/i.test(d.productName || "") || PROBE_USB.some((p) => p.vendorId === d.vendorId && p.productId === d.productId);
 export const isProbeUsb = (d) => PROBE_USB.some((p) => p.vendorId === d.vendorId && p.productId === d.productId) || /CMSIS-DAP/i.test(d.productName || "");
 
+// One physical probe can be listed by both WebUSB and WebHID. Count it once.
+// Two listings in the same API are two probes. One USB listing and one HID
+// listing are two only when the model or the serial numbers disagree.
+export function twoProbes(usb, hid) {
+  if (usb.length > 1 || hid.length > 1) return true;
+  if (!usb.length || !hid.length) return false;
+  const u = usb[0], h = hid[0];
+  if (u.vendorId !== h.vendorId || u.productId !== h.productId) return true;
+  if (u.serialNumber && h.serialNumber && u.serialNumber !== h.serialNumber) return true;
+  return false;
+}
+
 export class ProbeGone extends Error {}
 
 // CMSIS-DAP v2: WebUSB bulk
@@ -52,23 +64,31 @@ export class UsbTransport {
 
 // CMSIS-DAP v1: WebHID, one output report per command, one input report back
 export class HidTransport {
-  constructor(device, { timeoutMs = 3000 } = {}) { this.dev = device; this.packetSize = 64; this.kind = "CMSIS-DAP v1 (HID)"; this.waiting = null; this.stale = 0; this.timeoutMs = timeoutMs; }
+  constructor(device, { timeoutMs = 3000 } = {}) { this.dev = device; this.packetSize = 64; this.kind = "CMSIS-DAP v1 (HID)"; this.waiting = null; this.stale = false; this.timeoutMs = timeoutMs; }
   async open() {
     const d = this.dev;
     if (!d.opened) await d.open();
     this.onReport = (e) => {
-      if (this.stale) { this.stale--; return; }
+      // A reply that arrives after its command timed out, and before the next command is sent
+      if (this.stale) { this.stale = false; return; }
       const w = this.waiting; this.waiting = null;
       w?.(new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength));
     };
     d.addEventListener("inputreport", this.onReport);
   }
   async xfer(cmd) {
+    // Give a late reply from the timed-out command a moment to arrive and be dropped.
+    // If none comes, the previous command never answered: this command keeps its own reply.
+    if (this.stale) {
+      const until = Date.now() + Math.min(50, this.timeoutMs);
+      while (this.stale && Date.now() < until) await new Promise((r) => setTimeout(r, 5));
+      this.stale = false;
+    }
     const out = new Uint8Array(this.packetSize);
     out.set(cmd.subarray(0, this.packetSize));
     const reply = new Promise((res, rej) => {
       this.waiting = res;
-      setTimeout(() => { if (this.waiting === res) { this.waiting = null; this.stale++; rej(new ProbeGone("The probe did not answer.")); } }, this.timeoutMs);
+      setTimeout(() => { if (this.waiting === res) { this.waiting = null; this.stale = true; rej(new ProbeGone("The probe did not answer.")); } }, this.timeoutMs);
     });
     await this.dev.sendReport(0, out);
     return reply;

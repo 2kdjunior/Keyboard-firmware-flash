@@ -99,6 +99,43 @@ const mock = () => {
   await p.click("#ochpmback");
   await waitMsg("back on|bad");
   ok(/saved copy is back on/.test(await msg()) && (await p.evaluate(() => window.__dev.mem.every((x, i) => x === window.__stock[i]))), "D: later, the copy kept on this PC is checked against the chip and goes back");
+  await p.evaluate(() => {
+    const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
+    const other = Uint8Array.from(window.__stock); other[0x20000] ^= 0xff;
+    const sha = "ff".repeat(32);
+    localStorage.setItem("soulhe-opencase-hpm-copy-" + sha, JSON.stringify({ sha256: sha, name: "other-keyboard.bin", at: 1, b64: b64(other) }));
+    const list = JSON.parse(localStorage.getItem("soulhe-opencase-hpm-copy-shas") || "[]");
+    list.push(sha);
+    localStorage.setItem("soulhe-opencase-hpm-copy-shas", JSON.stringify(list));
+  });
+  await p.reload();
+  await p.evaluate(() => { for (const id of ["moreways", "opencasefold"]) { const d = document.getElementById(id); if (d) d.open = true; } });
+  await p.waitForSelector("#ochpm h4");
+  await p.evaluate(async () => { const m = await import("/opencaseui.mjs"); window.__ui = m.createOpenCaseUI({ connectSoul: async () => { window.__handover++; } }); });
+  await p.evaluate(async () => {
+    const rec = JSON.parse(localStorage.getItem("soulhe-opencase-hpm-copy"));
+    const bin = atob(rec.b64), stock = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) stock[i] = bin.charCodeAt(i);
+    window.__stock = stock;
+    const H = await import("/hpmisp.mjs");
+    const soul = new Uint8Array(await (await fetch("/firmware/hpm/Soul-HPM-v1.22.0.bin")).arrayBuffer());
+    return window.__plug({ flash: H.buildInstallImage(soul, stock) });
+  });
+  await p.evaluate(() => window.__ui.notice());
+  await p.waitForFunction(() => !!document.querySelector("#ochpmback"));
+  const before = await p.evaluate(() => window.__dev.log.filter((l) => l[0] === "write" && l[1] === 0x10000).length);
+  p.once("filechooser", (fc) => fc.setFiles([]).catch(() => {}));
+  await p.click("#ochpmback");
+  await waitMsg("More than one saved copy|back on|bad");
+  ok(/More than one saved copy/.test(await msg()) && (await p.evaluate(() => window.__dev.log.filter((l) => l[0] === "write" && l[1] === 0x10000).length)) === before, "D: two kept copies: the program asks for the file and writes nothing");
+  await p.evaluate(() => {
+    for (const k of Object.keys(localStorage)) if (k.startsWith("soulhe-opencase-hpm-copy-") && k !== "soulhe-opencase-hpm-copy-shas" && k !== "soulhe-opencase-hpm-copy-file") {
+      const rec = JSON.parse(localStorage.getItem(k) || "null");
+      if (rec?.name === "other-keyboard.bin") localStorage.removeItem(k);
+    }
+    const list = JSON.parse(localStorage.getItem("soulhe-opencase-hpm-copy-shas") || "[]").filter((s) => s !== "ff".repeat(32));
+    localStorage.setItem("soulhe-opencase-hpm-copy-shas", JSON.stringify(list));
+  });
   // E
   const writes = () => p.evaluate(() => window.__dev.log.filter((l) => l[0] === "write" && l[1] === 0x10000).length);
   await p.evaluate(async () => { const F = await import("/fake_hpmisp.mjs"); return window.__plug({ flash: F.makeStockFlash() }); });

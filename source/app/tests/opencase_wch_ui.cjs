@@ -78,6 +78,14 @@ const mock = () => {
   await choose("#ocwchstock", Buffer.from(stock), "atk68v2-whole-chip.bin");
   await p.waitForSelector("#ocwchinstall");
   ok(/kept/.test(await p.textContent("#ocwch .ocmsg")) && /373B:105E/.test(await p.textContent("#ocwch .ocmsg")) && (await p.evaluate(() => window.__saved.some((s) => /wch-CH32V307VCT6-.*-stock-/.test(s.name)))), "C: the whole-chip file is checked, kept for this chip ID, USB identity shown, and saved to the stock-backup folder");
+  await p.evaluate(() => {
+    const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
+    localStorage.setItem("soulhe-opencase-wch-stock", JSON.stringify({ uid: "OTHER-CHIP", chip: "CH32V307VCT6", name: "other-chip-stock.bin", size: 4, sha256: "00", at: 1, b64: b64(Uint8Array.of(1, 2, 3, 4)) }));
+  });
+  await choose("#ocwchstock", Buffer.from(stock), "atk68v2-whole-chip.bin");
+  await p.waitForFunction(() => /kept for chip ID/.test(document.querySelector("#ocwch .ocmsg")?.textContent || ""));
+  const moved = await p.evaluate(() => ({ legacy: localStorage.getItem("soulhe-opencase-wch-stock"), other: JSON.parse(localStorage.getItem("soulhe-opencase-wch-stock-OTHER-CHIP") || "null") }));
+  ok(!moved.legacy && moved.other?.uid === "OTHER-CHIP" && moved.other?.name === "other-chip-stock.bin", "C: saving this chip moves the old shared stock record under the other chip's ID");
   const otherBoard = Buffer.from(stock); otherBoard[0x4008] = 0xa2; otherBoard[0x4009] = 0x1c; otherBoard[0x400a] = 0x01; otherBoard[0x400b] = 0x19;
   await choose("#ocwchstock", otherBoard, "another-board.bin");
   await p.waitForFunction(() => /another keyboard|kept/.test(document.querySelector("#ocwch .ocmsg")?.textContent || ""));

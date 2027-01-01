@@ -7,7 +7,7 @@
 // probe/guard.mjs); this file is only the screens.
 import { kept } from "./safewrite.mjs";
 import { ProbeSession, reportText } from "./probe/probe.mjs";
-import { PROBE_USB, isProbeUsb, isProbeHid } from "./probe/transport.mjs";
+import { PROBE_USB, isProbeUsb, isProbeHid, twoProbes } from "./probe/transport.mjs";
 import { parseCopyName, sha256 } from "./probe/backup.mjs";
 import { FIRMWARE, FIRMWARE_AT32 } from "./devices.mjs";
 import { readPart } from "./soulparts.mjs";
@@ -115,7 +115,7 @@ NRST (Pico GP1, optional) ───  NRST
   async function oneProbe() {
     const usb = navigator.usb?.getDevices ? (await navigator.usb.getDevices()).filter(isProbeUsb) : [];
     const hid = navigator.hid?.getDevices ? (await navigator.hid.getDevices()).filter(isProbeHid) : [];
-    if (usb.length + hid.length > 1) throw new Error("Two debug probes are connected. Unplug the other one, so it is clear which keyboard is meant. Nothing was written.");
+    if (twoProbes(usb, hid)) throw new Error("Two debug probes are connected. Unplug the other one, so it is clear which keyboard is meant. Nothing was written.");
   }
 
   async function connect(hid) {

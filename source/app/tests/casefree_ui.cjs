@@ -489,6 +489,13 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
       await waitStatus(p, /Start-up test: Soul started, but its image check failed/);
       const info = await p.evaluate(() => (window.__info || []).join("\n"));
       ok(/start-up test: image/.test(info) && /away from update mode for 4\.[5-9] s/.test(info), "start-up test: 4.6 s away read as a failed image check, log saved");
+      const keptStock = await p.evaluate(() => localStorage.getItem("soulhe-cf-stock-1-4342"));
+      await p.evaluate(() => localStorage.removeItem("soulhe-cf-stock-1-4342"));
+      await p.click(".dev.casefree >> text=Put the stock firmware 1.03 back");
+      await waitStatus(p, /missing from this program|stock MadLions firmware is back/);
+      ok(/missing from this program/.test(await p.textContent("#status")) && !(await p.evaluate(() => window.__log)).includes("stock-back"), "start-up test: a saved copy that disappeared after the card was drawn is not written");
+      await p.evaluate((t) => { localStorage.setItem("soulhe-cf-stock-1-4342", t); window.dispatchEvent(new Event("soulhe-stock-saved")); }, keptStock);
+      await p.waitForSelector(".dev.casefree >> text=Put the stock firmware 1.03 back");
       await p.click(".dev.casefree >> text=Put the stock firmware 1.03 back");
       await waitStatus(p, /stock MadLions firmware is back/);
       ok((await p.evaluate(() => window.__log)).includes("stock-back"), "start-up test: stock goes back from update mode");

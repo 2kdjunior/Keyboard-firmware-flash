@@ -17,7 +17,7 @@ import { WCH_ISP_USB, isWchIsp, webUsbIo } from "./wchisp.mjs";
 import { HPM_FILTERS } from "./hpmisp.mjs";
 import { flashNuvoton, hidIo, isIspLoader, checkStock as m480CheckStock, NUVOTON_VID, ISP_PIDS } from "./nuvoton.mjs";
 import { M480ProbeSession, parseM480CopyName } from "./probe/m480.mjs";
-import { PROBE_USB } from "./probe/transport.mjs";
+import { PROBE_USB, twoProbes } from "./probe/transport.mjs";
 import { ch32vLook, ch32vCheckStock, ch32vBindStock, ch32vUsbIds, parseWchStockName, ch32vInstall, ch32vRestore, hpmOpen, hpmBackup, hpmInstall, hpmCheckCopy, hpmRestore, HPM_SOUL, SOUL_VERSION } from "./opencase.mjs";
 
 export const M480_SOUL = { id: "soul-m480", file: `firmware/m480/Soul-M480-v${SOUL_VERSION}.bin` };
@@ -156,8 +156,16 @@ export function createOpenCaseUI(ctx = {}) {
     const sha = await sha256(f.bytes);
     const usbIds = ch32vUsbIds(f.bytes);
     const rec = { uid: W.look.config.uidText, chip: W.look.chip.name, name: f.name, size: f.bytes.length, sha256: sha, usbIds, at: Date.now() };
+    // The old one-slot copy may belong to another chip: move it under that chip ID before the slot goes
+    const legacy = read(KEY.wch);
+    if (legacy?.uid && legacy.uid !== rec.uid && legacy.bytes && !read(wchKey(legacy.uid))) {
+      if (!keep(wchKey(legacy.uid), { uid: legacy.uid, chip: legacy.chip, name: legacy.name, size: legacy.size, sha256: legacy.sha256, usbIds: legacy.usbIds, at: legacy.at }, legacy.bytes))
+        throw new Error("The stock file kept for another chip could not be moved to its own place. Nothing was kept for this chip.");
+    }
     const inPc = keep(wchKey(rec.uid), rec, f.bytes);
-    try { localStorage.removeItem(KEY.wch); } catch { /* old one-slot copy */ }
+    if (inPc && (!legacy?.uid || legacy.uid === rec.uid || read(wchKey(legacy.uid)))) {
+      try { localStorage.removeItem(KEY.wch); } catch { /* old one-slot copy */ }
+    }
     const name = `wch-${W.look.chip.name}-${rec.uid}-stock-${sha.slice(0, 8)}.bin`;
     const where = await saveFile(name, f.bytes);
     kept({ where, inProgram: inPc, desktop: !!desktop(), name });
@@ -266,22 +274,22 @@ export function createOpenCaseUI(ctx = {}) {
   }
   const isHpm = (x) => HPM_FILTERS.some((f) => f.vendorId === x.vendorId && f.productId === x.productId);
   async function hpmKeptCopy(isp) {
-    const tried = new Set();
-    const tryOne = async (rec) => {
-      if (!rec?.bytes || tried.has(rec.sha256 || rec.name)) return null;
-      tried.add(rec.sha256 || rec.name);
-      if (rec.sha256 && (await sha256(rec.bytes)) !== rec.sha256) return null;
-      try { return await hpmCheckCopy(isp, rec.bytes); } catch { return null; }
-    };
-    let found = await tryOne(read(KEY.hpm));
-    if (found) return found;
+    // While Soul is on, the chip check cannot tell two keyboards with the same
+    // flash set-up block apart. Use a kept copy only when exactly one is kept
+    // and that one still matches its check number and this chip.
+    const recs = [];
+    const add = (rec) => { if (rec?.bytes && !recs.some((x) => x.sha256 && rec.sha256 && x.sha256 === rec.sha256)) recs.push(rec); };
+    add(read(KEY.hpm));
     let shas = [];
     try { shas = JSON.parse(localStorage.getItem(HPM_SHAS) || "[]"); } catch { /* none */ }
-    for (const sha of shas.slice().reverse()) {
-      found = await tryOne(read(`${KEY.hpm}-${sha}`));
-      if (found) return found;
+    for (const sha of shas) add(read(`${KEY.hpm}-${sha}`));
+    if (recs.length !== 1) {
+      if (recs.length > 1) throw new Error("More than one saved copy is kept. Pick the file that was read from this keyboard. Nothing was written.");
+      return null;
     }
-    return null;
+    const rec = recs[0];
+    if (rec.sha256 && (await sha256(rec.bytes)) !== rec.sha256) return null;
+    return hpmCheckCopy(isp, rec.bytes);
   }
   async function hpmBack() {
     oneKeyboard((await navigator.hid.getDevices()).filter(isHpm), "in recovery mode");
@@ -289,7 +297,11 @@ export function createOpenCaseUI(ctx = {}) {
     // Same session or later: the copy has to be this chip's, not another keyboard's
     let copy = H.backup?.ok ? await hpmCheckCopy(isp, H.backup.flash) : null;
     if (!copy) {
-      copy = await hpmKeptCopy(isp);
+      try { copy = await hpmKeptCopy(isp); }
+      catch (e) {
+        if (!/More than one saved copy is kept/.test(e.message)) throw e;
+        say("hpm", e.message);
+      }
       if (!copy) {
         let last = null;
         try { last = localStorage.getItem(HPM_FILE); } catch { /* none */ }
@@ -345,7 +357,7 @@ export function createOpenCaseUI(ctx = {}) {
   async function oneProbe() {
     const usb = navigator.usb?.getDevices ? (await navigator.usb.getDevices()).filter((d) => PROBE_USB.some((p) => p.vendorId === d.vendorId && p.productId === d.productId)) : [];
     const hid = navigator.hid?.getDevices ? (await navigator.hid.getDevices()).filter((d) => /CMSIS-DAP/i.test(d.productName || "") || PROBE_USB.some((p) => p.vendorId === d.vendorId && p.productId === d.productId)) : [];
-    if (usb.length + hid.length > 1) throw new Error("Two debug probes are connected. Unplug the other one, so it is clear which keyboard is meant. Nothing was written.");
+    if (twoProbes(usb, hid)) throw new Error("Two debug probes are connected. Unplug the other one, so it is clear which keyboard is meant. Nothing was written.");
   }
   async function m480Save() {
     await oneProbe();
@@ -371,7 +383,10 @@ export function createOpenCaseUI(ctx = {}) {
   async function m480Back() {
     await oneProbe();
     let copy = m480Kept();
-    if (copy?.sha256 && (await sha256(copy.bytes)) !== copy.sha256) throw new Error("The copy kept in this program does not match its check number. Pick the saved file instead. Nothing was written.");
+    if (copy?.sha256 && (await sha256(copy.bytes)) !== copy.sha256) {
+      say("m480", "The copy kept in this program does not match its check number. Pick the saved file instead.");
+      copy = null;
+    }
     if (!copy) {
       const f = await pickFile();
       if (!f) return;

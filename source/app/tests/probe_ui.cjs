@@ -71,8 +71,10 @@ const mock = () => {
   ok(await p.isDisabled("#probeinstall"), "Install is locked until the chip is saved");
   ok(await p.isDisabled("#proberestore"), "nothing to put back yet");
   await (await p.$("#probebox")).screenshot({ path: "/tmp/ui-probe-identified.png" });
+  await p.evaluate(() => { const d = window.__dev; navigator.hid.getDevices = async () => [d]; });
   await p.click("#probesave");
-  await waitStatus(p, /Saved the whole chip/);
+  await waitStatus(p, /Saved the whole chip|Two debug probes/);
+  ok(!/Two debug probes/.test(await status(p)), "the same probe listed by WebUSB and WebHID is still one probe");
   const saved = await p.evaluate(() => ({ n: window.__saved.length, name: window.__saved[0]?.name, kind: window.__saved[0]?.kind, same: window.__saved[0]?.bytes.every((v, i) => v === window.__stock[i]) && window.__saved[0].bytes.length === window.__stock.length }));
   ok(saved.n === 1 && saved.kind === "stock" && saved.same && /^probe-stf4-0033002E3138510B37363834-1024KB-/.test(saved.name), `whole chip saved byte for byte to stock-backup as ${saved.name}`);
   ok(/read twice and matched/.test(await status(p)) && /MadLions V1 layout/.test(await status(p)), "status: read twice and matched, MadLions V1 layout");

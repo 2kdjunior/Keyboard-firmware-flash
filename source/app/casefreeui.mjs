@@ -351,11 +351,11 @@ export function createCaseFreeUI(ctx) {
     status(`Start-up test: ${v.text}${saved_} Put the stock firmware back with the button.`, "bad");
   }
 
-  async function ml2PutBack(k, pid, image, version) {
-    const stock = saved(VENDOR.madlions, pid);
-    if (stock?.sha && (await sha256hex(stock.bytes)) !== stock.sha)
-      throw new Error("The saved stock firmware does not match its check number. Save it again. Nothing was written.");
-    if (!confirm(`Put the stock MadLions firmware ${version || ""} back on the keyboard?`)) return;
+  async function ml2PutBack(k, pid) {
+    const stock = await savedOk(VENDOR.madlions, pid);
+    if (!stock) throw new Error("The saved stock firmware is missing from this program. Save it again. Nothing was written.");
+    const image = parseStockV2(stock.bytes, pid).image;
+    if (!confirm(`Put the stock MadLions firmware ${stock.version || ""} back on the keyboard?`)) return;
     const title = "Putting the stock firmware back";
     ctx.flashShow(true, title, 0, "Switching the keyboard to update mode");
     const { back, log } = await ml2Write(pid, image, title, { onUpdater: (up) => noteSoulMode(up.productId, false) });
@@ -715,9 +715,9 @@ export function createCaseFreeUI(ctx) {
         const fromSoul = soulModes().includes(k.productId);
         if (fromSoul) A.push([`Install Soul AT32 ${FIRMWARE_CASEFREE[VENDOR.madlions].version}`, run(() => soulUpdate(null, VENDOR.madlions, k))]);
         else if (stock) A.push(["Install Soul AT32 (no case opening)", run(() => ml2Install(k))]);
-        if (stock) A.push([`Put the stock firmware ${stock.version || ""} back`, run(() => ml2PutBack(k, pid, parseStockV2(stock.bytes, pid).image, stock.version))]);
+        if (stock) A.push([`Put the stock firmware ${stock.version || ""} back`, run(() => ml2PutBack(k, pid))]);
         if (stock) A.push(["Start-up test (why Soul goes back to update mode)", run(() => ml2Test(k))]);
-        A.push(["Install a stock firmware file…", run(async () => { const b = await pick(); if (b) { const s = parseStockV2(b, pid); await keep(VENDOR.madlions, pid, b, { version: s.version, from: "chosen file" }); await ml2PutBack(k, pid, s.image, s.version); } })]);
+        A.push(["Install a stock firmware file…", run(async () => { const b = await pick(); if (b) { const s = parseStockV2(b, pid); await keep(VENDOR.madlions, pid, b, { version: s.version, from: "chosen file" }); await ml2PutBack(k, pid); } })]);
         return { state: fromSoul ? "It is in MadLions' update mode, and Soul ran on it before. Install Soul AT32 puts the newest one straight on; no stock firmware needed." : "It is in MadLions' update mode, waiting for a firmware file.", actions: A };
       }
       if (!stock && noStock.has(pid)) {

@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import { fakeProbe, fakeChip, fakeDap } from "../fake_probe.mjs";
 import { ProbeSession } from "../probe/probe.mjs";
-import { HidTransport } from "../probe/transport.mjs";
+import { HidTransport, twoProbes } from "../probe/transport.mjs";
 import { Dap } from "../probe/dap.mjs";
 import { Adi } from "../probe/adi.mjs";
 import { createGuard, LOST_SENTENCE } from "../probe/guard.mjs";
@@ -292,6 +292,20 @@ for (const name of ["rdp1", "rdp2-visible", "clone"]) {
   fire(0xbb);
   const got = await second;
   ok(got[0] === 0xbb, "HID: the late reply from the timed-out command is dropped; the next command keeps its own answer");
+  const silent = t.xfer(Uint8Array.of(3)).then(() => "ok", (e) => e.message);
+  await new Promise((r) => setTimeout(r, 60));
+  ok(/did not answer/.test(await silent), "HID: a second silent command times out");
+  const third = t.xfer(Uint8Array.of(4));
+  await new Promise((r) => setTimeout(r, 60));
+  fire(0xcc);
+  ok((await third)[0] === 0xcc, "HID: after a timeout with no late reply, the next command keeps its own answer");
+}
+{
+  const probe = (serial) => ({ vendorId: 0x2e8a, productId: 0x000c, serialNumber: serial });
+  ok(!twoProbes([probe("A")], [probe("A")]), "one probe listed by both WebUSB and WebHID is one probe");
+  ok(twoProbes([probe("A"), probe("B")], []), "two WebUSB probes are two");
+  ok(twoProbes([probe("A")], [probe("B")]), "a WebUSB probe and a different WebHID probe are two");
+  ok(!twoProbes([probe("")], []), "one WebUSB probe is one");
 }
 
 console.log(fails ? `${fails} FAILED` : "all probe checks passed");
