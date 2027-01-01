@@ -168,16 +168,24 @@ function parseHex(text) {
   let upper = 0;
   const parts = [];
   for (const line of text.split(/\r?\n/)) {
-    if (!line.startsWith(":")) continue;
-    const m = line.slice(1).trim().match(/../g);
-    if (!m) continue;
-    const b = m.map((h) => parseInt(h, 16));
-    if (b.some((x) => Number.isNaN(x))) continue;
+    const t = line.trim();
+    if (!t.startsWith(":")) continue;
+    const hex = t.slice(1);
+    // A damaged record is not skipped: one bad length or checksum means the
+    // file is not a usable Intel HEX, the same refusal as fwcheck.mjs
+    if (!hex.length || hex.length % 2 || /[^0-9A-Fa-f]/.test(hex)) return null;
+    const b = hex.match(/../g).map((h) => parseInt(h, 16));
+    if (b.length < 5) return null;
     const len = b[0], addr = (b[1] << 8) | b[2], type = b[3];
-    if (b.length !== len + 5 || ((b.reduce((s, x) => s + x, 0) & 255) !== 0)) continue;
+    if (b.length !== len + 5) return null;
+    let sum = 0;
+    for (const x of b) sum = (sum + x) & 255;
+    if (sum !== 0) return null;
     if (type === 0) parts.push([upper + addr, b.slice(4, 4 + len)]);
-    else if (type === 4 && len === 2) upper = ((b[4] << 8) | b[5]) * 0x10000;
-    else if (type === 2 && len === 2) upper = ((b[4] << 8) | b[5]) * 16;
+    else if (type === 4 || type === 2) {
+      if (len !== 2) return null;
+      upper = ((b[4] << 8) | b[5]) * (type === 4 ? 0x10000 : 16);
+    }
   }
   return assemble(parts);
 }

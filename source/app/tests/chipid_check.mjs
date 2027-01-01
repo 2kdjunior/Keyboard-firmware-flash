@@ -328,7 +328,7 @@ real("/tmp/armids-dl/8/repo/webui/public/win68he-0.9.0.bin", (r) => r.vendor ===
     return new TextEncoder().encode(":" + [...rec, sum].map((x) => x.toString(16).toUpperCase().padStart(2, "0")).join("") + "\n:00000001FF\n");
   })();
   ok(fingerprint(good).wrapper === "Intel HEX", "a HEX file with a matching checksum still unwraps");
-  ok(fingerprint(bad).wrapper !== "Intel HEX" || fingerprint(bad).arch === "unknown" || !fingerprint(bad).base, "a HEX record with a wrong checksum is not taken as the program");
+  ok(fingerprint(bad, { name: "fw.hex" }).wrapper !== "Intel HEX", "a HEX record with a wrong checksum is not taken as the program");
 }
 
 console.log(fails ? `${fails} FAILED` : "all ok");
