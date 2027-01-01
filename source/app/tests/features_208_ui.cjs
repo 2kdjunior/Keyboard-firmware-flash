@@ -118,6 +118,14 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok(!(await page.$("#gppanel")), "Close closes it too");
   await game(page, "valorant");
   ok(!/\blegal\b|undetectable/.test(all), "never says legal or undetectable");
+  await page.focus("#ap"); await page.keyboard.press("ArrowRight");
+  await page.waitForFunction(() => document.querySelector("#savebar").classList.contains("dirty"));
+  await page.click('[data-gp="valorant"]');
+  await statusIs(page, /Save or discard the Actuation change first/);
+  ok(await page.evaluate(() => document.querySelector("#savebar").classList.contains("dirty")), "a game setup waits: the Actuation change is still there");
+  await page.click("#discard");
+  await page.waitForFunction(() => !document.querySelector("#savebar").classList.contains("dirty"));
+  await game(page, "valorant");
   await page.click('[data-gp="valorant"]');
   await statusIs(page, /Valorant setup on profile 1: .*Lowest point mode on.*neighbour guard on\.$/);
   let onnow = await onNow(page);

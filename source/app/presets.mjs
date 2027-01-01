@@ -12,6 +12,9 @@ import { GAMES, RULES_NOTE, gameById } from "./games.mjs";
 import { esc } from "./ui208.mjs";
 import { stopped, goneWords } from "./undo.mjs";
 
+// An Actuation change that is not saved yet stays on the sliders after a read-back
+const unsaved = () => !!globalThis.document?.getElementById?.("savebar")?.classList?.contains("dirty");
+
 export function createPresets(ctx) {
   const { $ } = ctx;
   const box = $("gamepresets");
@@ -63,6 +66,7 @@ export function createPresets(ctx) {
 
   async function apply(g) {
     if (!ctx.kb || !g) return;
+    if (unsaved()) return ctx.status("Save or discard the Actuation change first.", "bad");
     const s = g.setup, p = ctx.profile, kb = ctx.kb;
     try {
       const undo = await ctx.undoAll.begin("game", g.name);

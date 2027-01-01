@@ -72,7 +72,10 @@ export function createSocdUi(ctx) {
     timer = setTimeout(async () => {
       try {
         const p = pair(), l = p && await ctx.kb.live(), now = pair();
-        if (l && now && now.join() === p.join()) show(p, p.map((k) => l[k]));
+        if (l && now && now.join() === p.join()) {
+          const keys = p.map((k) => l[k]);
+          if (keys[0] && keys[1]) show(p, keys);
+        }
       } catch { timer = null; return; }   // unplugged: the page says so itself
       timer = null; run();
     }, 25);

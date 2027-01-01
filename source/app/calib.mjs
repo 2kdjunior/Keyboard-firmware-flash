@@ -242,6 +242,9 @@ export function createCalib(ctx) {
 
   async function use(mode) {
     if (!result || !ctx.kb) return;
+    // A read-back keeps an unsaved Actuation change on the sliders, so these points would not show
+    if (globalThis.document?.getElementById?.("savebar")?.classList?.contains("dirty"))
+      return ctx.status("Save or discard the Actuation change first.", "bad");
     const p = ctx.profile, before = ctx.act;
     const ks = result.keys;
     const acts = ctx.act.map((a, k) => {
@@ -298,8 +301,8 @@ export function createCalib(ctx) {
   }
 
   return {
-    // On the result, in words, for the report; busy: keys are being pressed for the check
-    get verdict() { return verdict(); }, get result() { return result; }, get busy() { return state === "press"; },
+    // On the result, in words, for the report; busy: hands off, or keys being pressed
+    get verdict() { return verdict(); }, get result() { return result; }, get busy() { return state === "still" || state === "press"; },
     page(name) { if (name === "check") picture(); else if (/still|press/.test(state)) cancel("stopped: you left the page"); },
     connect() { run++; state = "idle"; result = null; render(); },
     refresh() { if (state === "idle" || state === "result") render(); },

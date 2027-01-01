@@ -61,7 +61,8 @@ export function createTravelGraph(ctx) {
     const keys = keysShown();
     shown = keys.join();
     const new208 = ctx.v208;
-    box.innerHTML = `<p class="note tg-hint">How deep each key goes, and where it fires. Click up to ${MAX_KEYS} keys on the picture to see those.</p>
+    const extra = [...ctx.sel].filter((k) => k < ctx.N).length - keys.length;
+    box.innerHTML = `<p class="note tg-hint">How deep each key goes, and where it fires. Click up to ${MAX_KEYS} keys on the picture to see those.${extra > 0 ? ` Showing ${keys.length} of ${keys.length + extra} picked keys.` : ""}</p>
       <div class="row" style="margin:0"><span class="seg" id="tgzoom" role="group" aria-label="How much of the key to show"><button data-tgz="full" aria-pressed="${zoom === "full"}">Whole key</button><button data-tgz="top" aria-pressed="${zoom === "top"}">Top 1 mm</button></span>
         <span class="tg-legend"><span><i style="background:var(--ok, #5fd08a)"></i>fast press / on purpose</span><span><i style="background:var(--warn, #f1c466)"></i>slow press / fires</span>
         <span><s style="background:#8b93a5;border-radius:50%"></s>brush</span><span><s style="background:var(--warn, #f1c466);clip-path:polygon(50% 0,100% 100%,0 100%)"></s>near miss</span>

@@ -49,6 +49,18 @@ ok(mmText(snap(77, 0.1, 4000), 4000) === "1.20" && snap(77, 0, 4000) === 77, "dr
 ok(mmText(nudge(toUnits(1.2, 4000), 1, 0.1, 4000), 4000) === "1.30" && mmText(nudge(116, -1, 0.1, 4000), 4000) === "1.80", "arrow keys go to the next round number");
 ok(readNumber("1,25 mm") === 1.25 && readNumber(".3") === 0.3 && readNumber("abc") === null && readNumber("") === null, "typed numbers: comma, no zero, nonsense");
 ok(speedText(6, 4000) === "94 mm/s", "speed in mm a second");
+{
+  const { editNumbers } = await import("../tune.mjs");
+  const label = { textContent: "Fires at" };
+  const slider = { min: 4, max: 250, value: 116, dataset: {}, labels: [label], addEventListener() {}, dispatchEvent() {} };
+  const val = { textContent: "1.82 mm", classList: { add() {} }, tabIndex: 0, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener() {}, querySelector: () => null, title: "" };
+  const hadDoc = globalThis.document, hadObs = globalThis.MutationObserver;
+  globalThis.document = { createElement: () => ({}) };
+  globalThis.MutationObserver = class { observe() {} };
+  editNumbers([{ slider, val }], { travelUm: () => 4000, stepMm: () => 0.1 });
+  ok(val.attrs["aria-label"] === "Fires at, 1.82 mm" && val.attrs.role === "button", "the number button is named by the field and the value: " + val.attrs["aria-label"]);
+  globalThis.document = hadDoc; globalThis.MutationObserver = hadObs;
+}
 
 // ---- One undo that puts everything back
 {
@@ -87,6 +99,16 @@ ok(speedText(6, 4000) === "94 mm/s", "speed in mm a second");
   await u.begin("cost", "this change"); await kb.setActuations(0, 30, [{ point: 20, rtDown: 5, rtUp: 9, continuous: true }]); u.done();
   await u.undo("cost"); ok(await state() === second, "undone once: the setup before it");
   await u.undo("quick"); ok(await state() === first && !u.of("quick"), "undone twice: how it all began");
+}
+// The page could not read the keyboard again: Undo is still there
+{
+  const kb = new Keyboard(fakeKeyboard()), ctx = { kb, kbId: "a", profile: 0, gameKeys: true, v208: true }, u = createUndo(ctx);
+  await u.begin("quick", "Typing"); await kb.setActuations(0, 0, [...Array(68)].map(() => ({ point: 96, rtDown: 0, rtUp: 0, continuous: false }))); u.done();
+  let n = 0;
+  try { await u.undo("quick", async () => { n++; throw new Error("The keyboard did not answer"); }); } catch { /* told */ }
+  ok(n === 1 && u.of("quick"), "reload failed: Undo is still there");
+  await u.undo("quick", async () => {});
+  ok(!u.of("quick") && (await kb.actuations(0))[0].point !== 96, "pressed again: the keys go back and Undo is done");
 }
 // A write that did not take: Undo is not let go of
 {

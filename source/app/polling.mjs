@@ -141,7 +141,12 @@ export function createPolling(ctx) {
       return refresh();
     }
     ctx.setBusy(false);
-    await ctx.reconnect();
+    try { await ctx.reconnect(); }
+    catch (e) {
+      ctx.status(`The polling rate was saved, but the keyboard did not come back: ${e.message}`, "bad");
+      await refresh().catch(() => {});
+      return;
+    }
     if (rate === LANES_RATE && (await readLanes(ctx.getKb()))?.setting === 2)
       return ctx.status("Your PC didn't accept 16,000 Hz. The keyboard is back at 8,000 Hz.", "bad");
     ctx.status(`The keyboard is back at ${rate.toLocaleString("en-US")} Hz.`, "ok");

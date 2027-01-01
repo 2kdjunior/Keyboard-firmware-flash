@@ -35,13 +35,22 @@ export function createRecorder(names) {
 // The same steps, a fixed time apart
 export const evenly = (steps, ms = FAST_MS) => steps.map((s, i) => ({ ...s, ms: i < steps.length - 1 ? ms : 0 }));
 export const lengthMs = (steps) => steps.reduce((t, s) => t + s.ms, 0);
-// Take out a press and the release that belongs to it
+// Take out a press and the release that belongs to it. The wait those steps
+// held goes onto the step before, so the keys that stay keep their times.
 export function without(steps, i) {
   const s = steps[i];
+  if (!s) return steps.map((x) => ({ ...x }));
   let j = -1;
   if (s.down) j = steps.findIndex((x, n) => n > i && x.kc === s.kc && !x.down);
   else for (let n = i - 1; n >= 0; n--) if (steps[n].kc === s.kc && steps[n].down) { j = n; break; }
-  const out = steps.filter((_, n) => n !== i && n !== j);
+  const drop = new Set([i, j].filter((n) => n >= 0));
+  const out = [];
+  let carry = 0;
+  for (let n = 0; n < steps.length; n++) {
+    if (drop.has(n)) { carry += steps[n].ms; continue; }
+    if (out.length && carry) { out[out.length - 1] = { ...out[out.length - 1], ms: out[out.length - 1].ms + carry }; carry = 0; }
+    out.push({ ...steps[n] });
+  }
   if (out.length) out[out.length - 1] = { ...out[out.length - 1], ms: 0 };
   return out;
 }

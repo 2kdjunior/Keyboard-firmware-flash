@@ -7,7 +7,7 @@ import { createRecorder, evenly, without, readSteps, freeNodes, placeSteps, leng
 import { AK, NO_NODE, MACRO, encodeNode, decodeNode, encodeMacro, encodeTapDance, encodeTapHold, decodeAk } from "../protocol.mjs";
 import { paletteFor, PALETTE, changesOf, newPresses } from "../remap.mjs";
 import { socdNext, sayOut, DEEPER_KEEP } from "../socdui.mjs";
-import { keycodeOf, keycodeName } from "../keycode.mjs";
+import { keycodeOf, keycodeName, catchKeys, ESC_HOLD_MS } from "../keycode.mjs";
 import * as board from "../board.js";
 const BOARD = board.BOARD || board.default, kc = (n) => BOARD.keycodes.find(([x]) => x === "KC_" + n)[1];
 let fails = 0;
@@ -27,6 +27,7 @@ const st = r.stop(5100);
 ok(st.map((s) => (s.down ? "+" : "-") + s.kc + ":" + s.ms).join(" ") === `+${kc("LEFT_SHIFT")}:80 +${kc("H")}:70 -${kc("H")}:21 -${kc("LEFT_SHIFT")}:2000 +${kc("I")}:100 -${kc("I")}:0`,
   "recorded: presses, releases and times; a long pause cut to 2 s; the held key let go: " + st.map((s) => s.ms).join());
 ok(without(st, 1).length === 4 && without(st, 2).length === 4 && without(st, 1).every((s) => s.kc !== kc("H")), "take a key out: press and release go together");
+ok(lengthMs(without(st, 1)) === lengthMs(st) && without(st, 1)[0].ms === 80 + 70 + 21, "take a key out: the keys that stay keep their times (" + without(st, 1).map((s) => s.ms).join() + ")");
 ok(lengthMs(evenly(st)) === 60 && evenly(st).at(-1).ms === 0, "Fast: 12 ms a step");
 const full = createRecorder(BOARD.keycodes);
 let no = null, n = 0;
@@ -74,5 +75,35 @@ ok(sayOut({ down: [true, true], out: [false, false] }, ["A", "D"]) === "neither,
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8"), fp = html.match(/<select id="fpkc">(.*?)<\/select>/)[1];
 const opt = Object.fromEntries([...fp.matchAll(/value="(\d+)">(\w+)/g)].map((m) => [m[2], +m[1]]));
 ok(opt.Shift === kc("LEFT_SHIFT") && opt.Ctrl === kc("LEFT_CTRL") && opt.Alt === kc("LEFT_ALT") && opt.Space === kc("SPACE"), "Full press adds what it says: " + JSON.stringify(opt));
+
+// catchKeys: a short Esc is a key, a hold gives the keys back
+{
+  const L = {};
+  globalThis.window = {
+    addEventListener(t, f) { (L[t] ||= []).push(f); },
+    removeEventListener(t, f) { L[t] = (L[t] || []).filter((x) => x !== f); },
+  };
+  const fire = (t, ev) => (L[t] || []).slice().forEach((f) => f(ev));
+  const ev = (code, extra = {}) => ({ code, timeStamp: extra.t ?? 1, repeat: !!extra.repeat, preventDefault() {}, stopPropagation() {} });
+  const down = [], up = [];
+  let lost = 0;
+  const hadWin = globalThis.window;
+  const stop = catchKeys({ onDown: (c) => down.push(c), onUp: (c) => up.push(c), onLost: () => { lost++; } });
+  fire("keydown", ev("KeyA")); fire("keyup", ev("KeyA"));
+  ok(down.join() === "KeyA" && up.join() === "KeyA", "a letter is delivered");
+  fire("keydown", ev("Escape", { t: 10 })); fire("keyup", ev("Escape", { t: 40 }));
+  ok(down.join() === "KeyA,Escape" && up.join() === "KeyA,Escape" && lost === 0, "a short Esc is still a key");
+  fire("keydown", ev("Escape", { t: 45 })); fire("keydown", ev("KeyB", { t: 50 })); fire("keyup", ev("KeyB", { t: 55 })); fire("keyup", ev("Escape", { t: 60 }));
+  ok(down.join() === "KeyA,Escape,Escape,KeyB" && up.join() === "KeyA,Escape,KeyB,Escape" && lost === 0, "another key while Esc is down: Esc comes first");
+  fire("keydown", ev("Escape", { t: 70 }));
+  fire("keydown", ev("Escape", { t: 80, repeat: true }));
+  await new Promise((r) => setTimeout(r, ESC_HOLD_MS + 40));
+  fire("keyup", ev("Escape", { t: 70 + ESC_HOLD_MS + 40 }));
+  ok(lost === 1 && down.join() === "KeyA,Escape,Escape,KeyB" && up.join() === "KeyA,Escape,KeyB,Escape", "Esc held for a second stops, and is not a key");
+  stop();
+  ok(!(L.keydown || []).length, "stop: the keys go back to the window");
+  globalThis.window = hadWin;
+}
+
 console.log(fails ? `${fails} FAILED` : "all ok");
 process.exit(fails ? 1 : 0);

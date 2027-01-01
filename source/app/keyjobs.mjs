@@ -51,7 +51,7 @@ export function createKeyJobs(ctx) {
   const box = $("jobbox");
   // form: { layer, key, kind, tap, hold, kc, term, other, dbl, dtap, dhold, steps, fast }
   let aks = [], raw = null, form = null, ready = false, playsOut = 0, rec = null, uncatch = null;
-  const kcOpts = (sel) => ctx.kcList().map(([v, n]) => `<option value="${v}"${v === sel ? " selected" : ""}>${esc(n)}</option>`).join("");
+  const kcOpts = (sel) => ctx.kcList().map(([v, n]) => `<option value="${v}"${v === sel ? " selected" : ""}>${esc(v === 0 ? "nothing" : n)}</option>`).join("");
   const kcText = (c) => ctx.label(c) || (c === 42 ? "Space" : c === 0 ? "nothing" : ctx.kcList().find(([v]) => v === c)?.[1] || `code ${c}`);
   const where = (layer, key) => `${ctx.keyName(key)}${layer ? ` (${LAYER_NAMES[layer] || "layer " + layer})` : ""}`;
   const movement = () => new Set((ctx.BOARD.pairs || []).flat());
@@ -167,8 +167,8 @@ export function createKeyJobs(ctx) {
   // The macro part of the form: Record, what was typed, whose times
   function macroForm(f) {
     const st = f.fast ? evenly(f.steps) : f.steps;
-    return `<div class="row"><button id="jobrec" class="${rec ? "danger" : ""}" aria-pressed="${!!rec}">${rec ? "Stop" : f.steps.length ? "Record again" : "Record"}</button>
-        <span class="note" id="jobrecnote">${rec ? "Type now. Everything you press is recorded, nothing else happens." : f.steps.length ? `${f.steps.filter((x) => x.down).length} presses, ${(lengthMs(st) / 1000).toFixed(2)} s` : "Press it, then type what the key should play."}</span></div>
+    return `<div class="row"><button id="jobrec" class="${rec ? "danger" : ""}" aria-pressed="${!!rec}" title="${rec ? "Hold Esc for a second to stop" : ""}">${rec ? "Stop" : f.steps.length ? "Record again" : "Record"}</button>
+        <span class="note" id="jobrecnote">${rec ? "Type now. Everything you press is recorded, nothing else happens. Hold Esc for a second to stop." : f.steps.length ? `${f.steps.filter((x) => x.down).length} presses, ${(lengthMs(st) / 1000).toFixed(2)} s` : "Press it, then type what the key should play."}</span></div>
       ${st.length ? `<div class="jobsteps" id="jobsteps">${st.map((x, i) => `<button class="small" data-jstep="${i}" ${rec ? "disabled" : ""} title="Take ${esc(kcText(x.kc))} out">${x.down ? "↓" : "↑"} ${esc(kcText(x.kc))}</button>${i < st.length - 1 ? `<small>${x.ms}</small>` : ""}`).join("")}</div>
       ${rec ? "" : `<div class="row"><label>Speed</label><span class="seg" role="group" aria-label="Speed"><button data-jfast="0" aria-pressed="${!f.fast}">As I typed it</button><button data-jfast="1" aria-pressed="${f.fast}">Fast</button></span><span class="note">Small numbers: ms until the next step.</span></div>`}` : ""}
       <p class="note jobwarn" id="jobgames">Nearly every game bans macros. Keep this for typing and work.</p>
@@ -205,13 +205,16 @@ export function createKeyJobs(ctx) {
     if ($("jobkc")) form.kc = +$("jobkc").value;
   }
 
-  // Put step lists on free macro nodes; answers their heads, or null (said why)
+  // Put step lists on free macro nodes; answers their heads, or null (said why).
+  // Other keys keep their steps. This key's old steps stay until the new ones
+  // are on the keyboard, unless there is not enough room without them.
   async function writeSteps(lists, slot) {
-    const all = await ctx.kb.macros(ctx.profile), free = freeNodes(aks, all, slot);
-    if (lists.reduce((t, l) => t + l.length, 0) > free.length) { ctx.status(`Not enough room: ${free.length} of ${STEPS_MAX} macro steps are free on this profile. Take a macro off first.`, "bad"); return null; }
-    // the key stops using its old steps before they change
-    if (aks[slot][2] !== AK.NONE) await ctx.kb.setAdvancedKey(ctx.profile, slot, new Uint8Array(AK_SIZE));
-    const heads = [];
+    const all = await ctx.kb.macros(ctx.profile), need = lists.reduce((t, l) => t + l.length, 0);
+    const spare = freeNodes(aks, all), own = freeNodes(aks, all, slot);
+    if (need > own.length) { ctx.status(`Not enough room: ${own.length} of ${STEPS_MAX} macro steps are free on this profile. Take a macro off first.`, "bad"); return null; }
+    const reuse = need > spare.length;
+    if (reuse && aks[slot][2] !== AK.NONE) await ctx.kb.setAdvancedKey(ctx.profile, slot, new Uint8Array(AK_SIZE));
+    const free = reuse ? own : spare, heads = [];
     for (const l of lists) {
       const p = placeSteps(l, free.splice(0, l.length));
       for (const [first, bytes] of p.writes) await ctx.kb.setMacros(ctx.profile, Uint8Array.from(bytes), first);
@@ -224,10 +227,14 @@ export function createKeyJobs(ctx) {
     const f = form;
     if (f.kind === "mc" && !f.steps.length) return ctx.status("Nothing recorded yet. Press Record and type.", "bad");
     if (f.kind === "dt" && !f.dbl) return ctx.status("Pick what the double tap should send.", "bad");
+    let snapAk = null, snapMacros = null, slot = -1, wrote = false;
     try {
       await read();
       const s = slotFor(aks, f.layer, f.key);
       if (s.why) { openForm(f.layer, f.key); return; }
+      slot = s.slot;
+      snapAk = Uint8Array.from(aks[s.slot]);
+      if (f.kind === "mc" || f.kind === "dt") snapMacros = await ctx.kb.macros(ctx.profile);
       const where1 = where(f.layer, f.key);
       let b, said;
       if (f.kind === "mc") {
@@ -243,11 +250,19 @@ export function createKeyJobs(ctx) {
         ? encodeTapHold({ layer: f.layer, key: f.key, tap: f.tap, hold: f.hold, termMs: f.term, holdOnOther: f.other })
         : encodeToggle({ layer: f.layer, key: f.key, keycode: f.kc, termMs: f.term });
       await ctx.kb.setAdvancedKey(ctx.profile, s.slot, b);
+      wrote = true;
       form = null;
       await ctx.loadProfile();
       ctx.status(said || (f.kind === "th" ? `${where(f.layer, f.key)}: tap for ${kcText(f.tap)}, hold for ${kcText(f.hold)} (profile ${ctx.profile + 1}).`
         : `${where(f.layer, f.key)}: a tap keeps ${kcText(f.kc)} down until the next tap (profile ${ctx.profile + 1}).`), "ok");
-    } catch (e) { ctx.status(e.message, "bad"); }
+    } catch (e) {
+      // A read-back that failed must not undo a job that is already on the keyboard
+      if (!wrote) {
+        if (snapMacros) await ctx.kb.setMacros(ctx.profile, snapMacros).catch(() => {});
+        if (snapAk && slot >= 0) await ctx.kb.setAdvancedKey(ctx.profile, slot, snapAk).catch(() => {});
+      }
+      ctx.status(e.message, "bad");
+    }
   }
   async function remove(slot) {
     const a = decodeAk(aks[slot]);
