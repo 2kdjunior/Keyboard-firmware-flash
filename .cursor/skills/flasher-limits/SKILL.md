@@ -35,7 +35,10 @@ Do not require a stock firmware backup on every board. The product already docum
 
 - **Wooting and NuPhy:** their firmware cannot be saved. The way back is the maker's own updater. The owner ticks that they know this.
 - **Settings-only boards:** nothing is installed. There is **Undo**, not a stock firmware write.
-- **RongYuan with no stock file found:** Soul HE can still install after it asks twice. There is **no way back**. Do not invent a copy the product does not have.
+- **RongYuan:** follow `ryVerdict` in `source/app/casefree.mjs` and the card in `source/app/casefreeui.mjs`. Do not treat every missing-file RongYuan board as a no-way-back install.
+  - On RongYuan's own USB ID (`3151`), if no stock copy is saved, the product may offer **Install Soul AT32 with no way back…** after the owner agrees. That is the only no-way-back case-shut install. The open-case path still saves the whole chip first.
+  - On a brand's own USB ID (`ryCheck` boards such as MonsGeek/Akko `38EE`, Attack Shark `39AB`, VKMS, Hator, Cherry, MSI, VGN), a missing stock file does **not** allow that no-way-back install. Case-shut install stops until a **whole** stock copy is saved. That copy is the way back and also names the update mode. Without it, the product offers open the case once, and the whole chip is saved first.
+  - A program-only stock file is not a whole copy on a brand's own USB ID.
 
 Where the product does require a copy, do not skip it, swap copies between keyboards, or weaken a refuse-on-mismatch check.
 
