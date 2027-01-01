@@ -692,7 +692,7 @@
     "pins_verified": false,
     "at32_universal": true,
     "ldscript": "ch32v30x-soul.ld",
-    "size_opt": ["soul_finder", "soul_wiring", "commands", "eeconfig", "migration", "wear_leveling", "soul_events", "soul_live", "xinput", "usb_descriptors", "crc32", "usbd_control", "startup", "flash", "advanced_keys", "deferred_actions", "usbd", "tusb*", "board", "keycodes"],
+    "size_opt": ["soul_finder", "soul_wiring", "commands", "eeconfig", "migration", "wear_leveling", "soul_events", "soul_live", "xinput", "usb_descriptors", "crc32", "usbd_control", "startup", "flash", "advanced_keys", "deferred_actions", "usbd", "tusb*", "board", "keycodes", "soul_plus", "layout", "hid", "hid_device", "soul_floor"],
     "size_flags": {"-msave-restore": ["soul_finder", "eeconfig", "usb_descriptors", "crc32", "flash", "usbd_control"]},
     "ch32v": {
       "app_origin": "0x5000",

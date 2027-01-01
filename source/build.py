@@ -126,6 +126,24 @@ def make_key_variant(base: str, n: int) -> str:
     return name
 
 
+def stm32_device_include(cdev: Path) -> Path:
+    """CMSIS device headers with FLASH_SIZE renamed, so Soul's -DFLASH_SIZE stays."""
+    src = cdev / "Include"
+    stamp = hashlib.sha256()
+    files = sorted(src.glob("*.h"))
+    for p in files:
+        stamp.update(p.name.encode())
+        stamp.update(p.read_bytes())
+    dest = ROOT / "build" / "shared" / ("cmsis-f4-" + stamp.hexdigest()[:16])
+    marker = dest / "stm32f405xx.h"
+    if not marker.exists():
+        dest.mkdir(parents=True, exist_ok=True)
+        for p in files:
+            text = p.read_text()
+            (dest / p.name).write_text(text.replace("#define FLASH_SIZE ", "#define STM32_CMSIS_FLASH_SIZE "))
+    return dest
+
+
 def limit_flash(flags: list[str], size: int, kb_json: dict) -> list[str]:
     """Lay the build out for a smaller chip than the driver's (soul-at32 runs
     on 128 KB and 256 KB AT32F405 parts): flash size, sector count and the
@@ -732,16 +750,44 @@ def main() -> None:
         if not (shared / "stm32f4xx_hal_conf.h").exists():
             (conf / "stm32f4xx_hal_conf.h").write_bytes(hal_conf)
             os.replace(conf / "stm32f4xx_hal_conf.h", shared / "stm32f4xx_hal_conf.h")
-        inc += [f"-I{shared}", f"-I{hal / 'Inc'}", f"-I{cdev / 'Include'}", f"-I{deps / 'cmsis-core' / 'CMSIS' / 'Core' / 'Include'}"]
+        # CMSIS v2.6.12 defines FLASH_SIZE from the chip register. Soul already
+        # passes -DFLASH_SIZE as the part's flash length, and -Werror stops
+        # the build. A copy of the device headers renames only that macro.
+        cmsis_inc = stm32_device_include(cdev)
+        inc += [f"-I{shared}", f"-I{hal / 'Inc'}", f"-I{cmsis_inc}", f"-I{cdev / 'Include'}", f"-I{deps / 'cmsis-core' / 'CMSIS' / 'Core' / 'Include'}"]
         defs = [f"-D{dev}", "-DUSE_HAL_DRIVER", f"-DF_CPU={f_cpu}L"]
         sdk_srcs += [p for p in sorted((hal / "Src").glob("*.c")) if "template" not in p.name]
-        # The template forces VECT_TAB_OFFSET to 0, which would leave the
+        # Older templates force VECT_TAB_OFFSET to 0, which would leave the
         # vector table on the vendor bootloader's (caught by the emulator
         # check). Use a copy that takes the offset from the build flags.
+        # CMSIS v2.6.12 already guards that define; SystemInit still has to
+        # honour USER_VECT_TAB_ADDRESS from make.py, and must not force VTOR
+        # back to FLASH_BASE when that define is off (older templates left
+        # VTOR alone).
         sysfile = (cdev / "Source" / "Templates" / "system_stm32f4xx.c").read_text()
         forced = "#define VECT_TAB_OFFSET         0x00000000U"
-        assert sysfile.count(forced) == 2, "system_stm32f4xx.c changed"
-        sysfile = sysfile.replace(forced, "#ifndef VECT_TAB_OFFSET\n" + forced + "\n#endif")
+        n_forced = sysfile.count(forced)
+        already = "#if !defined(VECT_TAB_OFFSET)" in sysfile
+        if n_forced == 2 and not already:
+            sysfile = sysfile.replace(forced, "#ifndef VECT_TAB_OFFSET\n" + forced + "\n#endif")
+        elif n_forced == 1 and already:
+            pass
+        else:
+            raise SystemExit("system_stm32f4xx.c changed")
+        fresh = (
+            "#else\n"
+            "  SCB->VTOR = FLASH_BASE; /* Default Vector Table Location at the base address of Internal Flash */\n"
+            "#endif /* USER_VECT_TAB_ADDRESS */"
+        )
+        old_vtor = "#endif /* USER_VECT_TAB_ADDRESS */"
+        if fresh in sysfile:
+            sysfile = sysfile.replace(
+                fresh,
+                "#endif /* USER_VECT_TAB_ADDRESS */",
+                1,
+            )
+        elif sysfile.count(old_vtor) < 1:
+            raise SystemExit("system_stm32f4xx.c changed")
         (conf / "system_stm32f4xx.c").write_text(sysfile)
         sdk_srcs += [conf / "system_stm32f4xx.c"]
         asm += [cdev / "Source" / "Templates" / "gcc" / startup]

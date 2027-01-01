@@ -851,7 +851,7 @@
     },
     "pins_verified": false,
     "at32_universal": true,
-    "size_opt": ["soul_finder", "commands", "eeconfig", "rgb", "soul_lanes", "at32f402_405_spi", "at32f402_405_adc", "at32f402_405_dma", "at32f402_405_gpio", "at32f402_405_crm", "at32f402_405_flash", "at32f402_405_ertc", "at32f402_405_tmr", "at32f402_405_can", "at32f402_405_i2c", "at32f402_405_usart", "at32f402_405_acc", "at32f402_405_crc", "system_at32f402_405", "soul_any*", "soul_vendor_hw", "soul_wiring", "soul_rescue", "usb_descriptors", "migration", "xinput", "board", "usbd_control", "soul_board", "at32f402_405_usb", "wear_leveling", "crc32", "soul_events", "soul_live", "soul_light", "keycodes", "flash"],
+    "size_opt": ["soul_finder", "commands", "eeconfig", "rgb", "soul_lanes", "at32f402_405_spi", "at32f402_405_adc", "at32f402_405_dma", "at32f402_405_gpio", "at32f402_405_crm", "at32f402_405_flash", "at32f402_405_ertc", "at32f402_405_tmr", "at32f402_405_can", "at32f402_405_i2c", "at32f402_405_usart", "at32f402_405_acc", "at32f402_405_crc", "system_at32f402_405", "soul_any*", "soul_vendor_hw", "soul_wiring", "soul_rescue", "usb_descriptors", "migration", "xinput", "board", "usbd_control", "soul_board", "at32f402_405_usb", "wear_leveling", "crc32", "soul_events", "soul_live", "soul_light", "keycodes", "flash", "soul_plus", "layout", "hid", "usbd", "hid_device", "advanced_keys", "deferred_actions", "tusb", "tusb_fifo", "dwc2_common", "soul_floor"],
     "ldscript": "at32f405-soul-any.ld",
     "flash_kb": 238,
     "light_page": true,

@@ -21,7 +21,7 @@ import { M480ProbeSession, parseM480CopyName } from "./probe/m480.mjs";
 import { PROBE_USB, twoProbes } from "./probe/transport.mjs";
 import { ch32vLook, ch32vCheckStock, ch32vBindStock, ch32vUsbIds, parseWchStockName, ch32vInstall, ch32vRestore, hpmOpen, hpmBackup, hpmInstall, hpmCheckCopy, hpmRestore, HPM_SOUL, SOUL_VERSION } from "./opencase.mjs";
 
-export const M480_SOUL = { id: "soul-m480", file: `firmware/m480/Soul-M480-v${SOUL_VERSION}.bin`, sha256: "efa1acbfe3fa244f317a930bae0b8716d19c2f1d18f135af05137df1a9982409" };
+export const M480_SOUL = { id: "soul-m480", file: `firmware/m480/Soul-M480-v${SOUL_VERSION}.bin`, sha256: "7178c876ab5180c6cbf7ec5d88232c2f78fe0269318d3194b1af7a1b9229e6b1" };
 const KEY = { wch: "soulhe-opencase-wch-stock", hpm: "soulhe-opencase-hpm-copy", m480: "soulhe-opencase-m480-copy", nuvo: "soulhe-opencase-m480-stock" };
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };

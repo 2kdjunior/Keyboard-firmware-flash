@@ -22,7 +22,7 @@ if [ -z "$HOOK" ]; then
 fi
 for f in soul soul_live soul_events eeconfig layout advanced_keys \
          deferred_actions keycodes hid commands wear_leveling crc32 soul_lanes \
-         soul_plus; do
+         soul_plus soul_floor; do
   cc ${CFLAGS:-} -O1 -g -std=gnu17 -w -include $T/config.h -I $T -I fw/include \
     -I "$TINYUSB" -I core -c fw/src/$f.c -o "$OUT/$f.o"
 done

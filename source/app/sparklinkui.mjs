@@ -32,7 +32,7 @@ let owner = 0;
 
 // ctx: { kb: () => Soul Keyboard | null, vendor: () => Soul's updater vendor
 // (16 = SparkLink) | 0, status(text, kind), desktop }
-export const SOUL_BUILT_IN = { file: "firmware/hpm/Soul-HPM-SparkLink-v1.22.0.bin", name: "Soul HPM (SparkLink) 1.22.0", sha256: "171ba0b6c61fc657a5b1d823926c77911780c576976040106eb2d051ea845222" };
+export const SOUL_BUILT_IN = { file: "firmware/hpm/Soul-HPM-SparkLink-v1.22.0.bin", name: "Soul HPM (SparkLink) 1.22.0", sha256: "9e2577c81df8a399554bd0f42cc5b5dfe29c1201f87ee62534ab71ff8b384824" };
 
 export function createSparkLinkUI(ctx = {}) {
   const box = document.getElementById("sparklinkbox");

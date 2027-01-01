@@ -11,7 +11,7 @@ first) and checks:
 2 command 0xD5 (older programs): every sub-op it knew answers "off" (0) and
   changes nothing, an unknown one is refused; INFO byte 22 = 1, byte 23 = 0
 3 the old Tournament mode key (0xF8), still on a saved keymap, sends nothing
-  and changes nothing; Fn+T is an empty Fn key by default
+  and changes nothing; Fn+T is Rapid Trigger +, not the old Tournament key
 """
 from pathlib import Path
 
@@ -84,7 +84,7 @@ all_works()
 print("2 0xD5 0-3 answer 0 (off) and change nothing, 4 refused; INFO [22] = 1, [23] = 0")
 
 # 3. the old key
-assert command(GET_KEYMAP, 0, 1, 0)[1 + FN_T] == 1, "Fn+T is not an empty Fn key"
+assert command(GET_KEYMAP, 0, 1, 0)[1 + FN_T] == 0xE6, "Fn+T is not Rapid Trigger +"
 command(SET_KEYMAP, 0, 0, PF_KEY, 1, OLD_KEY)
 scan({}, 40)
 timeline.clear()
@@ -98,5 +98,5 @@ scan({PF_KEY: 0.8, A: 0.8}, 40)
 assert report() == {KC_A}
 scan({}, 400)
 all_works()
-print("3 the old Tournament mode key (0xF8) sends nothing and changes nothing; Fn+T is empty")
+print("3 the old Tournament mode key (0xF8) sends nothing and changes nothing; Fn+T is Rapid Trigger +")
 print("check_226_no_tournament_emu: all ok")

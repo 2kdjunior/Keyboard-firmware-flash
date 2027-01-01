@@ -82,7 +82,7 @@ export const SOUL_USB = { vendorId: 0x1209, productId: 0x0001, usagePage: 0xffab
 
 // Firmware files bundled with the program, by the keyboard's normal PID
 export const FIRMWARE = {
-  0x105c: { file: "firmware/Soul68HE-v2.19.bin", version: "2.19", name: "Soul 68 HE", sha256: "f7de6e3f38b6e9b229c8498af4ed3ca96df15d7c4eea9a5313d9e83fe5ef52f0" },
+  0x105c: { file: "firmware/Soul68HE-v2.19.bin", version: "2.19", name: "Soul 68 HE", sha256: "a0c6eedb61d840e2b6bfbb727639e1f9693006c457668ed91932ddf8f4c4f5ae" },
 };
 
 // Soul V1: one prebuilt file per key count for the other MadLions V1 boards.
@@ -93,26 +93,26 @@ export const FIRMWARE_V1 = {
   keys: Array.from({ length: 20 }, (_, i) => 56 + i),
   file: (n) => `firmware/soul-v1/soul-v1-k${n}.bin`,
   sha256: {
-    56: "b0359f0226edfa4ab093e91883ebf240b3b51f0f9eaa086aaa59d1c8fe63271f",
-    57: "91b1ada15dba9f3e4f89028aab04215e62f11e5ec653165ded28373e02dd0e99",
-    58: "af74803a32e8fba6124ced4fff68b8da5c7ca3fb6a31cdae22c34dd3a6bde8de",
-    59: "abcac38ade25a51d4d9e26912527e1f252739e864b39eb9a8a9beb8e9d2268a3",
-    60: "53e72614835766511b87b41f01113eb6020b4bd480ca76a9b9a31d51e73e1eef",
-    61: "1d0d750d29a760a5c55e5cc72dcf1ed268cf5c7ca56837de3be7653d718006f9",
-    62: "d0105434df6eb335c019e7720a780270f2ab1846a687b460e735ea59b1f38d53",
-    63: "ef49af74b747c26713b20ac31c066ea81c81c90a62bcddfc882f8c535aaf2cb8",
-    64: "fce4b037e071b6b60fbeaada410a9669ff7dfc1694b8067bd1b6c85825e3ed2d",
-    65: "acae610e1e736a1036cc0fa3eee7fd4f379abe5f380eff32b48bd9c58a72801e",
-    66: "7b5c61975429c83dd4c2fdb2741302a463a92d71f79d992a31c782a35aa2fc34",
-    67: "60498b827534357aab2c35dbadbac14fa4e35504ab26666f9ad98d4f3414fd77",
-    68: "812bd5ab53213eca55a0dd4232f6a7027e4bae0cae9447482a173945a8945f7c",
-    69: "7b6c01d20f960b63cf09cec8d24a08338a73f2d9e445d3d20d97d07974e996f2",
-    70: "a1e4e860b5f718069dd2da8e25df20e7c36c78a3c7f892a5ceb4615602535301",
-    71: "a716d2fd4f8d4de146ae9d720f9ca6503ee923075c27faf8dc56dd8ad77dc04d",
-    72: "0bd0a7d52df9d45f1cb21143a477f4ea9f2e4d6aaec05e4ab4351543bd2997b6",
-    73: "8c49274f835d7e1cfa22546a583a8195f40cb4823a879fd77479f07e684c1c56",
-    74: "fa3d2a41095b5db8af0c33c89d88f8e460fa4ffcf27c6aca459f772d9aee9dc2",
-    75: "192d60fa2be67065176575ed4081acf03563ce4af8f66bd140e8c937a2b0dcec",
+    56: "b55f58418fc8914073f08bc7a4881ca5543e02be7d9f82ec08a5b1b64bf94175",
+    57: "86184c6d5e1e67c47b316cad68bc7dc53549eceab6d8c31b3c785decfb19a34c",
+    58: "905346700517608492bbe910d813868274c55a5271899a45253eedcdee34c26c",
+    59: "3d0ca1700f4aaa73f9d39e859c1094bec974f7689fd710609528773a60f7b6e0",
+    60: "071f1bb0666bd9703ad0c869345123b8e80fc5409904e31c600a7ac5f767571c",
+    61: "e6ce1d6bf0da2b2afce993831298c5b7fbafa247845b38857c7073aa81f97a97",
+    62: "f800ec85d5a298e1a9a5d69cb4411824937d6b7f42c5a64884992e2b91e7286f",
+    63: "f0a2124613d13942dd1d02003e9b06befab2796cfb362b2a4359acd96874c4f0",
+    64: "72893f59fd923f38ed7e850d1aeef901fe5fe1b8c2df6c2f792a80aa1ce769ad",
+    65: "635cb378fa1f346b7ce0d033180f84e944a17ab43523fccdad0f2c7866769f20",
+    66: "adc71c09b73c1f65d950a41d87d8f46d894609e758ec468d83e0a0dc6c3dbc24",
+    67: "7044651422467c565f899893fefb00ac3a88acd82cc330956d2522b2556d0d82",
+    68: "841b679df31bab1d070dcfdd4009e75b1a61f3bd40877ed9f0d2698bf90a6f2f",
+    69: "00db7952bc12240bee53c39173d96e2035e822b5b0112b824bb75f767c792101",
+    70: "15e0d993e350b5f65d12a8646f657ca9fc564e7eaf502ac965d28b13567f9d31",
+    71: "2f81f195b28c9daaf14cf8355c47972657be528c3d989ddb7c73675e7d7aff01",
+    72: "9d64a81894bfd0e040f3f6377bb5db701afc6e62b65fc720c6b3ac550d4c0df0",
+    73: "d593b91ea1d4ad454aafa8167e3973cbcca375f821be935710499d726b764f4c",
+    74: "70d10504bb2143000b6303d270a3cfe30d51b1164f9847b3a6af9ae2f3c60be3",
+    75: "7a4596f337d7de544f72864bbfe031aac8fc0d9374de42ec2085c441b37f94a9",
   },
 };
 
@@ -493,19 +493,19 @@ export const STATUS_TEXT = {
 // for every day (all but the finder), `setup` finds the keys (it has the
 // finder, but no gamepad, no macros and no Lowest point mode). Both keep the
 // key setup and the settings in the same places.
-export const FIRMWARE_AT32 = { version: "1.22.0", file: "firmware/soul-at32/Soul-AT32-v1.22.0.bin", setup: "firmware/soul-at32/Soul-AT32-setup-v1.22.0.bin", sha256: "6a03f857aeb6aa1493b1ad9c6f87ce99a4074a6d2e8b4ba8de07e2501e28ba4a", setupSha256: "11fd9d226256ee04ed2cbc0df2b98022e6019aacf26da468e14dbdbb838a9230", kb: 128 };
+export const FIRMWARE_AT32 = { version: "1.22.0", file: "firmware/soul-at32/Soul-AT32-v1.22.0.bin", setup: "firmware/soul-at32/Soul-AT32-setup-v1.22.0.bin", sha256: "6139c65c5e7f44f375902750f33202f65fd43e91a466b18ae3d5a3bdbea6edec", setupSha256: "631f1ed24f8cf75e87a049e230f69604054c7f7454043d97c26453b6f3c93bfc", kb: 128 };
 // Soul AT32 behind the makers' own updaters (app/casefree.mjs), by vendor.
 // (RongYuan's has room for everything: one file)
 export const FIRMWARE_CASEFREE = {
-  1: { version: "1.22.0", file: "firmware/soul-at32/Soul-AT32-ML2-v1.22.0.bin", setup: "firmware/soul-at32/Soul-AT32-ML2-setup-v1.22.0.bin", sha256: "6d49698393a887a39560845783323041a87da5116e10a728a4f21d0b1d24dbf4", setupSha256: "a62602bcb67df9ba2e69972ead3168cabea60b98440d395b729f4635bf8e47e9", maker: "MadLions" },
-  2: { version: "1.22.0", file: "firmware/soul-at32/Soul-AT32-RY-v1.22.0.bin", sha256: "cccaec35aa32236527596c30a72a97e8b3697c011a47283a28552937152eace2", maker: "RongYuan" },
+  1: { version: "1.22.0", file: "firmware/soul-at32/Soul-AT32-ML2-v1.22.0.bin", setup: "firmware/soul-at32/Soul-AT32-ML2-setup-v1.22.0.bin", sha256: "a54c7fe924e668f142d21b96689838cf8686db3a7ac9af3ceab9cd7297f5fda4", setupSha256: "6852e927d40c8d96b60af5941d24d9886d1e20434abd964e995e56aad5c7d44e", maker: "MadLions" },
+  2: { version: "1.22.0", file: "firmware/soul-at32/Soul-AT32-RY-v1.22.0.bin", sha256: "e4f057697ce084ebf0e1605ae0e1ab44fe879434ba19dac0af1071fb9272965e", maker: "RongYuan" },
 };
 // MadLions: the start-up test build of Soul-AT32-ML2 (fw/keyboards/
 // soul-at32-ml2-test): the same Soul, but each way back to the updater it
 // takes by itself first keeps it off USB for a time that says why
 // (ml2StartVerdict), and its first stack word and Reset_Handler are where the
 // stock firmware has them.
-export const FIRMWARE_ML2_TEST = { version: "1.22.0", file: "firmware/soul-at32/Soul-AT32-ML2-test-v1.22.0.bin", sha256: "0ac52f4e1b00a3aa04ffb8c6236b8a7b1dcdd73b346a03e05ce56e285f85c24a", maker: "MadLions" };
+export const FIRMWARE_ML2_TEST = { version: "1.22.0", file: "firmware/soul-at32/Soul-AT32-ML2-test-v1.22.0.bin", sha256: "427705040885525b6b98f8434e865c72c15401761b42426aee7ce148d4529583", maker: "MadLions" };
 
 // Not keyboards, though their maker's keyboards are on the list: mice and
 // wireless receivers. A receiver passes questions on to the keyboard behind

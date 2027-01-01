@@ -45,7 +45,7 @@ for q in 0 1; do
     [ -n "${EXACT:-}" ] && D="$D -DQUIET_NEVER" || D="$D -DMATRIX_NO_QUIET_KEYS"
   fi
   for f in "$MATRIX" fw/src/soul.c fw/src/soul_plus.c core/soul_core.c core/soul_rtp.c \
-           fw/src/eeconfig.c fw/src/soul_live.c fw/src/soul_events.c \
+           fw/src/eeconfig.c fw/src/soul_live.c fw/src/soul_events.c fw/src/soul_floor.c \
            $T/sa_quiet_test.c; do
     cc ${CFLAGS:-} -O2 -g -std=gnu17 $D -include $T/sa_holds_config.h \
       -I fw/hardware/at32f405xx -I fw/keyboards/soul-at32 -I fw/include \

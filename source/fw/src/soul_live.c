@@ -12,6 +12,7 @@
  * a step at a time from the Fn layer, saved once after a pause.
  */
 #include "soul_live.h"
+#include "soul_floor.h"
 
 #if defined(SOUL_SETTINGS_OFFSET) && SOUL_LIVE
 
@@ -281,6 +282,7 @@ ROOM_COLD void soul_live_init(void) {
   ui.note_key = 255;
   memset(ui.fl_key, 255, sizeof(ui.fl_key));
   soul_live_quiet();
+  soul_floor_init();
 }
 
 void soul_live_quiet(void) {
@@ -471,12 +473,19 @@ void soul_live_press(uint8_t key, uint8_t keycode) {
       for (uint32_t i = 0; i < NUM_KEYS; i++)
         soul_noise_reset(&soul_noise[i]);
     break;
+  case SP_RTP_PLUS:
+    soul_floor_press(key);
+    break;
   default:
     break;
   }
 }
 
 void soul_live_release(uint8_t key, uint8_t keycode) {
+  if (keycode == SP_RTP_PLUS) {
+    soul_floor_release(key);
+    return;
+  }
   if (!ui.code || keycode != ui.code || key != ui.key)
     return;
   const uint8_t p = eeconfig->current_profile;
@@ -498,6 +507,7 @@ void soul_live_release(uint8_t key, uint8_t keycode) {
 
 void soul_live_task(void) {
   live_plain_refresh();
+  soul_floor_task();
   const uint32_t now = timer_read();
 #if SOUL_ONBOARD
   ob_task(now);
@@ -527,6 +537,8 @@ void soul_live_task(void) {
 }
 
 bool soul_live_capture(uint8_t key) {
+  if (soul_floor_capture(key))
+    return true;
   if (!ui.pick)
     return false;
   const uint8_t kc = layout_current_keycode(key);
@@ -565,7 +577,8 @@ static bool live_flashing(uint8_t key, int8_t *dir) {
 bool soul_live_lit(void) {
   const uint32_t now = timer_read();
   int8_t dir;
-  return ui.code || ui.pick || (ui.note && now - ui.note_ms < LIVE_NOTE_MS) ||
+  return ui.code || ui.pick || soul_floor_lit() ||
+         (ui.note && now - ui.note_ms < LIVE_NOTE_MS) ||
          now - ui.profile_ms < LIVE_PROFILE_MS || live_flashing(255, &dir);
 }
 
@@ -583,6 +596,8 @@ static uint8_t live_digit(uint8_t key) {
 }
 
 bool soul_live_paint(uint8_t key, uint8_t rgb[3]) {
+  if (soul_floor_paint(key, rgb))
+    return true;
   const uint32_t now = timer_read();
   const uint32_t held = now - ui.down_ms;
   const uint8_t p = eeconfig->current_profile;

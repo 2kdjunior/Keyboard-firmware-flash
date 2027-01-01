@@ -37,7 +37,9 @@
     break;                                                                     \
   }
 
-static const uint8_t keyboard_metadata[] = {KEYBOARD_METADATA};
+// Even address: the boot-entry reader treats an odd pointer as a Thumb
+// function, and this table is data.
+static const uint8_t keyboard_metadata[] __attribute__((aligned(2))) = {KEYBOARD_METADATA};
 
 // `volatile` to prevent compiler optimizations
 static volatile bool command_request_pending;
