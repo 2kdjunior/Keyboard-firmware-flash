@@ -20,7 +20,7 @@
 // version. See <https://www.gnu.org/licenses/>.
 import { entropy } from "../chipid.mjs";
 import { covered, findSum, sayVar } from "./frames.mjs";
-import { findProgram, headOk, noisy, randomLooking, sha256, studyImage, wrapProgram } from "./image.mjs";
+import { findKnownProgram, findProgram, headOk, noisy, randomLooking, sha256, studyImage, wrapProgram } from "./image.mjs";
 import { blindCandidates, imageOf, locateFile, passes } from "./locate.mjs";
 import { eraseLoops, longerSize, followSizes, markSizes, whyNotLonger } from "./grow.mjs";
 import { PlayError, ProofError, expand, makePlan, play, ranges, recordingLink, wholePart } from "./play.mjs";
@@ -43,27 +43,39 @@ export async function learn(trace, { stock = null, second = null } = {}) {
   }
 }
 
-// A stock file as raw bytes; Intel HEX is unpacked
-function fileBytes(f) {
+// A stock file as raw bytes; Intel HEX is unpacked. A damaged HEX file is refused.
+export function imageBytes(f) {
   const b = f instanceof Uint8Array ? f : new Uint8Array(f);
-  if (b[0] !== 0x3a) return b;
+  if (!b.length || b[0] !== 0x3a) return b;
+  const lines = new TextDecoder("latin1").decode(b).split(/\r?\n/);
+  const first = lines.find((l) => l.trim());
+  if (!first || !/^:([0-9a-fA-F]{2}){5,}$/.test(first.trim())) return b;
   const rows = [];
-  let up = 0;
-  for (const l of new TextDecoder().decode(b).split(/\r?\n/)) {
+  let up = 0, ended = false;
+  for (const raw of lines) {
+    const l = raw.trim();
     if (!l) continue;
-    if (!/^:([0-9a-fA-F]{2}){5,}$/.test(l)) return b;
-    const r = unhx(l.slice(1)), a = (r[1] << 8) | r[2];
-    if (r[3] === 0) rows.push([up + a, r.subarray(4, 4 + r[0])]);
-    else if (r[3] === 4) up = ((r[4] << 8) | r[5]) * 65536;
-    else if (r[3] === 2) up = ((r[4] << 8) | r[5]) * 16;
+    if (ended) throw new LearnError("This HEX file has records after its end.", "damaged");
+    if (!/^:([0-9a-fA-F]{2}){5,}$/.test(l)) throw new LearnError("This HEX file has a broken line.", "damaged");
+    const r = unhx(l.slice(1));
+    if (r.length !== r[0] + 5) throw new LearnError("This HEX file has a broken line.", "damaged");
+    if ((r.reduce((s, x) => s + x, 0) & 255) !== 0) throw new LearnError("This HEX file has a line with a wrong check sum.", "damaged");
+    const n = r[0], a = (r[1] << 8) | r[2], type = r[3], data = r.subarray(4, 4 + n);
+    if (type === 0) rows.push([up + a, data]);
+    else if (type === 1) { if (n !== 0) throw new LearnError("This HEX file has a broken line.", "damaged"); ended = true; }
+    else if (type === 4) { if (n !== 2) throw new LearnError("This HEX file has a broken line.", "damaged"); up = ((data[0] << 8) | data[1]) * 65536; }
+    else if (type === 2) { if (n !== 2) throw new LearnError("This HEX file has a broken line.", "damaged"); up = ((data[0] << 8) | data[1]) * 16; }
+    else if (type === 3 || type === 5) { if (n !== 4) throw new LearnError("This HEX file has a broken line.", "damaged"); }
+    else throw new LearnError("This HEX file has a record type this program does not read.", "damaged");
   }
-  if (!rows.length) return b;
-  const lo = Math.min(...rows.map((r) => r[0])), hi = Math.max(...rows.map((r) => r[0] + r[1].length));
-  if (hi - lo > 16 << 20) return b;
+  if (!rows.length) throw new LearnError("This HEX file has no data.", "damaged");
+  const lo = Math.min(...rows.map((row) => row[0])), hi = Math.max(...rows.map((row) => row[0] + row[1].length));
+  if (hi - lo > 16 << 20) throw new LearnError("This HEX file spans more than the chip.", "damaged");
   const out = new Uint8Array(hi - lo).fill(0xff);
   for (const [a, d] of rows) out.set(d, a - lo);
   return out;
 }
+function fileBytes(f) { return imageBytes(f); }
 
 async function learnIt(T, file) {
   const all = sessions(T);
@@ -750,9 +762,21 @@ export async function enter(template, link, { log = () => {} } = {}) {
     if (s.k !== "i" && s.gap) await nap(s.gap);
     try {
       if (s.k === "o") { await link.send(s.ch, unhx(s.b)); log(`-> ${s.b}`); }
-      else if (s.k === "r") { const a = await link.read(s.ch, unhx(s.b), (s.a || "").length / 2); log(`<- ${hx(a)}`); }
-      else { const x = await link.next(lastOne ? 500 : 2000, s.ch); if (x) log(`<- ${hx(x.bytes)}`); }
-    } catch (err) { if (!lastOne) throw new PlayError("The keyboard went away before the update mode was asked for.", { cause: err }); }
+      else if (s.k === "r") {
+        const a = await link.read(s.ch, unhx(s.b), (s.a || "").length / 2);
+        log(`<- ${hx(a || [])}`);
+        if (s.a && a && !same(a, unhx(s.a))) throw new PlayError("The keyboard gave an answer the recording does not have.");
+        if (s.a && !a && !lastOne) throw new PlayError("The keyboard did not answer.");
+      } else {
+        const x = await link.next(lastOne ? 500 : 2000, s.ch);
+        if (x) log(`<- ${hx(x.bytes)}`);
+        if (s.a && x && !same(x.bytes, unhx(s.a))) throw new PlayError("The keyboard gave an answer the recording does not have.");
+        if (s.a && !x && !lastOne) throw new PlayError("The keyboard did not answer.");
+      }
+    } catch (err) {
+      if (err instanceof PlayError) throw err;
+      if (!lastOne) throw new PlayError("The keyboard went away before the update mode was asked for.", { cause: err });
+    }
   }
   return { to: e.to, waitMs: Math.max(5000, 4 * ((e.goneMs || 0) + (e.backMs || 0))) };
 }
@@ -791,10 +815,11 @@ export function canCarry(template, bytes, { grow = false } = {}) {
     checkTemplate(template);
     if (!bytes || !bytes.length) return { ok: false, why: "The file is empty.", code: "size" };
     const img = fitted(template, bytes, grow), I = template.image.info;
-    const prog = findProgram(img.subarray(I.at), { base: template.image.base != null && template.image.base >= 0x08000000 ? template.image.base + I.at : null, deep: false });
-    if (I.arch === "arm") {
-      if (!prog || prog.arch !== "arm" || prog.at !== 0) return { ok: false, why: "This file has no program where this keyboard looks for one.", code: "not-program" };
-      if (I.base != null && prog.base != null && !(prog.reset >= I.base + I.at && prog.reset < I.base + img.length)) return { ok: false, why: "This program was made for another place in the chip's memory.", code: "not-program" };
+    const base = template.image.base != null && template.image.base >= 0x08000000 ? template.image.base + I.at : null;
+    const prog = findKnownProgram(img.subarray(I.at), { base });
+    if (I.arch === "arm" || I.arch === "riscv") {
+      if (!prog || prog.arch !== I.arch || prog.at !== 0) return { ok: false, why: "This file has no program where this keyboard looks for one.", code: "not-program" };
+      if (I.arch === "arm" && I.base != null && prog.base != null && !(prog.reset >= I.base + I.at && prog.reset < I.base + img.length)) return { ok: false, why: "This program was made for another place in the chip's memory.", code: "not-program" };
     }
     if (!headOk(I, img)) return { ok: false, why: "The numbers in front of the program do not fit the program. Make the file with prepare().", code: "head" };
     makePlan(template, img, { grow: grow && img.length > template.image.size });

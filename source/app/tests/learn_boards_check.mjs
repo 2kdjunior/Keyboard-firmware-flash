@@ -13,6 +13,8 @@
 import { boards } from "./learn_boards.mjs";
 import { eq } from "./learn_rec.mjs";
 import * as L from "../learn/learn.mjs";
+import { exportLearned, readLearned } from "../addkb/share.mjs";
+import { sha256 } from "../addkb/store.mjs";
 
 const blind = process.argv.includes("blind"), only = process.argv.slice(2).filter((x) => x !== "blind").join(" ").toLowerCase();
 let n = 0, fails = 0, learned = 0, refused = 0, wrong = 0, plain = 0;
@@ -52,7 +54,18 @@ for (const b of boards) {
   ok(eq(r.stock.bytes.slice(0, sentStock.length), sentStock.slice(0, r.stock.bytes.length)) && r.stock.bytes.length >= sentStock.length - 8, `${b.name}: the stock image taken out of the recording is the stock file`);
   const json = L.saveTemplate(r.template, { share: true }), t = L.loadTemplate(json);
   ok(!firmwareInside(json, stock), `${b.name}: firmware in the saved JSON: ${firmwareInside(json, stock)}`);
+  ok(!/"soft"/.test(json), `${b.name}: this keyboard's own answer bytes in the shared JSON`);
   ok([L.describe(t)].flat().join(" ").length > 40, `${b.name}: describe()`);
+  ok(L.canCarry(r.template, r.stock.bytes).ok, `${b.name}: the learned stock goes back: ${L.canCarry(r.template, r.stock.bytes).why}`);
+  const looked = L.vet(t);
+  ok(looked.ok, `${b.name}: vet: ${looked.why}`);
+  const D = r.template.device;
+  let shared = "", back = { ok: false, why: "" };
+  try {
+    shared = exportLearned({ vid: D.vid, pid: D.pid, name: b.name.slice(0, 60), chip: "learned", template: t, stock: { bytes: r.stock.bytes, sha256: await sha256(r.stock.bytes), size: r.stock.bytes.length, base: (r.stock.base || 0) >>> 0 }, wiring: null });
+    back = readLearned(shared, { vid: D.vid, pid: D.pid });
+  } catch (e) { back = { ok: false, why: e.message }; }
+  ok(back.ok, `${b.name}: shared file: ${back.why}`);
   // with the file: another image. Without: the image found in the recording goes back
   // (what the updater put behind the real end does not count)
   let img = blind ? r.stock.bytes : b.other();

@@ -14,7 +14,7 @@ import { decodeWire } from "../at32wire.mjs";
 import { b64, unb64 } from "./store.mjs";
 
 export const FORMAT = "soulhe-learned";
-const MAX_FILE = 256 * 1024, MAX_TEMPLATE = 64 * 1024, MAX_TEXT = 1100, MAX_LIST = 1024, MAX_DEPTH = 12, MAX_THINGS = 6000;
+const MAX_FILE = 256 * 1024, MAX_TEMPLATE = 64 * 1024, MAX_TEXT = 1100, MAX_LIST = 1024, MAX_DEPTH = 16, MAX_THINGS = 6000;
 const TOP = ["format", "v", "vid", "pid", "name", "chip", "template", "stock", "wiring", "made"];
 // Names inside the wiring are shown on the page later: letters and plain signs only
 const SAFE_NAME = /^[\w .,+()\/-]*$/;

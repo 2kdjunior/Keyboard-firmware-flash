@@ -72,6 +72,8 @@ const world = (opt) => {
       learn: async (_t, o) => W.opt.needfile && !o?.stock?.length ? { ok: false, code: "not-found", why: "Pieces are missing." } : W.opt.refuse ? { ok: false, why: W.opt.refuse } : { ok: true, template: { v: 1, app: 0x08005000, say: ["a5"], sections: [{ ch: { k: "out", r: 0 } }], device: { vid: 0x1234, pid: 0x0bad, collections: [{ usagePage: 0xff01, usage: 1 }] }, enter: { from: { vid: 0x1234, pid: 0x5678 }, to: { vid: 0x1234, pid: 0x0bad }, sameId: false, steps: [{ k: "o", ch: { k: "out", r: 0 }, b: "a5" }] } }, chip: W.opt.chip ?? "at32f405", stock: { bytes: stock, base: 0x08005000 }, proof: { packets: 420, explained: W.opt.explained ?? 420 } },
       vet: () => ({ ok: !W.opt.vet, why: "This file is not safe to use." }),
       canCarry: (t, b) => ({ ok: b.length < 0x20000, why: "too big" }),
+      saveTemplate: (t) => JSON.stringify(t),
+      imageBytes: (b) => (b instanceof Uint8Array ? b : new Uint8Array(b)),
       enter: async (t, link) => {
         if (W.opt.noenter) throw new Error("The keyboard did not go into its update mode.");
         if (link.of[0].productId !== (W.opt.second ? 0x1111 : 0x5678)) throw new Error("wrong channel"); W.entered = true;
