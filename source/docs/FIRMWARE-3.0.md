@@ -1,4 +1,4 @@
-# The Soul firmware files in Soul HE 3.0
+# The Soul firmware files in Soul HE 4.1
 
 Made by `tools/build_all.py`; don't edit. The versions come from `tools/fwversions.py`.
 

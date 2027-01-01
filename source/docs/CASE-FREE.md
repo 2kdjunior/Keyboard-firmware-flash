@@ -1,4 +1,4 @@
-# Soul AT32 with no case opening (Soul HE 2.11.0)
+# Soul AT32 with no case opening (Soul HE 4.1)
 
 Soul HE 2.10.0 put Soul AT32 on an Artery AT32F405 keyboard through the
 chip's own recovery mode, which needs the case opened once to reach the BOOT

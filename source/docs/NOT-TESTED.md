@@ -18,6 +18,20 @@ and in Electron on Linux. Nobody has done these for real:
 | Letters from the PC's own layout | Made-up layouts in Chrome | Wrong letters on the picture. The keys themselves are not touched |
 | The Blind test | Made-up players only | See the end of `BLIND-TEST.md` |
 
+## 4.0 and 4.1: not confirmed on a real keyboard
+
+Soul has run on three real keyboards: the MadLions MAD68 HE Limited, the MadLions MAD Light 60 HE and the
+Attack Shark X68 HE (case opened once). What 4.0 and 4.1 changed (`CHANGES-4.0.md`, `CHANGES-4.1.md`) was
+measured with made-up players or a made-up finger on a PC, and with the firmware files in an emulator.
+Nobody has confirmed those numbers on a named real keyboard.
+
+| What | Why it's unknown | If it's wrong |
+|---|---|---|
+| Let every key adjust itself, and the new Lowest point learner | Made-up players only. No named real board has reported those numbers | A key could step too low and misclick, or stay more careful than it needs to |
+| Always reading numbers in 4.0 | PC model of a finger. Always reading as a player test is still unconfirmed, even on the three real boards | Keys could feel later, or a brush could press |
+| Rapid Trigger + gains | None of those milliseconds come from a real keyboard. One try of 4.0 on a real keyboard showed, on one key, "This key's floor gives too little for the pressure part." The pack does not name that keyboard. 4.1 itself has not run on a real keyboard | A held key could let go late, or the pressure part could stay off on a floor that gives little |
+| MCHOSE Ace 68 Turbo 8K | Beta, checked in an emulator only. It has never run on a real one | The install or the way back could fail. The whole chip is saved first |
+
 ## Checked
 
 - **Board wiring:** read out of your own stock firmware file (v1.01, sha256 ffb37b3d...).
