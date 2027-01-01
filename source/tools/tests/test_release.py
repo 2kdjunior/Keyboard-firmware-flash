@@ -160,6 +160,9 @@ class Release(unittest.TestCase):
         called = CHECKS.read_text()
         for x in ("workflow_call:", "ref: ${{ inputs.ref }}", "|| github.run_id }}"):   # a second release doesn't stop the first one's checks
             self.assertIn(x, called)
+        self.assertIn("fetch-tags: true", called)
+        self.assertIn("fetch-depth: 0", called)
+        self.assertIn("firmware", called)
 
     def test_broken_parts(self):
         (self.up / "Soul-HE-9.10.0.exe.part3").write_bytes(b"x")

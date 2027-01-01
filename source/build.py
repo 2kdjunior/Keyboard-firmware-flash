@@ -25,7 +25,8 @@ SDKs it needs in --deps (git clone, no network at build time):
   (STMicroelectronics GitHub), AT32F402_405_Firmware_Library (ArteryTek),
   gd32firmware (CommunityGD32Cores/GD32Firmware, folder GD32F4xx: GigaDevice's
   GD32F4xx firmware library, BSD-3) for the gd32f4xx driver, folder GD32F30x
-  for the gd32f30x driver.
+  for the gd32f30x driver, hpm_sdk (HPMicro), m480bsp (OpenNuvoton, headers
+  only), n32g43x-sdk (Nations, headers only).
 
 The toolchain prefix, the core flags and TinyUSB's USB driver sources come
 from the keyboard's driver in fw/scripts/drivers.py.
@@ -576,13 +577,14 @@ def copy_fixed(kb: str) -> None:
     dest.mkdir(parents=True, exist_ok=True)
     (dest / f"{kb}.bin").write_bytes(data)
     index = dest / "fixed.json"
-    lock = open(ROOT / "build" / "fixed.lock", "w")
-    if fcntl:
-        fcntl.flock(lock, fcntl.LOCK_EX)  # several builds may finish at once
-    have = json.loads(index.read_text()) if index.exists() else {}
-    have[kb] = {"chip": chip, "app": f"{app:#010x}", "base": f"{base:#010x}", "flashKB": flash_kb, "ramKB": ram_kb,
-                "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
-    index.write_text(json.dumps({k: have[k] for k in ANY_FIXED if k in have}, indent=1) + "\n")
+    (ROOT / "build").mkdir(parents=True, exist_ok=True)
+    with open(ROOT / "build" / "fixed.lock", "w") as lock:
+        if fcntl:
+            fcntl.flock(lock, fcntl.LOCK_EX)  # several builds may finish at once
+        have = json.loads(index.read_text()) if index.exists() else {}
+        have[kb] = {"chip": chip, "app": f"{app:#010x}", "base": f"{base:#010x}", "flashKB": flash_kb, "ramKB": ram_kb,
+                    "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        index.write_text(json.dumps({k: have[k] for k in ANY_FIXED if k in have}, indent=1) + "\n")
 
 
 def main() -> None:
@@ -916,16 +918,29 @@ def main() -> None:
 
     objs = []
     procs = []
+
+    def stop_compilers() -> None:
+        for p in procs:
+            if p.poll() is None:
+                p.terminate()
+        for p in procs:
+            p.wait()
+
     for i, (src, cflags) in enumerate(jobs):
         o = obj_dir / f"{i:03d}_{src.stem}.o"
         objs.append(o)
         procs.append(subprocess.Popen(cc + cflags + ["-c", str(src), "-o", str(o)]))
         if len(procs) >= args.jobs:
-            if procs.pop(0).wait():
+            done = procs.pop(0)
+            if done.wait():
+                stop_compilers()
                 sys.exit("compile failed")
+    failed = False
     for p in procs:
         if p.wait():
-            sys.exit("compile failed")
+            failed = True
+    if failed:
+        sys.exit("compile failed")
 
     ld = FW / "linker" / (kb_json.get("_soul", {}).get("ldscript") or fwfile.default_ldscript(driver, hw.get("chip")))
     elf = out / "firmware.elf"

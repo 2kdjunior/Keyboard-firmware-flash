@@ -54,6 +54,15 @@ if [ -n "$CHECKS" ] && [ ! -x "$ELECTRON" ]; then
   exit 1
 fi
 
+step "generated tables still match their sources"
+python3 "$HERE/tools/gen_app_data.py" --check
+python3 "$HERE/tools/gen_ui_boards.py" --check
+python3 "$HERE/tools/gen_ry_models.py" --check
+python3 "$HERE/tools/he_coverage.py" --check
+python3 "$HERE/tools/tests/test_instant_reader.py"
+python3 "$HERE/tools/tests/test_instant_bundle.py"
+python3 "$HERE/tools/tests/test_firmware_hashes.py"
+
 if [ -n "$DEPS" ]; then
   step "firmware: are the bundled files what the sources build?"
   python3 "$HERE/tools/build_all.py" --deps "$DEPS" --check
