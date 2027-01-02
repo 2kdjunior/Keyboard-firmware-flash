@@ -437,6 +437,39 @@ ok(same(tooMany([...Array(5).keys()].map((i) => fileName("K", "x", "auto", new D
   els.asked = false;
   await keptSwap.connect();
   ok(await wait(() => els.asked) && /back at its defaults/.test(els.backtext.textContent), "the later keyboard still asks before its defaults are saved", els.backtext.textContent);
+
+  // Switch by game can lock the Windows key before the connect read. The key
+  // settings are still gone, so the copy it kept is still offered, and the
+  // defaults are not saved over it.
+  store.clear(); storage.full = false;
+  const kbLock = new Keyboard(fakeKeyboard(), 68);
+  ctx.kb = kbLock; ctx.kbId = "winlock";
+  const keptLock = createAutoBackup(ctx, { wait: { quiet: 5000, first: 5, again: 40 } });
+  await keptLock.connect();
+  ok(await wait(() => names().some((n) => readName(n)?.tag === fnv("winlock"))), "win lock: a first copy is kept");
+  await kbLock.setKey(0, 0, 3, 14);
+  ok(await keptLock.before("update"), "win lock: the copy with your key is kept");
+  const locked = new Keyboard(fakeKeyboard(), 68);
+  await locked.setWinLock(true);
+  ctx.kb = locked;
+  els.asked = false;
+  await keptLock.connect();
+  ok(await wait(() => els.asked) && /back at its defaults/.test(els.backtext.textContent), "a Windows key lock does not hide the offer of the settings it kept", els.backtext.textContent);
+  const lockNewest = names().map(readName).filter((f) => f && f.tag === fnv("winlock")).sort((a, b) => b.at - a.at || b.name.localeCompare(a.name))[0];
+  ok(lockNewest && JSON.parse(store.get("soulhe-kept-" + lockNewest.name)).profiles[0].keymap[0][3] === 14, "that offer does not save the defaults over the copy", lockNewest && lockNewest.name);
+
+  // The lock alone, with the last copy otherwise the same, is not a reset.
+  store.clear(); storage.full = false;
+  const kbOnly = new Keyboard(fakeKeyboard(), 68);
+  ctx.kb = kbOnly; ctx.kbId = "lockonly";
+  const keptOnly = createAutoBackup(ctx, { wait: { quiet: 5000, first: 5, again: 40 } });
+  await keptOnly.connect();
+  ok(await wait(() => names().some((n) => readName(n)?.tag === fnv("lockonly"))), "lock only: a first copy is kept");
+  await kbOnly.setWinLock(true);
+  els.asked = false;
+  await keptOnly.connect();
+  await new Promise((r) => setTimeout(r, 80));
+  ok(!els.asked, "the Windows key lock alone does not ask to put the last copy back");
 }
 
 { // MadLions stock reads: a cut-short answer is not treated as settings

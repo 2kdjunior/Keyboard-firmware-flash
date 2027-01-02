@@ -8,7 +8,7 @@
 // A keyboard that comes back with everything at its defaults, while the last
 // copy has settings of yours (an update that starts over, a trip to the stock
 // firmware and back), is asked about once: put them back?
-import { CMD } from "./protocol.mjs";
+import { CMD, OPT } from "./protocol.mjs";
 import { collectKeyboard, toJson, fromJson } from "./share.mjs";
 import { CMD_TRAVEL } from "./switchpick.mjs";
 import { fnv, layoutOf } from "./kbid.mjs";
@@ -51,8 +51,18 @@ const factoryLights = (o) => {
   return !r || (r.effect === 13 && r.hue === 0 && r.sat === 255 && r.val === 210 && r.speed === 70);
 };
 const factoryWhole = (o) => !!(o && o.light?.rgb && o.options != null);
-const factoryLook = (o, caps) => untouched(o, caps) && factoryLights(o) && (o.options == null || o.options === 4);
-export const canRememberFactory = (o, caps) => factoryWhole(o) && factoryLook(o, caps);
+// Switch by game, and Fn + Win, flip only the Windows key lock. That bit is
+// not a setup of yours: a keyboard that came back at its defaults still asks,
+// even if a game locked the key before this read. Any other option bit means
+// the keyboard is not at the factory look.
+const factoryOptions = (options) => options == null || (options & ~OPT.GUI_LOCK) === 4;
+const factoryLook = (o, caps) => untouched(o, caps) && factoryLights(o) && factoryOptions(o.options);
+// Remember the factory look only with the Windows key unlocked, so a later
+// compare is against the look a reset actually puts back.
+export const canRememberFactory = (o, caps) => factoryWhole(o) && factoryLook(o, caps) && o.options === 4;
+// The Windows key lock alone is not a reason to offer the last copy back.
+const apartFromLock = (o) => (o.options == null ? o : { ...o, options: o.options & ~OPT.GUI_LOCK });
+const sameApartFromLock = (a, b) => sameSettings(apartFromLock(a), apartFromLock(b));
 
 // Commands that change something kept in a backup. Some read and write with
 // the same number: those only when the byte after the profile says write.
@@ -128,9 +138,9 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
   // of yours, is asked about instead of having the defaults saved over it.
   async function shouldAsk(now, capsNow) {
     const had = await newest();
-    if (!had || sameSettings(had.data, now) || had.data.keys !== ctx.N) return null;
+    if (!had || sameApartFromLock(had.data, now) || had.data.keys !== ctx.N) return null;
     const snap = readFactory();
-    const clean = factoryWhole(snap) ? untouched(now, capsNow) && sameSettings(now, snap) : factoryLook(now, capsNow);
+    const clean = factoryWhole(snap) ? untouched(now, capsNow) && sameApartFromLock(now, snap) : factoryLook(now, capsNow);
     return clean ? had : null;
   }
   function showAsk(had) {
@@ -215,7 +225,7 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
         if (kb !== ctx.kb || !can()) return;
         if (busy()) return void this.connect();
         try {
-          const readAt = keptAt, now = await collectKeyboard(kb, caps()), had = await newest(), capsNow = metaOf().caps;
+          const readAt = keptAt, now = await collectKeyboard(kb, caps()), capsNow = metaOf().caps;
           if (kb !== ctx.kb) return;
           // Remember the factory look the first time this keyboard is seen
           // with Soul's own lights, so a later lights-only or options-only
@@ -225,14 +235,14 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
           // A first read can miss the lights or the options. Keep that from
           // standing as the factory look: a later complete factory read replaces it.
           if (canRememberFactory(now, capsNow) && (!hadSnap || !factoryWhole(hadSnap))) writeFactory(now);
-          const snap = readFactory();
           // With a remembered factory look, ask only when the keyboard matches
           // it. Without one, ask only when the keyboard is at that factory look
           // now: a lights-only reset still asks, a refused lights read still
-          // asks, and a change you just made does not.
-          const clean = factoryWhole(snap) ? untouched(now, capsNow) && sameSettings(now, snap) : factoryLook(now, capsNow);
-          if (clean && had && !sameSettings(had.data, now) && had.data.keys === ctx.N) {
-            showAsk(had);
+          // asks, a Windows key lock from a game still asks, and a change you
+          // just made does not.
+          const ask = await shouldAsk(now, capsNow);
+          if (ask) {
+            showAsk(ask);
             return;   // no copy of the defaults until you answer, so the question comes back after a re-plug
           }
           // Keep the read above only while it is still the newest keyboard
