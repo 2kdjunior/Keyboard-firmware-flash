@@ -19,7 +19,7 @@ for lit in 0 1; do
   D=""
   [ $lit = 1 ] && D="-DHOLDS_LIT"
   for f in fw/src/matrix.c fw/src/soul.c fw/src/soul_plus.c core/soul_core.c core/soul_rtp.c fw/src/eeconfig.c \
-           fw/src/soul_live.c fw/src/soul_events.c fw/src/soul_floor.c \
+           fw/src/soul_live.c fw/src/soul_events.c fw/src/soul_floor.c fw/src/soul_rest.c \
            $T/sa_holds_test.c; do
     cc ${CFLAGS:-} -O1 -g -std=gnu17 $D -include $T/sa_holds_config.h \
       -I fw/hardware/at32f405xx -I fw/keyboards/soul-at32 -I fw/include \

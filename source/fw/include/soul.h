@@ -156,8 +156,10 @@ static inline uint8_t soul_echo_min(uint32_t key, uint8_t firm, bool pressed,
 }
 #endif
 
-// Lowest point mode on in the current profile
+// Lowest point mode on in the current profile. Play waits for trusted rest.
 bool soul_lowest_on(void);
+// The saved Lowest point switch, whether or not rest is trusted yet
+bool soul_lowest_saved(void);
 // Once per scan, after every key: saves what Lowest point mode learned once
 // the keyboard has been still for a while (`active` = a key is moving)
 void soul_lp_task(uint32_t now_us, bool active);
