@@ -104,7 +104,7 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
     : null;
   const page = localFiles((() => { try { return window.localStorage; } catch { return { length: 0, key: () => "", getItem: () => null, setItem() { throw new Error("no storage"); }, removeItem() {} }; } })());
   const files = () => (disk && !ctx.pretend ? disk : page);   // a pretend keyboard leaves nothing in Documents
-  let list = [], timer = null, last = null, lastId = null, failed = 0, chain = Promise.resolve(), keptAt = 0, asking = null;   // keptAt: copies finished; asking: the defaults the open question is about
+  let list = [], timer = null, last = null, lastId = null, failed = 0, chain = Promise.resolve(), keptAt = 0, asking = null, holdId = null;   // keptAt: copies finished; asking: the keyboard and defaults the open question is about; holdId: that keyboard's connect read failed
   const factoryKey = () => "soulhe-factory-" + fnv(ctx.kbId || "");
   let factoryMem = null, factoryMemId = null;
   const readFactory = () => {
@@ -160,7 +160,9 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
   }
   function showAsk(had, now) {
     // Compare later copies with the same normalized settings a copy would save.
-    asking = fromJson(toJson(now, metaOf()));
+    // The question belongs to the keyboard that was read, not to whichever one connects next.
+    asking = { id: ctx.kbId, now: fromJson(toJson(now, metaOf())) };
+    holdId = null;
     $("backtext").textContent = `This keyboard is back at its defaults. Your settings from ${when(had.file.at).replace("Today", "today")} are kept. Put them back?`;
     $("backbar").classList.remove("hidden"); $("backgo").dataset.name = had.file.name;
   }
@@ -179,12 +181,16 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
     if (ask) {
       const had = await shouldAsk(next, meta.caps);
       if (had) return { ask: had, now: next };
-    } else if (why === "auto" && asking && sameApartFromLock(next, asking)) {
+    } else if (why === "auto" && asking?.id === id && sameApartFromLock(next, asking.now)) {
       // A game lock can schedule a plain copy while the question is open.
       // The defaults, with or without that lock, must not replace the copy
       // the question is offering. A real change of yours is still saved.
       return null;
-    } else if (why === "auto" && asking) asking = null;
+    } else if (why === "auto" && holdId === id && await shouldAsk(next, meta.caps)) {
+      // The connect read failed before it could ask. A plain copy must not
+      // save those defaults over the copy this keyboard kept.
+      return null;
+    } else if (why === "auto" && asking?.id === id) asking = null;
     const was = why === "auto" && (lastId === id ? last : (await newest())?.data);
     const name = was && sameSettings(was, next) ? null : await unusedName(meta.board, id, why);
     if (name) await files().save(name, text);
@@ -229,7 +235,7 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
     meta: metaOf,
     get folder() { return !!files().folder; },
     read: async (name) => fromJson(await files().read(name)),
-    keepDefaults: () => { asking = null; return keep("auto").catch(trouble); },
+    keepDefaults: () => { asking = null; holdId = null; return keep("auto").catch(trouble); },
     // Before something that can lose settings. Answers true when they are
     // kept, false when that failed, null when no keyboard's settings are open.
     async before(why) {
@@ -242,7 +248,9 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
       // Keep the open-question guard until this read decides. A reconnect
       // while the question is open used to clear it first, and a Windows-key
       // lock copy already on its way then saved the defaults over the copy.
-      if (!can()) asking = null;
+      // Another keyboard does not inherit that question.
+      if (!can() || (asking && asking.id !== ctx.kbId)) asking = null;
+      if (!can() || (holdId && holdId !== ctx.kbId)) holdId = null;
       $("backbar").classList.add("hidden");
       await look(); onChange();
       if (!can()) return;
@@ -270,12 +278,21 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
             return;   // no copy of the defaults until you answer, so the question comes back after a re-plug
           }
           asking = null;
+          holdId = null;
           // Keep the read above only while it is still the newest keyboard
           // state. If a newer copy was kept after that read, or this copy
           // has to wait, read the keyboard again.
           const keptNow = await keep("auto", true, { now, at: readAt });
           if (keptNow?.ask) showAsk(keptNow.ask, keptNow.now);
-        } catch (e) { if (kb === ctx.kb) trouble(e, (ms) => { this.t = setTimeout(() => this.connect(), ms); }); }
+        } catch (e) {
+          if (kb === ctx.kb) {
+            // The read failed before this keyboard could be asked. Drop the
+            // previous question, and do not let a plain copy save the defaults.
+            asking = null;
+            holdId = ctx.kbId;
+            trouble(e, (ms) => { this.t = setTimeout(() => this.connect(), ms); });
+          }
+        }
       }, first);
     },
     // The list in Settings
