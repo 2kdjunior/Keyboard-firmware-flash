@@ -21,7 +21,7 @@ const path = require("node:path");
 const PORT = process.env.PORT || 8768;
 const URL0 = `http://127.0.0.1:${PORT}/?boxes`;
 
-const mock = () => {
+const mock = ({ isoB64, damaged }) => {
   const K = 1024;
   // The stock Keychron Q1 HE ISO chip: program, its USB descriptor 3434:0B11, settings in sector 5
   const stock = () => {
@@ -34,8 +34,13 @@ const mock = () => {
     for (let i = 0x20000; i < 0x20400; i++) m[i] = i & 0x7f;
     return m;
   };
-  // A pretend Soul build for the F401 (vectors, Soul's USB descriptor 1209:0001)
-  const soul = () => {
+  // The bundled Q1 HE ISO build: its SHA-256 is the one the page checks.
+  // A damaged copy is the same bytes with one bit flipped, so the check refuses it.
+  const bundled = Uint8Array.from(atob(isoB64), (c) => c.charCodeAt(0));
+  const soul = () => bundled;
+  const served = () => { if (!damaged) return bundled; const f = bundled.slice(); f[0x200] ^= 1; return f; };
+  // A Soul chip image with no model name in it, for the case where the chip does not say which keyboard it is
+  const namelessSoul = () => {
     const f = new Uint8Array(96 * K);
     for (let i = 8; i < f.length; i++) f[i] = (i * 29 + (i >> 8)) & 0x7f;
     f.set([0x00, 0x00, 0x01, 0x20, 0x01, 0x02, 0x00, 0x08], 0);
@@ -74,7 +79,7 @@ const mock = () => {
   Object.defineProperty(navigator, "hid", { value: { getDevices: async () => hidDevs, requestDevice: async () => hidDevs, addEventListener() {} } });
   window.soulDesktop = {
     readBundled: async (rel) => {
-      if (rel === "firmware/keychron/Soul-Keychron-Q1-HE-ISO-v2.19.bin") return soul();
+      if (rel === "firmware/keychron/Soul-Keychron-Q1-HE-ISO-v2.19.bin") return served();
       if (/^firmware\/keychron\//.test(rel)) throw new Error("ENOENT " + rel);
       return new Uint8Array(await (await fetch("/" + rel)).arrayBuffer());
     },
@@ -86,7 +91,7 @@ const mock = () => {
   // the same Q1 HE as an ANSI: same first sectors, another USB ID (3434:0B10)
   window.__ansiChip = () => { const m = stock(); m[0x801a] = 0x10; return m; };
   // a chip running Soul for a model (Soul's own builds say it: "Keychron Q1 HE ANSI (Soul)")
-  window.__soulChip = (name = "") => { const m = new Uint8Array(256 * K).fill(0xff); m.set(soul()); m.set(new TextEncoder().encode(name ? `${name} (Soul)\0` : ""), 0x5000); return m; };
+  window.__soulChip = (name = "") => { const m = new Uint8Array(256 * K).fill(0xff); m.set(namelessSoul()); m.set(new TextEncoder().encode(name ? `${name} (Soul)\0` : ""), 0x5000); return m; };
   window.__is = (dev, want) => dev.mem.length === want.length && dev.mem.every((v, i) => v === want[i]);
 };
 
@@ -105,13 +110,14 @@ const mock = () => {
   }
   const b = await chromium.launch();
   const errs = [];
-  const page = async (pre = "") => {
+  const ISO = fs.readFileSync(path.join(__dirname, "../firmware/keychron/Soul-Keychron-Q1-HE-ISO-v2.19.bin"));
+  const page = async (pre = "", { damaged = false } = {}) => {
     const ctx = await b.newContext({ viewport: { width: 1180, height: 1000 } });
     const p = await ctx.newPage();
     p.on("pageerror", (e) => errs.push(String(e)));
     p.on("console", (m) => { if (m.type() === "error" && !/ENOENT/.test(m.text())) errs.push(m.text()); });
     if (pre) await p.addInitScript(pre);
-    await p.addInitScript(mock);
+    await p.addInitScript(mock, { isoB64: ISO.toString("base64"), damaged });
     await p.goto(URL0);
     await p.waitForSelector("#kcdet", { state: "attached" });
     return p;
@@ -189,6 +195,27 @@ const mock = () => {
     await p.selectOption("#kcmodel", "K6-HE-ANSI");
     await p.waitForSelector(`${card} button:has-text("not built yet")`);
     ok(/not built yet/.test(await p.textContent("#kcsteps")) && await p.isDisabled(`${card} button:has-text("not built yet")`), "K6 HE: 'not built yet', Install disabled");
+    await p.close();
+  }
+  // 5b. A bundled copy whose hash does not match: the model stays picked, Save stays, the damaged-file message is shown
+  {
+    const p = await page("", { damaged: true });
+    await p.evaluate(() => window.__addDfu());
+    await p.waitForSelector(card);
+    await p.selectOption("#kcmodel", "Q1-HE-ISO");
+    await p.waitForSelector(`${card} button:has-text("1. Save the whole chip")`);
+    await waitStatus(p, /This program's copy of firmware\/keychron\/Soul-Keychron-Q1-HE-ISO-v2\.19\.bin is damaged/);
+    const steps = await p.textContent("#kcsteps");
+    ok(/Q1 HE ISO/.test(steps) && /damaged/.test(steps) && !/Pick your model first/.test(steps), "a damaged copy keeps the model picked and says the copy is damaged: " + steps.replace(/\s+/g, " ").slice(0, 180));
+    ok(await p.isDisabled(`${card} button:has-text("2. Install Soul")`), "Install stays off for a damaged copy");
+    ok((await reads(p)) === 0, "nothing was read from the chip");
+    await click(p, "1. Save the whole chip");
+    await waitStatus(p, /read twice and matched/);
+    ok(/read twice and matched/.test(await st(p)) && !/is damaged/.test(await st(p)), "the save result stays on the status line while the damaged copy is still picked: " + (await st(p)));
+    ok(/damaged/.test(await p.textContent("#kcsteps")), "the damaged-file message stays on the card after the save");
+    await p.selectOption("#kcmodel", "K6-HE-ANSI");
+    await p.waitForSelector(`${card} button:has-text("not built yet")`);
+    ok(!/is damaged/.test(await st(p)), "changing model clears the damaged-file warning: " + (await st(p)));
     await p.close();
   }
   // 6. The whole route: save (model recognised from the copy) -> install -> back to stock, and again after a reload

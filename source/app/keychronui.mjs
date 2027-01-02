@@ -77,7 +77,8 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
   let session = null;   // the whole-chip copy read this page load: { bytes, sha, name, kind, variant, research, installable, why }
   let busy = false;
   const cutOff = new Set();   // variant ids whose last write did not finish
-  const fwCache = new Map();   // variant id -> bytes | null (not built yet)
+  const fwCache = new Map();   // variant id -> bytes | null (not built yet, or the copy is damaged)
+  const fwWhy = new Map();     // variant id -> the damaged-file message, when checked() refused the copy
 
   const picked = () => KEYCHRON_VARIANTS.find((v) => v.id === pickId) || null;
   const pickedResearch = () => (pickId.startsWith("research:") ? pickId.slice(9) : null);
@@ -150,8 +151,10 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
     pickId = id || "";
     try { pickId ? store.setItem(PICK_KEY, pickId) : store.removeItem(PICK_KEY); } catch { /* ignore */ }
     if ($("kcmodel")) $("kcmodel").value = pickId;
-    if (why) status(why, "ok");
-    render();
+    // A new pick drops the previous line. The redraw puts the damaged-file
+    // warning back only when this model is the one whose copy failed the check.
+    status(why || "", why ? "ok" : "");
+    render().catch((e) => status(e.message, "bad"));
   }
 
   function status(text, kind = "") {
@@ -176,7 +179,10 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
       else { const r = await fetchFile(v.file); if (r.ok) fw = new Uint8Array(await r.arrayBuffer()); }
     } catch { fw = null; }
     if (fw && !fw.length) fw = null;
-    if (fw) fw = await checked(fw, v.sha256, v.file);
+    if (fw) {
+      try { fw = await checked(fw, v.sha256, v.file); fwWhy.delete(v.id); }
+      catch (e) { fwWhy.set(v.id, e.message); fw = null; }
+    } else fwWhy.delete(v.id);
     fwCache.set(v.id, fw);
     return fw;
   }
@@ -194,6 +200,12 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
     const devs = await df11Devices();
     const fw = v ? await firmwareFor(v) : null;
     if (seq !== renderSeq) return;
+    const damaged = v ? fwWhy.get(v.id) : "";
+    // Show the damaged-file warning when this model is picked and the status
+    // line is empty. A Save, restore, or driver result already on that line stays.
+    const shown = $("kcstatus")?.textContent || "";
+    if (damaged && !shown) status(damaged, "bad");
+    else if (!damaged && /This program's copy of .+ is damaged/.test(shown)) status("");
     if (devs.length) {
       $("kcdet").open = true;
       const more = root.closest("details#moreways"); // Home's "Other keyboards" fold
@@ -202,7 +214,8 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
     // How to get into the update mode
     const steps = $("kcsteps");
     if (v) {
-      steps.innerHTML = `<p class="note" style="margin:10px 0 0"><b style="color:var(--text)">${esc(v.name)}</b> · STM32F401 · ${v.keys} keys · Soul ${SOUL_KEYCHRON_VERSION}: ${fw ? "build included" : "<b>not built yet</b> (saving and putting a copy back still work)"}</p>
+      steps.innerHTML = `<p class="note" style="margin:10px 0 0"><b style="color:var(--text)">${esc(v.name)}</b> · STM32F401 · ${v.keys} keys · Soul ${SOUL_KEYCHRON_VERSION}: ${fw ? "build included" : damaged ? `<b>damaged copy</b> (saving and putting a copy back still work)` : "<b>not built yet</b> (saving and putting a copy back still work)"}</p>
+        ${damaged ? `<p class="note" style="margin:8px 0 0">${esc(damaged)}</p>` : ""}
         <ol class="note">${updateModeSteps(v).map((s) => `<li>${esc(s)}</li>`).join("")}</ol>`;
       if (!desktop && usb) {
         const row = document.createElement("div");
@@ -224,11 +237,11 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
     }
     const box = $("kcdevs");
     box.innerHTML = "";
-    for (const d of devs) box.appendChild(card(d, v, fw));
+    for (const d of devs) box.appendChild(card(d, v, fw, damaged));
     return devs.length;
   }
 
-  function card(dev, v, fw) {
+  function card(dev, v, fw, damaged = "") {
     const div = document.createElement("div");
     div.className = "kc-card";
     const head = `<h4>STM32 chip in its update mode</h4><small>USB 0483:DF11 (${esc(dev.productName || "STM32 BOOTLOADER")}) · built into the chip, so nothing done here can remove it</small>`;
@@ -248,7 +261,7 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
       </ol><div class="row"></div>`;
     const canInstall = !!(session && session.installable && fw);
     addButton(div, dev, "1. Save the whole chip", saveChip, !session);
-    addButton(div, dev, fw ? `2. Install Soul ${SOUL_KEYCHRON_VERSION} for ${v.name}` : `2. Install Soul for ${v.name} (not built yet)`, installSoul, !!session, canInstall);
+    addButton(div, dev, fw ? `2. Install Soul ${SOUL_KEYCHRON_VERSION} for ${v.name}` : damaged ? `2. Install Soul for ${v.name} (damaged copy)` : `2. Install Soul for ${v.name} (not built yet)`, installSoul, !!session, canInstall);
     addButton(div, dev, "Back to stock", (d) => backToStock(d, false), false, !!(saved || (session && session.kind === "keychron")));
     addButton(div, dev, "Back to stock from a file…", (d) => backToStock(d, true));
     if (desktop?.installRecoveryDriver) addButton(div, dev, "Install the update-mode driver", installDriver);
@@ -377,7 +390,7 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
     if (!session.installable) throw new Error(session.why || "Soul is not offered for this chip.");
     if (session.variant && session.variant.id !== v.id) throw new Error(`The saved chip is a ${session.variant.name}, but ${v.name} is picked. Nothing was written.`);
     const fw = await firmwareFor(v);
-    if (!fw) throw new Error(`Soul for the ${v.name} is not built yet. Nothing was written.`);
+    if (!fw) throw new Error(fwWhy.get(v.id) || `Soul for the ${v.name} is not built yet. Nothing was written.`);
     const bad = checkSoulKeychronImage(fw);
     if (bad) throw new Error(`${bad} Nothing was written.`);
     const stock = session.kind === "keychron" ? session : savedCopy(v.id);

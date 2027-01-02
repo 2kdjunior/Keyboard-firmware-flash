@@ -11,11 +11,14 @@
 //  D. Another Soul keyboard next to it is not "Soul is on".
 // usage: PORT=8743 node w669_ui.cjs   (app served on 127.0.0.1:$PORT by app/run.py)
 const { chromium } = require("playwright");
+const fs = require("node:fs");
+const path = require("node:path");
 const PORT = process.env.PORT || 8768;
 const URL = `http://127.0.0.1:${PORT}/?boxes`;
 const { file } = require("./at32_setup.cjs");
 const SETUP = "firmware/soul-at32/" + file("w669", "setup");
 const SOUL = "firmware/soul-at32/Soul-AT32-W669-v1.22.0.bin";
+const SETUP_LEN = fs.readFileSync(path.join(__dirname, "..", SETUP)).length;
 
 const mock = () => {
   const L = { connect: [], disconnect: [] };
@@ -61,18 +64,17 @@ const mock = () => {
   const ok = (c, m) => { if (!c) { console.log("FAIL", m); process.exitCode = 1; } else console.log("ok  ", m); };
   const F = await import("../fake_w669.mjs");
   const exe = Buffer.from(F.makeUpdaterExe(F.makeStockApp()));
-  const soulImg = Buffer.from(F.makeSoulImage());
-  // The setup file (it finds the keys): another length, so it is told apart on the chip
-  const setupImg = Buffer.from(F.makeSoulImage({ length: 0x1a000 }));
   const b = await chromium.launch();
-  const page = async (soulBytes = null) => {
+  // bundled: the real Soul files, whose SHA-256 the page checks. Otherwise the files are missing.
+  const page = async (bundled = false) => {
     const p = await b.newPage({ viewport: { width: 1180, height: 1100 } });
     p.errs = [];
     p.on("pageerror", (e) => p.errs.push(String(e)));
     p.on("console", (m) => { if (m.type() === "error" && !/404|Failed to load resource/.test(m.text())) p.errs.push(m.text()); });
-    await p.route("**/" + SOUL, (r) => soulBytes ? r.fulfill({ status: 200, contentType: "application/octet-stream", body: soulBytes }) : r.fulfill({ status: 404, body: "" }));
-    if (soulBytes) await p.route("**/" + SETUP, (r) => r.fulfill({ status: 200, contentType: "application/octet-stream", body: setupImg }));
-    else await p.route("**/" + SETUP, (r) => r.fulfill({ status: 404, body: "" }));
+    if (!bundled) {
+      await p.route("**/" + SOUL, (r) => r.fulfill({ status: 404, body: "" }));
+      await p.route("**/" + SETUP, (r) => r.fulfill({ status: 404, body: "" }));
+    }
     await p.addInitScript(mock);
     await p.goto(URL);
     await p.evaluate(() => window.__ready);
@@ -113,7 +115,7 @@ const mock = () => {
 
   // B. Install and back
   {
-    const p = await page(soulImg);
+    const p = await page(true);
     await p.waitForSelector("#w669card");
     ok(await p.isDisabled('#w669card button:has-text("2. Install")'), "Install locked before the stock file is kept");
     await choose(p, "1. Keep the stock file", "AULA.exe", exe);
@@ -129,7 +131,7 @@ const mock = () => {
     const kb = await p.evaluate(() => ({ log: window.__kb.log, bad: window.__kb.bad, untouched: window.__kb.untouched(), sent: window.__kb.sent.map((s) => s[1]) }));
     ok(kb.log.join() === "update-mode,erase,end,app:soul" && kb.bad.length === 0 && kb.untouched, "update mode -> erase, write, end -> Soul; bootloader and identity record untouched: " + kb.log.join());
     ok(kb.sent.every((c) => c === 0x0c), "only the one write packet was sent");
-    ok(await p.evaluate(() => { const m = window.__kb.mem; return (m[0x41e4] | (m[0x41e5] << 8) | (m[0x41e6] << 16)) === 0x1a000; }), "a fresh install puts the setup file on: the one with the key finder");
+    ok(await p.evaluate((n) => { const m = window.__kb.mem; return (m[0x41e4] | (m[0x41e5] << 8) | (m[0x41e6] << 16)) === n; }, SETUP_LEN), "a fresh install puts the setup file on: the one with the key finder");
     ok(await p.evaluate(() => { const m = window.__kb.mem; const io = 0x10040; const s = window.__stock, so = 0x1be00; for (let i = 0x50; i < 0x80; i++) if (m[io + i] !== s[so + i]) return false; return String.fromCharCode(...m.subarray(io, io + 9)) === "SOUL,W669"; }),
       "Soul on the chip carries the stock file's info block (boot keys)");
     await p.waitForSelector('#w669card button:has-text("Put the stock firmware back (AULA WIN 68 HE (standard))")');
@@ -146,7 +148,7 @@ const mock = () => {
 
   // C. A file with no W669 program
   {
-    const p = await page(soulImg);
+    const p = await page(true);
     await p.waitForSelector("#w669card");
     await choose(p, "1. Keep the stock file", "other.exe", Buffer.concat([Buffer.from("MZ"), Buffer.alloc(70000, 7)]));
     await msg(p, /No stock firmware for this keyboard in other\.exe/);
@@ -157,7 +159,7 @@ const mock = () => {
 
   // D. Another Soul keyboard is plugged in, and this one does not start
   {
-    const p = await page(soulImg);
+    const p = await page(true);
     await p.waitForSelector("#w669card");
     await choose(p, "1. Keep the stock file", "updater.exe", exe);
     await msg(p, /Kept: /);
