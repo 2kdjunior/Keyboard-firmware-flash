@@ -123,6 +123,10 @@ body:has(#status:not(.gone):not(:empty)) .app { padding-top:36px; }
    so a page that fits 1280x860 still fits while the bar is showing. */
 body:has(#status:not(.gone):not(:empty)) .tabs { height:calc(100vh - var(--toph) - 36px); }
 body:has(#status:not(.gone):not(:empty)) main { max-height:calc(100vh - var(--toph) - 36px); }
+/* The cap keeps a fitted page in the window. While a change waits for Save,
+   main has to grow past that cap so its own bottom padding can scroll the
+   last controls above the save bar. */
+body:has(#status:not(.gone):not(:empty)):has(#savebar.dirty) main { max-height:none; }
 
 /* ---- Type ---- */
 h2 { font-size:15px; line-height:1.35; margin:0 0 4px; font-weight:600; letter-spacing:-.005em; }
