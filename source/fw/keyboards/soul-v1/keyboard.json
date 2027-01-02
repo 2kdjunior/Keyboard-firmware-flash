@@ -663,7 +663,8 @@
   },
   "_soul": {
     "defines": {
-      "SOUL_SPEED_MIN_DT_US": "290u"
+      "SOUL_SPEED_MIN_DT_US": "290u",
+      "SOUL_REST": "1"
     },
     "pins_verified": false,
     "usb_hs_phy": true,

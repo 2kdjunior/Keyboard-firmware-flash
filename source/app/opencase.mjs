@@ -185,7 +185,7 @@ export async function ch32vRestore(io, { stock, progress = () => {} } = {}) {
 // HPMicro HPM5300
 //--------------------------------------------------------------------+
 
-export const HPM_SOUL = { id: "soul-hpm", file: `firmware/hpm/Soul-HPM-v${SOUL_VERSION}.bin`, sha256: "20b60e9b4596cea3336556ebb63f05d48573c89267db358309488db2cb5bc1ad" };
+export const HPM_SOUL = { id: "soul-hpm", file: `firmware/hpm/Soul-HPM-v${SOUL_VERSION}.bin`, sha256: "b88e8c0cda1854671bcbd96bd260a860f3c193294297ea710b9005c65ea3fd28" };
 const SECTOR = 4096;
 
 // Open the recovery-mode device (once per device: HpmIsp listens to its

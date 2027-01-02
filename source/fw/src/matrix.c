@@ -30,6 +30,7 @@
 #endif
 #include "soul.h"
 #include "soul_live.h"
+#include "soul_rest.h"
 #include "soul_plus.h"
 #include "soul_events.h"
 #include "wear_leveling.h"
@@ -188,10 +189,10 @@ static bitmap_t bottom_learned[] = MAKE_BITMAP(NUM_KEYS);
 static uint8_t rest_is[NUM_KEYS];
 // ... it may be off: the common movement jumped or the rests moved together,
 // and the key has not been seen at rest since
-#define REST_MOVED 1
+#define REST_MOVED MATRIX_REST_MOVED
 // ... and it is found as soon as the key is still: held at plug-in (rest set to
 // the median of all keys), or off after the rests moved
-#define REST_HELD 2
+#define REST_HELD MATRIX_REST_HELD
 // ... a finger pressed the key: it was seen to go down further than any shift
 // explains. Its rest stays until it is let go, however still it is
 #define REST_OWN 4
@@ -2023,6 +2024,7 @@ MATRIX_COLD ROOM_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
   window_start = now;
   last_active = now;
   save_pending = false;
+  soul_rest_restart();
 }
 
 #if defined(SOUL_SETTINGS_OFFSET)
@@ -3044,7 +3046,8 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
   // and learns as in Lowest point mode, and any other key learns its
   // actuation point and its Rapid Trigger distances
   const bool learn_all = frame_learn && !plain;
-  const bool lp = !plain && (lowest || (learn_all && soul_intent_on(soul)));
+  const bool lp = !plain && soul_rest_trusted() &&
+                  (lowest || (learn_all && soul_intent_on(soul)));
   const bool learns = lp || learn_all;
 #endif
   // The key's own actuation point (a plain key that learns starts from it)
@@ -3133,7 +3136,8 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
     key_matrix[i].distance = 0;
 #endif
 
-  const bool intent = soul_intent_on(soul) && !plain;
+  // Shallow fire stays off until rest is trusted (soul_rest.c)
+  const bool intent = soul_intent_on(soul) && !plain && soul_rest_trusted();
   if (!intent) {
     if (intent_state[i].phase != INTENT_IDLE || intent_state[i].run ||
         intent_state[i].pressed) {
@@ -4137,6 +4141,31 @@ void matrix_mirror_key(uint8_t key) {
 }
 #endif
 
+uint16_t matrix_key_rest(uint8_t key) {
+  return key < NUM_KEYS ? key_matrix[key].adc_rest_value : 0;
+}
+
+uint8_t matrix_key_travel(uint8_t key) {
+  if (key >= NUM_KEYS)
+    return 255;
+  // Rest is the low edge of the noise, so a resting reading often sits a
+  // little above adc_rest_value and matrix_distance is not 0. The key path
+  // treats a reading inside the noise floor as travel 0 (matrix_in_noise).
+  // Rest-trust uses that same rest at 0.
+  const uint8_t raw = matrix_distance(key, key_matrix[key].adc_filtered);
+#if defined(MATRIX_NOISE_FLOOR)
+  if (matrix_in_noise(key, key_matrix[key].distance == 0))
+    return 0;
+#endif
+  return raw;
+}
+
+uint8_t matrix_key_rest_is(uint8_t key) {
+  return key < NUM_KEYS ? rest_is[key] : 0;
+}
+
+uint32_t matrix_key_count(void) { return matrix_keys(); }
+
 #if defined(ANALOG_HAS_HEALTH)
 /**
  * @brief The ADC has stopped delivering: let go of every key
@@ -4166,6 +4195,8 @@ MATRIX_COLD static void matrix_release_stale(void) {
 #endif
 
 bool matrix_scan(void) {
+  // Rest-trust watches the rest records once a scan, until rest is trusted
+  soul_rest_task();
 #if defined(SOUL_SETTINGS_OFFSET) && SOUL_STATS
 #if defined(ANALOG_HAS_COLUMN_HOOK)
   if (!pass_counted)

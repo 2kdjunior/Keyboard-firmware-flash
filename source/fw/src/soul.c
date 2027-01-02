@@ -8,6 +8,7 @@
 #include "soul.h"
 #include "soul_live.h"
 #include "soul_plus.h"
+#include "soul_rest.h"
 
 #if defined(SOUL_SETTINGS_OFFSET)
 
@@ -1271,11 +1272,16 @@ SOUL_COLD ROOM_COLD void soul_init(void) {
 // Lowest point mode
 //--------------------------------------------------------------------+
 
-bool soul_lowest_on(void) {
+bool soul_lowest_saved(void) {
 #if defined(SOUL_NO_LOWEST)
   return false;
 #endif
   return soul_settings->lowest[eeconfig->current_profile] == 1;
+}
+
+bool soul_lowest_on(void) {
+  // The saved switch stays. Play waits until rest is trusted.
+  return soul_lowest_saved() && soul_rest_trusted();
 }
 
 // Learned values are saved once the keys have been still this long, and at

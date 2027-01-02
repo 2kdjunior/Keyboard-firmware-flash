@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "mad60he" / "tests"))
 from hmk_emu import Board  # noqa: E402
-from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R1  # noqa: E402
+from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1  # noqa: E402
 
 ELF = Path(sys.argv[1])
 N_KEYS, N_PROFILES = 68, 4
@@ -230,6 +230,28 @@ def ramp(keys, to, ms, hold_ms=0, frm=0.0):
 def ap():
     """Actuation point of key A in profile 0 (keyboard.json default)."""
     return 116
+
+
+# matrix_init is skipped, and this harness writes the rest records itself.
+# Rest-trust stays off until every key has rested for 400 ms. Latch that
+# here, then put the key records back: 400 ms of scans moves Ultra Click
+# by a few counts, and the play checks were written against the records
+# above. The rest-trust check restarts trust on its own.
+if "soul_rest_trusted" in S:
+    play = b.snapshot()
+    t0, n0 = T_US[0], now[0]
+    for _ in range(420 * 4):
+        step({})
+    b.run(S["soul_rest_trusted"], count=20_000)
+    assert b.reg(UC_ARM_REG_R0) & 0xFF, "rest did not become trusted after the keys rested"
+    b.restore(play)
+    T_US[0], now[0] = t0, n0
+    b.uc.mem_write(S["trusted"], b"\x01")
+    snap = b.snapshot()
+    b.restore(snap_defaults)
+    b.uc.mem_write(S["trusted"], b"\x01")
+    snap_defaults = b.snapshot()
+    b.restore(snap)
 
 
 # 3. Intent Trigger on A: a fast press fires well above the firm point, a slow

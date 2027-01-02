@@ -80,6 +80,10 @@
 // Rest calibration
 //--------------------------------------------------------------------+
 
+// What is known of a key's rest (matrix.c rest_is). Rest-trust reads these.
+#define MATRIX_REST_MOVED 1
+#define MATRIX_REST_HELD 2
+
 #if !defined(MATRIX_BOOT_HELD_MARGIN)
 // After the boot calibration, a key whose rest value is this many ADC counts
 // above the median rest of all keys is taken as held at plug-in: it starts
@@ -308,6 +312,15 @@ void matrix_mirror_key(uint8_t key);
  */
 void matrix_rest_here(uint8_t key, uint16_t rest);
 #endif
+
+// Rest records rest-trust reads: the saved rest, travel from matrix_distance
+// (0 when the reading is inside the noise floor, as the key path treats rest),
+// and the MATRIX_REST_HELD / MATRIX_REST_MOVED bits.
+uint16_t matrix_key_rest(uint8_t key);
+uint8_t matrix_key_travel(uint8_t key);
+uint8_t matrix_key_rest_is(uint8_t key);
+// Keys the board really has. Slots past this read a flat 0 and are not keys.
+uint32_t matrix_key_count(void);
 
 /**
  * @brief Update the key matrix to reflect the current state of the keys

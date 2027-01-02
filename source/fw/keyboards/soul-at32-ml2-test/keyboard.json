@@ -860,7 +860,8 @@
     },
     "defines": {
       "SOUL_SPEED_MIN_DT_US": "200u",
-      "SOUL_VENDOR_DIAG": 1
+      "SOUL_VENDOR_DIAG": 1,
+      "SOUL_REST": "1"
     }
   }
 }

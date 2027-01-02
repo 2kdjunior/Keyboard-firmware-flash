@@ -13,6 +13,7 @@
  */
 #include "soul_live.h"
 #include "soul_floor.h"
+#include "soul_rest.h"
 
 #if defined(SOUL_SETTINGS_OFFSET) && SOUL_LIVE
 
@@ -283,6 +284,7 @@ ROOM_COLD void soul_live_init(void) {
   memset(ui.fl_key, 255, sizeof(ui.fl_key));
   soul_live_quiet();
   soul_floor_init();
+  soul_rest_restart();
 }
 
 void soul_live_quiet(void) {
@@ -494,7 +496,7 @@ void soul_live_release(uint8_t key, uint8_t keycode) {
   if (!ui.hold_done && timer_read() - ui.down_ms < LIVE_TAP_MS) {
     if (keycode == SP_LEARN) {
       // Live learning on / off in this profile (the lock stays as it is)
-      const uint8_t v = soul_lowest_on() ? 0 : 1;
+      const uint8_t v = soul_lowest_saved() ? 0 : 1;
       wear_leveling_write(SOUL_SETTINGS_OFFSET +
                               offsetof(soul_settings_t, lowest) + p,
                           &v, 1);
@@ -510,6 +512,7 @@ void soul_live_release(uint8_t key, uint8_t keycode) {
 void soul_live_task(void) {
   live_plain_refresh();
   soul_floor_task();
+  soul_rest_task();
   const uint32_t now = timer_read();
 #if SOUL_ONBOARD
   ob_task(now);
@@ -525,7 +528,7 @@ void soul_live_task(void) {
     return;
   const uint32_t held = now - ui.down_ms;
   const uint8_t p = eeconfig->current_profile;
-  if (ui.code == SP_LEARN && held >= LIVE_LOCK_MS && soul_lowest_on()) {
+  if (ui.code == SP_LEARN && held >= LIVE_LOCK_MS && soul_lowest_saved()) {
     // Lock / unlock: keep using what was learned, stop changing it
     const bool lock = !soul_learn_locked(p);
     soul_learn_set(p, lock, soul_learn_trim(p));
@@ -582,7 +585,7 @@ static bool live_flashing(uint8_t key, int8_t *dir) {
 bool soul_live_lit(void) {
   const uint32_t now = timer_read();
   int8_t dir;
-  return ui.code || ui.pick || soul_floor_lit() ||
+  return ui.code || ui.pick || soul_floor_lit() || soul_rest_lit() ||
          (ui.note && now - ui.note_ms < LIVE_NOTE_MS) ||
          now - ui.profile_ms < LIVE_PROFILE_MS || live_flashing(255, &dir);
 }
@@ -603,10 +606,12 @@ static uint8_t live_digit(uint8_t key) {
 bool soul_live_paint(uint8_t key, uint8_t rgb[3]) {
   if (soul_floor_paint(key, rgb))
     return true;
+  if (soul_rest_paint(key, rgb))
+    return true;
   const uint32_t now = timer_read();
   const uint32_t held = now - ui.down_ms;
   const uint8_t p = eeconfig->current_profile;
-  const bool on = soul_lowest_on(), locked = soul_learn_locked(p);
+  const bool on = soul_lowest_saved(), locked = soul_learn_locked(p);
   // 1. Views while a menu key is held
   if (ui.code == SP_LEARN && held >= LIVE_TAP_MS) {
     if (key == ui.key)
