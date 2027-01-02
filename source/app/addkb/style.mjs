@@ -21,7 +21,7 @@ export const CSS = `
 .akb-kb { position:relative; width:100%; }
 .akb-kb i { position:absolute; padding:1.5px; font-style:normal; }
 .akb-kb i b { display:flex; align-items:center; justify-content:center; width:100%; height:100%; border-radius:4px; background:var(--s3); box-shadow:inset 0 0 0 1px var(--line-2); font-size:11px; font-weight:500; color:var(--dim); overflow:hidden; white-space:nowrap; transition:background-color .15s, color .15s, box-shadow .15s; }
-.akb-kb-labels { max-width:min(760px, calc((100vh - 340px) * var(--r))); }   /* a low window: all of it in view */
+.akb-kb-labels { max-width:min(760px, calc((100vh - 360px) * var(--r))); }   /* a low window: the picture and the count stay in view */
 .akb-kb i.akb-hit b { background:var(--ok-soft); color:var(--ok); box-shadow:inset 0 0 0 1px var(--ok-line); }
 .akb-kb.akb-lit i b { background:var(--accent-soft); box-shadow:inset 0 0 0 1px var(--accent-line); }
 .akb-way { border-top:1px solid var(--line); padding:16px 0 0; }

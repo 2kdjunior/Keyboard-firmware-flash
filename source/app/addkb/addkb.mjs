@@ -513,7 +513,8 @@ export function mountAddKb(el, env = {}) {
             const open = finderOpen();
             seen ||= open;
             same = soulState()?.setUp && !page.moving?.() ? same + 1 : 0;
-            if (same >= 3 || (seen && !open && !isFlashing() && !page.moving?.() && !page.soul?.() && await soulHere())) go("keys");
+            // (soul() is empty while the keyboard restarts: that is not "keys set up")
+            if (same >= 3 || (seen && !open && !isFlashing() && !page.moving?.() && page.soul == null && await soulHere())) go("keys");
           }, ms.tick);
         },
       };
