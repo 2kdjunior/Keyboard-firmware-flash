@@ -135,7 +135,7 @@ export function createPad(ctx) {
   const box = $("padbox");
   const tab = () => document.querySelector('.subtabs [data-tab="pad"]');
   let ok = false, on = false, buttons = [], options = [], custom = false, stillType = false;
-  let working = false, gen = 0, noRoom = "";
+  let working = false, gen = 0, noRoom = "", choice = 0;
 
   const hasJobs = () => buttons.some(Boolean);
   const current = () => (custom ? "custom" : Object.keys(PRESETS).find((id) => String(presetButtons(id, ctx.BOARD, ctx.N)) === String(buttons)) || (hasJobs() ? "custom" : null));
@@ -193,9 +193,12 @@ export function createPad(ctx) {
       if (hasJobs()) change("Keys still type", () => write(buttons, options));
     });
     $("padundo").addEventListener("click", async () => {
+      // Undo reads the keyboard back before it returns. A Custom pick made
+      // during that read must stay: clearing it afterwards hid the job list.
+      const mine = choice;
       try {
         const s = await ctx.undoAll.undo("pad", ctx.loadProfile);
-        if (s) { custom = false; ctx.status(`${s.name} undone.`, "ok"); }
+        if (s) { if (mine === choice) custom = false; ctx.status(`${s.name} undone.`, "ok"); }
       } catch (e) { ctx.status(`Undo stopped: ${goneWords(e)}. Press Undo again.`, "bad"); }
       await refresh();
     });
@@ -214,7 +217,7 @@ export function createPad(ctx) {
     $("padjob").value = buttons[k] || 0;
     $("padjob").addEventListener("change", (e) => {
       const next = buttons.slice(); next[k] = +e.target.value;
-      custom = true;
+      custom = true; choice++;
       change(`${ctx.keyName(k)}'s job`, () => write(next, options));
     });
   }
@@ -242,6 +245,7 @@ export function createPad(ctx) {
   }
   const curve = (start, full, shape) => change("the curve", () => ctx.kb.setGamepadOptions(ctx.profile, [...curveFor(start, full, shape), options[8]]));
   function choose(id) {
+    choice++;
     if (id === "custom") { custom = true; return draw(); }
     custom = false;
     return change(PRESETS[id].name, () => write(presetButtons(id, ctx.BOARD, ctx.N), [...curveFor(PRESET_START, PRESET_FULL), options[8]]));

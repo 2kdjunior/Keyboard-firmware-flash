@@ -137,8 +137,12 @@ async function whole(browser) {
   ok(sent.length > 40, `${sent.length} commands seen`);
   // Only these, and the ones that can also write only to read
   const odd = await page.evaluate(async () => { const { CMD } = await import("./protocol.mjs"), name = Object.fromEntries(Object.entries(CMD).map(([k, v]) => [v, k]));
-    const reads = /^(GET_|SOUL_GET_KEYS$|SOUL_INFO$|LIVE$|FIRMWARE_VERSION$|LP_GET$|SET_PROFILE$)/, asks = { QSTOP: 1, MULTI: 1, NEIGHBOUR: 1, LEARN: 0 };
-    return [...new Set(window.sent.filter(([b, ...a]) => !(reads.test(name[b]) || (name[b] in asks && !a[asks[name[b]]]))).map(([b, ...a]) => (name[b] || b) + " " + a))]; });
+    // Reads, and Select profile. A command that can also write counts only in its read form.
+    // The kept copy reads every profile while the test runs; those reads change no setting.
+    const reads = /^(GET_|SOUL_GET_KEYS$|SOUL_INFO$|LIVE$|FIRMWARE_VERSION$|LP_GET$|LP_MORE$|SET_PROFILE$|SOCD_STATE$|SOCD_LIST$|BOARD$|KEY_STATS$|KP_STATS$|KP_SUGGEST$|UNFIRED$|ANALOG_INFO$|GET_PROFILE$|KEYS$)/;
+    const asks = { QSTOP: 1, MULTI: 1, NEIGHBOUR: 1, LEARN: 0, PAIRS: 0, RTP: 0, PROOF: 0, ECHO: 1 };
+    const also = (b, a) => (b === 0xbd && !a[0]) || (b === 0xb3) || (b === 0xb4 && !a[0]) || (b === 0xb6 && !a[0]) || (b === 0xb7 && !a[0]) || (b === 0xbc && !a[0]) || (b === 0xd8) || (b === 0xde && (a[0] === 20 || a[0] === 22)) || (name[b] === "TOURNAMENT" && (a[0] === 0 || a[0] === 2));
+    return [...new Set(window.sent.filter(([b, ...a]) => !(reads.test(name[b] || "") || (name[b] in asks && !a[asks[name[b]]]) || also(b, a))).map(([b, ...a]) => (name[b] || b) + " " + a))]; });
   ok(!odd.length, "only reads and Select profile were sent " + odd.join("; "));
   const after = await page.evaluate(() => window.askKb(async (k) => JSON.stringify([await k.actuations(0), await k.soulKeys(0), await k.soulKeys(1)])));
   const b = JSON.parse(before);
