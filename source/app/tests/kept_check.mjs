@@ -437,6 +437,112 @@ ok(same(tooMany([...Array(5).keys()].map((i) => fileName("K", "x", "auto", new D
   els.asked = false;
   await keptSwap.connect();
   ok(await wait(() => els.asked) && /back at its defaults/.test(els.backtext.textContent), "the later keyboard still asks before its defaults are saved", els.backtext.textContent);
+
+  // Switch by game can lock the Windows key before the connect read. The key
+  // settings are still gone, so the copy it kept is still offered, and the
+  // defaults are not saved over it.
+  store.clear(); storage.full = false;
+  const kbLock = new Keyboard(fakeKeyboard(), 68);
+  ctx.kb = kbLock; ctx.kbId = "winlock";
+  const keptLock = createAutoBackup(ctx, { wait: { quiet: 5000, first: 5, again: 40 } });
+  await keptLock.connect();
+  ok(await wait(() => names().some((n) => readName(n)?.tag === fnv("winlock"))), "win lock: a first copy is kept");
+  await kbLock.setKey(0, 0, 3, 14);
+  ok(await keptLock.before("update"), "win lock: the copy with your key is kept");
+  const locked = new Keyboard(fakeKeyboard(), 68);
+  await locked.setWinLock(true);
+  ctx.kb = locked;
+  els.asked = false;
+  await keptLock.connect();
+  ok(await wait(() => els.asked) && /back at its defaults/.test(els.backtext.textContent), "a Windows key lock does not hide the offer of the settings it kept", els.backtext.textContent);
+  const lockNewest = names().map(readName).filter((f) => f && f.tag === fnv("winlock")).sort((a, b) => b.at - a.at || b.name.localeCompare(a.name))[0];
+  ok(lockNewest && JSON.parse(store.get("soulhe-kept-" + lockNewest.name)).profiles[0].keymap[0][3] === 14, "that offer does not save the defaults over the copy", lockNewest && lockNewest.name);
+
+  // The lock alone, with the last copy otherwise the same, is not a reset.
+  store.clear(); storage.full = false;
+  const kbOnly = new Keyboard(fakeKeyboard(), 68);
+  ctx.kb = kbOnly; ctx.kbId = "lockonly";
+  const keptOnly = createAutoBackup(ctx, { wait: { quiet: 5000, first: 5, again: 40 } });
+  await keptOnly.connect();
+  ok(await wait(() => names().some((n) => readName(n)?.tag === fnv("lockonly"))), "lock only: a first copy is kept");
+  await kbOnly.setWinLock(true);
+  els.asked = false;
+  await keptOnly.connect();
+  await new Promise((r) => setTimeout(r, 80));
+  ok(!els.asked, "the Windows key lock alone does not ask to put the last copy back");
+
+  // A first factory read during a game still remembers the factory look.
+  // A later compare uses that snapshot, so a change factoryLook cannot see
+  // is saved instead of offered back.
+  store.clear(); storage.full = false;
+  const kbGame = new Keyboard(fakeKeyboard(), 68);
+  await kbGame.setWinLock(true);
+  ctx.kb = kbGame; ctx.kbId = "gamefirst";
+  const keptGame = createAutoBackup(ctx, { wait: { quiet: 5000, first: 5, again: 40 } });
+  await keptGame.connect();
+  ok(await wait(() => names().some((n) => readName(n)?.tag === fnv("gamefirst"))), "game first: a first copy is kept");
+  const snap = JSON.parse(store.get("soulhe-factory-" + fnv("gamefirst")) || "null");
+  ok(snap && snap.light?.rgb && snap.options != null, "a factory read with only the Windows key locked still remembers the factory look", JSON.stringify(snap && { options: snap.options, rgb: !!snap.light?.rgb }));
+  await kbGame.setLearn(0, true, 2);
+  ok(await keptGame.before("update"), "game first: the copy with the learning lock is kept");
+  els.asked = false;
+  await keptGame.connect();
+  await new Promise((r) => setTimeout(r, 80));
+  ok(!els.asked, "a later compare uses that snapshot, so the learning lock is not offered back as a reset");
+
+  // The lock write can land while the question is open and schedule a plain copy.
+  store.clear(); storage.full = false;
+  const kbAsk = new Keyboard(fakeKeyboard(), 68);
+  ctx.kb = kbAsk; ctx.kbId = "asklock";
+  const keptAsk = createAutoBackup(ctx, { wait: { quiet: 40, first: 5, again: 40 } });
+  await keptAsk.connect();
+  ok(await wait(() => names().some((n) => readName(n)?.tag === fnv("asklock"))), "ask lock: a first copy is kept");
+  await kbAsk.setKey(0, 0, 3, 16);
+  ok(await keptAsk.before("update"), "ask lock: the copy with your key is kept");
+  ctx.kb = new Keyboard(fakeKeyboard(), 68);
+  els.asked = false;
+  await keptAsk.connect();
+  ok(await wait(() => els.asked), "ask lock: the defaults question is open");
+  await ctx.kb.setWinLock(true);
+  await new Promise((r) => setTimeout(r, 200));
+  const askNewest = names().map(readName).filter((f) => f && f.tag === fnv("asklock")).sort((a, b) => b.at - a.at || b.name.localeCompare(a.name))[0];
+  ok(askNewest && JSON.parse(store.get("soulhe-kept-" + askNewest.name)).profiles[0].keymap[0][3] === 16, "a lock while the question is open does not save the defaults over the kept copy", askNewest && askNewest.name);
+  els.asked = false;
+  await keptAsk.connect();
+  ok(await wait(() => els.asked) && /back at its defaults/.test(els.backtext.textContent), "a later reconnect still offers the older copy", els.backtext.textContent);
+
+  // The open question belongs to the keyboard that was read. Another keyboard
+  // whose connect read fails must not have a plain copy save its defaults
+  // over the copy it kept.
+  store.clear(); storage.full = false;
+  const kbOne = new Keyboard(fakeKeyboard(), 68);
+  ctx.kb = kbOne; ctx.kbId = "ask-one";
+  const keptTwo = createAutoBackup(ctx, { wait: { quiet: 5000, first: 5, again: 5000 } });
+  await keptTwo.connect();
+  ok(await wait(() => names().some((n) => readName(n)?.tag === fnv("ask-one"))), "two keyboards: the first copy is kept");
+  await kbOne.setKey(0, 0, 3, 17);
+  ok(await keptTwo.before("update"), "two keyboards: the first keyboard's key is kept");
+  ctx.kb = new Keyboard(fakeKeyboard(), 68);
+  els.asked = false;
+  await keptTwo.connect();
+  ok(await wait(() => els.asked), "two keyboards: the first keyboard's question is open");
+  const kbTwo = new Keyboard(fakeKeyboard(), 68);
+  ctx.kb = kbTwo; ctx.kbId = "ask-two";
+  await keptTwo.connect();
+  ok(await wait(() => names().some((n) => readName(n)?.tag === fnv("ask-two"))), "two keyboards: the second keyboard's first copy is kept");
+  await kbTwo.setKey(0, 0, 3, 18);
+  ok(await keptTwo.before("update"), "two keyboards: the second keyboard's key is kept");
+  const wipedTwo = new Keyboard(fakeKeyboard(), 68);
+  const macrosTwo = wipedTwo.macros.bind(wipedTwo);
+  wipedTwo.macros = async () => { throw new Error("The keyboard did not answer"); };
+  ctx.kb = wipedTwo;
+  els.asked = false;
+  await keptTwo.connect();
+  ok(await wait(() => /could not be made/.test(keptTwo.html())), "two keyboards: the second connect read fails");
+  wipedTwo.macros = macrosTwo;
+  ok(await keptTwo.before("auto"), "two keyboards: a plain copy after that failed read finishes");
+  const twoNewest = names().map(readName).filter((f) => f && f.tag === fnv("ask-two")).sort((a, b) => b.at - a.at || b.name.localeCompare(a.name))[0];
+  ok(twoNewest && JSON.parse(store.get("soulhe-kept-" + twoNewest.name)).profiles[0].keymap[0][3] === 18, "a failed connect on the next keyboard does not save its defaults over the copy it kept", twoNewest && twoNewest.name);
 }
 
 { // MadLions stock reads: a cut-short answer is not treated as settings
