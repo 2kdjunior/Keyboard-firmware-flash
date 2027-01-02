@@ -209,6 +209,13 @@ const mock = ({ isoB64, damaged }) => {
     ok(/Q1 HE ISO/.test(steps) && /damaged/.test(steps) && !/Pick your model first/.test(steps), "a damaged copy keeps the model picked and says the copy is damaged: " + steps.replace(/\s+/g, " ").slice(0, 180));
     ok(await p.isDisabled(`${card} button:has-text("2. Install Soul")`), "Install stays off for a damaged copy");
     ok((await reads(p)) === 0, "nothing was read from the chip");
+    await click(p, "1. Save the whole chip");
+    await waitStatus(p, /read twice and matched/);
+    ok(/read twice and matched/.test(await st(p)) && !/is damaged/.test(await st(p)), "the save result stays on the status line while the damaged copy is still picked: " + (await st(p)));
+    ok(/damaged/.test(await p.textContent("#kcsteps")), "the damaged-file message stays on the card after the save");
+    await p.selectOption("#kcmodel", "K6-HE-ANSI");
+    await p.waitForSelector(`${card} button:has-text("not built yet")`);
+    ok(!/is damaged/.test(await st(p)), "changing model clears the damaged-file warning: " + (await st(p)));
     await p.close();
   }
   // 6. The whole route: save (model recognised from the copy) -> install -> back to stock, and again after a reload

@@ -151,7 +151,9 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
     pickId = id || "";
     try { pickId ? store.setItem(PICK_KEY, pickId) : store.removeItem(PICK_KEY); } catch { /* ignore */ }
     if ($("kcmodel")) $("kcmodel").value = pickId;
-    if (why) status(why, "ok");
+    // A new pick drops the previous line. The redraw puts the damaged-file
+    // warning back only when this model is the one whose copy failed the check.
+    status(why || "", why ? "ok" : "");
     render().catch((e) => status(e.message, "bad"));
   }
 
@@ -199,7 +201,11 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
     const fw = v ? await firmwareFor(v) : null;
     if (seq !== renderSeq) return;
     const damaged = v ? fwWhy.get(v.id) : "";
-    if (damaged) status(damaged, "bad");
+    // Show the damaged-file warning when this model is picked and the status
+    // line is empty. A Save, restore, or driver result already on that line stays.
+    const shown = $("kcstatus")?.textContent || "";
+    if (damaged && !shown) status(damaged, "bad");
+    else if (!damaged && /This program's copy of .+ is damaged/.test(shown)) status("");
     if (devs.length) {
       $("kcdet").open = true;
       const more = root.closest("details#moreways"); // Home's "Other keyboards" fold
