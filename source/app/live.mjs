@@ -8,7 +8,7 @@ import { openFolds } from "./guard.mjs";
 
 export const SP = { MISSED: 0xe1, MISCLICK: 0xf9, LEARN: 0xfa, LEARN_RESET: 0xfb, STRICTER: 0xfc, LOOSER: 0xfd, NOISE_CHECK: 0xfe,
   // 2.25: actuation and Rapid Trigger from the keyboard (fw/src/soul_live.c)
-  DEEPER: 0xe2, HIGHER: 0xe3, RT_LESS: 0xe4, RT_MORE: 0xe5 };
+  DEEPER: 0xe2, HIGHER: 0xe3, RT_LESS: 0xe4, RT_MORE: 0xe5, RTP_PLUS: 0xe6 };
 const KC_TRNS = 1;
 export const TRIM_MAX = 4;
 
@@ -25,6 +25,7 @@ export const CONTROLS = [
   [SP.DEEPER, "Fire later", "Every key in this profile fires about 0.1 mm deeper. While you press, the number row shows W's point: white the millimetres, blue the tenths (1.8 mm: 1 white, 8 blue)."],
   [SP.RT_MORE, "Rapid Trigger more", "Keys with Rapid Trigger on react to about 0.05 mm less movement. The number row shows W's distance: white the tenths, blue the hundredths."],
   [SP.RT_LESS, "Rapid Trigger less", "Keys with Rapid Trigger on need about 0.05 mm more movement to press again or let go."],
+  [SP.RTP_PLUS, "Rapid Trigger +", "Tap, then press a key. Hold it lightly, the way you hold it in a game, then hard. The key's light shows how much its floor gives. Tap again to turn Rapid Trigger + on or off for that key. Esc cancels."],
 ];
 // The actuation and Rapid Trigger keys: only on firmware that has them
 export const ONBOARD = new Set([SP.HIGHER, SP.DEEPER, SP.RT_MORE, SP.RT_LESS]);

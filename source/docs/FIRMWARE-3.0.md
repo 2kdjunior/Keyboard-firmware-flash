@@ -12,96 +12,96 @@ The same sources and compilers give the same bytes: `python3 tools/build_all.py 
 
 | File (in app/firmware) | For | Version | Bytes | Flash free | RAM free | SHA-256 |
 |---|---|---|---|---|---|---|
-| `Soul68HE-v2.19.bin` | MAD68 HE Limited | 2.19 | 122038 | 664412 | 67308 | `f7de6e3f38b6e9b229c8498af4ed3ca96df15d7c4eea9a5313d9e83fe5ef52f0` |
-| `soul-v1/soul-v1-k56.bin` | MadLions V1 boards, 56 keys | 2.19 | 121342 | 665108 | 73388 | `b0359f0226edfa4ab093e91883ebf240b3b51f0f9eaa086aaa59d1c8fe63271f` |
-| `soul-v1/soul-v1-k57.bin` | MadLions V1 boards, 57 keys | 2.19 | 121506 | 664944 | 72812 | `91b1ada15dba9f3e4f89028aab04215e62f11e5ec653165ded28373e02dd0e99` |
-| `soul-v1/soul-v1-k58.bin` | MadLions V1 boards, 58 keys | 2.19 | 121290 | 665160 | 72324 | `af74803a32e8fba6124ced4fff68b8da5c7ca3fb6a31cdae22c34dd3a6bde8de` |
-| `soul-v1/soul-v1-k59.bin` | MadLions V1 boards, 59 keys | 2.19 | 121502 | 664948 | 71788 | `abcac38ade25a51d4d9e26912527e1f252739e864b39eb9a8a9beb8e9d2268a3` |
-| `soul-v1/soul-v1-k60.bin` | MadLions V1 boards, 60 keys | 2.19 | 121410 | 665040 | 71308 | `53e72614835766511b87b41f01113eb6020b4bd480ca76a9b9a31d51e73e1eef` |
-| `soul-v1/soul-v1-k61.bin` | MadLions V1 boards, 61 keys | 2.19 | 121446 | 665004 | 70748 | `1d0d750d29a760a5c55e5cc72dcf1ed268cf5c7ca56837de3be7653d718006f9` |
-| `soul-v1/soul-v1-k62.bin` | MadLions V1 boards, 62 keys | 2.19 | 121266 | 665184 | 70260 | `d0105434df6eb335c019e7720a780270f2ab1846a687b460e735ea59b1f38d53` |
-| `soul-v1/soul-v1-k63.bin` | MadLions V1 boards, 63 keys | 2.19 | 121366 | 665084 | 69716 | `ef49af74b747c26713b20ac31c066ea81c81c90a62bcddfc882f8c535aaf2cb8` |
-| `soul-v1/soul-v1-k64.bin` | MadLions V1 boards, 64 keys | 2.19 | 121226 | 665224 | 69244 | `fce4b037e071b6b60fbeaada410a9669ff7dfc1694b8067bd1b6c85825e3ed2d` |
-| `soul-v1/soul-v1-k65.bin` | MadLions V1 boards, 65 keys | 2.19 | 121390 | 665060 | 68612 | `acae610e1e736a1036cc0fa3eee7fd4f379abe5f380eff32b48bd9c58a72801e` |
-| `soul-v1/soul-v1-k66.bin` | MadLions V1 boards, 66 keys | 2.19 | 121226 | 665224 | 68124 | `7b5c61975429c83dd4c2fdb2741302a463a92d71f79d992a31c782a35aa2fc34` |
-| `soul-v1/soul-v1-k67.bin` | MadLions V1 boards, 67 keys | 2.19 | 121410 | 665040 | 67588 | `60498b827534357aab2c35dbadbac14fa4e35504ab26666f9ad98d4f3414fd77` |
-| `soul-v1/soul-v1-k68.bin` | MadLions V1 boards, 68 keys | 2.19 | 121378 | 665072 | 67100 | `812bd5ab53213eca55a0dd4232f6a7027e4bae0cae9447482a173945a8945f7c` |
-| `soul-v1/soul-v1-k69.bin` | MadLions V1 boards, 69 keys | 2.19 | 121462 | 664988 | 66540 | `7b6c01d20f960b63cf09cec8d24a08338a73f2d9e445d3d20d97d07974e996f2` |
-| `soul-v1/soul-v1-k70.bin` | MadLions V1 boards, 70 keys | 2.19 | 121386 | 665064 | 66060 | `a1e4e860b5f718069dd2da8e25df20e7c36c78a3c7f892a5ceb4615602535301` |
-| `soul-v1/soul-v1-k71.bin` | MadLions V1 boards, 71 keys | 2.19 | 121430 | 665020 | 65516 | `a716d2fd4f8d4de146ae9d720f9ca6503ee923075c27faf8dc56dd8ad77dc04d` |
-| `soul-v1/soul-v1-k72.bin` | MadLions V1 boards, 72 keys | 2.19 | 121362 | 665088 | 65036 | `0bd0a7d52df9d45f1cb21143a477f4ea9f2e4d6aaec05e4ab4351543bd2997b6` |
-| `soul-v1/soul-v1-k73.bin` | MadLions V1 boards, 73 keys | 2.19 | 121462 | 664988 | 64468 | `8c49274f835d7e1cfa22546a583a8195f40cb4823a879fd77479f07e684c1c56` |
-| `soul-v1/soul-v1-k74.bin` | MadLions V1 boards, 74 keys | 2.19 | 121242 | 665208 | 63988 | `fa3d2a41095b5db8af0c33c89d88f8e460fa4ffcf27c6aca459f772d9aee9dc2` |
-| `soul-v1/soul-v1-k75.bin` | MadLions V1 boards, 75 keys | 2.19 | 121442 | 665008 | 63444 | `192d60fa2be67065176575ed4081acf03563ce4af8f66bd140e8c937a2b0dcec` |
-| `soul-at32/Soul-AT32-v1.22.0.bin` | Any AT32F405, chip's recovery mode | 1.22.0 | 85132 | 2932 | 24884 | `6a03f857aeb6aa1493b1ad9c6f87ce99a4074a6d2e8b4ba8de07e2501e28ba4a` |
-| `soul-at32/Soul-AT32-setup-v1.22.0.bin` | Any AT32F405, recovery mode, with the key finder | 1.22.0 | 82876 | 5188 | 24924 | `11fd9d226256ee04ed2cbc0df2b98022e6019aacf26da468e14dbdbb838a9230` |
-| `soul-at32/Soul-AT32-ML2-v1.22.0.bin` | MadLions V2 updater | 1.22.0 | 128712 | 312 | 2952 | `6d49698393a887a39560845783323041a87da5116e10a728a4f21d0b1d24dbf4` |
-| `soul-at32/Soul-AT32-ML2-setup-v1.22.0.bin` | MadLions V2 updater, with the key finder | 1.22.0 | 124604 | 4420 | 2992 | `a62602bcb67df9ba2e69972ead3168cabea60b98440d395b729f4635bf8e47e9` |
-| `soul-at32/Soul-AT32-ML2-test-v1.22.0.bin` | MadLions V2 updater, start-up test | 1.22.0 | 118024 | 11000 | 4632 | `0ac52f4e1b00a3aa04ffb8c6236b8a7b1dcdd73b346a03e05ce56e285f85c24a` |
-| `soul-at32/Soul-AT32-RY-v1.22.0.bin` | RongYuan updater | 1.22.0 | 142904 | 456 | 3520 | `cccaec35aa32236527596c30a72a97e8b3697c011a47283a28552937152eace2` |
-| `soul-at32/Soul-AT32-W669-v1.22.0.bin` | Witmod W669 updater | 1.22.0 | 119804 | 1068 | 7952 | `ba8a93737dd198bceb377eb565d1684f2af0d02d1260894de8f4c59c9376207a` |
-| `soul-at32/Soul-AT32-W669-setup-v1.22.0.bin` | Witmod W669 updater, with the key finder | 1.22.0 | 116928 | 4824 | 8000 | `a446ad8db4271b941803542a81f030a5e22ac253329f665cb08e6e89895d8584` |
-| `nuphy/Soul-NuPhy-Air75HE-v2.19.bin` | NuPhy Air75 HE | 2.19 | 112704 | 111760 | 33840 | `850b971ee08af40af9f2eac4ebad3373ff6c53821c9951e40dd46c951c248019` |
-| `keychron/Soul-Keychron-K10-HE-ANSI-v2.19.bin` | Keychron K10 HE ANSI | 2.19 | 93104 | 37968 | 4476 | `94c49d42089624691fe78bba4d58f41c468f8da1b88aa393ca6305e3d408e495` |
-| `keychron/Soul-Keychron-K10-HE-ISO-v2.19.bin` | Keychron K10 HE ISO | 2.19 | 93160 | 37912 | 4084 | `61da0d14af387bf3824e3fcb22b1c29e75a0c41c033668f84e745c8e5fff7631` |
-| `keychron/Soul-Keychron-K2-HE-ANSI-v2.19.bin` | Keychron K2 HE ANSI | 2.19 | 94328 | 36744 | 11036 | `fa7a9732ed19662c6f9f5185b0e9fac3b9d68f4c77144db42aefeec733ae8e1e` |
-| `keychron/Soul-Keychron-K2-HE-ISO-v2.19.bin` | Keychron K2 HE ISO | 2.19 | 94388 | 36684 | 10636 | `c9f49aa3d9005d3e4e651f26f89e310faf8904f08b60db04ecd391f64e4565eb` |
-| `keychron/Soul-Keychron-K2-HE-JIS-v2.19.bin` | Keychron K2 HE JIS | 2.19 | 94372 | 36700 | 9900 | `44636a83eea54ed83ca98a6c059f5e019d0eae8142c4817f5760784436a85d8a` |
-| `keychron/Soul-Keychron-K4-HE-ANSI-v2.19.bin` | Keychron K4 HE ANSI | 2.19 | 93016 | 38056 | 5956 | `6a3970790d216af835291aeab64e5d7b12ace91fb368005d7d10fb7f0bac6c5a` |
-| `keychron/Soul-Keychron-K4-HE-ISO-v2.19.bin` | Keychron K4 HE ISO | 2.19 | 93032 | 38040 | 5556 | `a653bf7273baf81eee4c2c55a06eae61f81d2bf798d285631683a09f29a7e21d` |
-| `keychron/Soul-Keychron-K4-HE-JIS-v2.19.bin` | Keychron K4 HE JIS | 2.19 | 93064 | 38008 | 4844 | `86bfe93558607249c39b481688a6a4e5f89e4514c55f469d3c9e56429d51b992` |
-| `keychron/Soul-Keychron-K6-HE-ANSI-v2.19.bin` | Keychron K6 HE ANSI | 2.19 | 94288 | 36784 | 16876 | `d26d169b6aeda3104c4c5049c58b0c630f1a14f55e47bad4335a9a4802f3f078` |
-| `keychron/Soul-Keychron-K8-HE-ANSI-v2.19.bin` | Keychron K8 HE ANSI | 2.19 | 94364 | 36708 | 9900 | `2afc5a11f33d4db6ac52fe06ab0ccc07a71de191c4e07eab07b625e66b4cb52d` |
-| `keychron/Soul-Keychron-K8-HE-ISO-v2.19.bin` | Keychron K8 HE ISO | 2.19 | 94384 | 36688 | 9540 | `834df7b09035a84ded81896cf21f94233d851ba38a58bd050fbfe4cb07bb357e` |
-| `keychron/Soul-Keychron-K8-HE-JIS-v2.19.bin` | Keychron K8 HE JIS | 2.19 | 94448 | 36624 | 8396 | `d9a7dce99d002bf9123f83833239730984436fee716aed3e12b723ef490efe1b` |
-| `keychron/Soul-Keychron-Q0-HE-v2.19.bin` | Keychron Q0 HE | 2.19 | 86600 | 44472 | 31868 | `0e76f121952068dafbf2d1f2987d6d5d241493d1b381be8839e0e60d0ead5d8d` |
-| `keychron/Soul-Keychron-Q12-HE-ANSI-v2.19.bin` | Keychron Q12 HE ANSI | 2.19 | 93200 | 37872 | 4844 | `e81aed7aca6abd02ce6e772b7cec6849537a82601506d0e9fada278741ea16d2` |
-| `keychron/Soul-Keychron-Q12-HE-ISO-v2.19.bin` | Keychron Q12 HE ISO | 2.19 | 93212 | 37860 | 4492 | `93919faa619fa51105974787b6f8dd88e277ba696efea7007a3cf77aeb9d7fe3` |
-| `keychron/Soul-Keychron-Q1-HE-ANSI-v2.19.bin` | Keychron Q1 HE ANSI | 2.19 | 94424 | 36648 | 11772 | `b5abc6d286ca51fe87b926263a64f57170656c8946a967c85475886c2beb93bc` |
-| `keychron/Soul-Keychron-Q1-HE-ISO-v2.19.bin` | Keychron Q1 HE ISO | 2.19 | 94532 | 36540 | 11388 | `b32b09781b04f08bad747c33aadb9a4e91140ccd81f61f564d6c05ad5a53c90f` |
-| `keychron/Soul-Keychron-Q1-HE-JIS-v2.19.bin` | Keychron Q1 HE JIS | 2.19 | 94536 | 36536 | 10276 | `60e5a3e24ae108406560a9cb4586aef0beccd54a162755305563e93905f2a817` |
-| `keychron/Soul-Keychron-Q2-HE-ANSI-v2.19.bin` | Keychron Q2 HE ANSI | 2.19 | 94380 | 36692 | 17244 | `2bc0872c9fdb8d26a975fe64145ec67604b59f52c57c53f12b9e08de6a038572` |
-| `keychron/Soul-Keychron-Q3-HE-ANSI-v2.19.bin` | Keychron Q3 HE ANSI | 2.19 | 94492 | 36580 | 9540 | `998ab93d095ce5205d6f4e3d7b98d4ca721786688aa231b6f25acabce42d0f24` |
-| `keychron/Soul-Keychron-Q3-HE-ISO-v2.19.bin` | Keychron Q3 HE ISO | 2.19 | 94536 | 36536 | 9124 | `762de798d6b26b726dd8d97b813ce2a75051fb305eaaefb418925b3af2d2f63e` |
-| `keychron/Soul-Keychron-Q3-HE-JIS-v2.19.bin` | Keychron Q3 HE JIS | 2.19 | 94576 | 36496 | 8036 | `548e19df5659e602576423a6a5ffc77d5223fcef52148979d4b901222578179c` |
-| `keychron/Soul-Keychron-Q4-HE-ANSI-v2.19.bin` | Keychron Q4 HE ANSI | 2.19 | 94080 | 36992 | 19524 | `738252bb1ca2c95db9f758a3b0212109b359bbfffd28d4144424c9b0c797ca8e` |
-| `keychron/Soul-Keychron-Q5-HE-ANSI-v2.19.bin` | Keychron Q5 HE ANSI | 2.19 | 93204 | 37868 | 5212 | `34e549b02e8ee7e26e5605e0a48234e4fc950e2a606a751b4088d13d88d85d1e` |
-| `keychron/Soul-Keychron-Q5-HE-ISO-v2.19.bin` | Keychron Q5 HE ISO | 2.19 | 93204 | 37868 | 4844 | `fc6bd01c71ca407fe0b032210f119906ba97620116f4972fda38eee50f2b9298` |
-| `keychron/Soul-Keychron-Q5-HE-JIS-v2.19.bin` | Keychron Q5 HE JIS | 2.19 | 93220 | 37852 | 3764 | `7a65c0e0429af875a01f1caae569533704f689d9ff91cc3d48ecebf8129cb116` |
-| `keychron/Soul-Keychron-Q6-HE-ANSI-v2.19.bin` | Keychron Q6 HE ANSI | 2.19 | 93380 | 37692 | 4516 | `d076a03c8dbfe8243de15f371bdcf8d4d18af4724bd0c5751d5b76ac67426fca` |
-| `keychron/Soul-Keychron-Q6-HE-ISO-v2.19.bin` | Keychron Q6 HE ISO | 2.19 | 93376 | 37696 | 4180 | `5079a6381cba5e501aa640093c0176a4a2008f4e86252ad3fa9cd4d6b6b96170` |
-| `keychron/Soul-Keychron-Q6-HE-JIS-v2.19.bin` | Keychron Q6 HE JIS | 2.19 | 92952 | 38120 | 3996 | `84e77b0091010b901976dff431503c787ef7809d327e15e9475d1c95b67e339f` |
-| `keychron/Soul-Keychron-L1-HE-ANSI-v2.19.bin` | Lemokey L1 HE ANSI | 2.19 | 94268 | 36804 | 10276 | `9c9c2224790c6d86b7075a6442105814996d02275e555c7cd8e9899664cddf20` |
-| `keychron/Soul-Keychron-P1-HE-ANSI-v2.19.bin` | Lemokey P1 HE ANSI | 2.19 | 94292 | 36780 | 11772 | `4205146f47a2cd6bb1b956a9231677749b23b9f534fe431eb6209504f71d4193` |
-| `keychron/Soul-Keychron-P1-HE-ISO-v2.19.bin` | Lemokey P1 HE ISO | 2.19 | 94372 | 36700 | 11388 | `e4ee5799e9e40fb7bff6e6f0c444389778adff263c40ca01a47d25feb592e721` |
-| `keychron/Soul-Keychron-P1-HE-JIS-v2.19.bin` | Lemokey P1 HE JIS | 2.19 | 94380 | 36692 | 10276 | `f9985f540aebc30df8b86c682b1b91f071719810456beaa93e1425d0e8645e5b` |
-| `keychron/Soul-Keychron-P2-HE-ANSI-v2.19.bin` | Lemokey P2 HE ANSI | 2.19 | 94148 | 36924 | 17756 | `9279c3eaf173e5b9287e98b869b4921d5706cc3f7e115134209d75d94b7ed6ef` |
-| `keychron/Soul-Keychron-P3-HE-ANSI-v2.19.bin` | Lemokey P3 HE ANSI | 2.19 | 94232 | 36840 | 9900 | `5985ae47b863f77fbb1b7882133e944f7f00f62c292543c2073efb741de04b12` |
-| `wooting/Soul-Wooting-80HE-v2.19.bin` | Wooting 80HE | 2.19 | 90368 | 401200 | 133272 | `5232776b4fd5198ddaebd58d369181ad435569429d8139d31111c7ea6880cba0` |
-| `wooting/Soul-Wooting-60HEplus-v2.19.bin` | Wooting 60HE+ | 2.19 | 88064 | 145512 | 12400 | `e997dc1941dc290c8277f1c5b292ca34664bce495a6e18ee8e8ad2076313bd08` |
-| `ch32v/Soul-CH32V-v1.22.0.bin` | WCH CH32V30x, 64 KB RAM | 1.22.0 | 149288 | 6360 | 3988 | `92e1618e3d373bbe98629d60b6fa904845cf8f979ddf4a6572457c081bad630d` |
-| `ch32v/Soul-CH32V-96K-v1.22.0.bin` | WCH CH32V30x, 96 KB RAM | 1.22.0 | 137660 | 9796 | 19204 | `091253f362f18326f58c3c4a14f61efd823cb30cb769ba24313bee4be72d4b4f` |
-| `hpm/Soul-HPM-v1.22.0.bin` | HPMicro HPM5300, chip's own loader | 1.22.0 | 172800 | 827248 | 9224 | `18c6c274284ee61be56368809e14a02f891ebfb1d40d527911e731c7ff7ff99d` |
-| `hpm/Soul-HPM-SparkLink-v1.22.0.bin` | HPMicro HPM5300, SparkLink loader | 1.22.0 | 161664 | 97088 | 9224 | `171ba0b6c61fc657a5b1d823926c77911780c576976040106eb2d051ea845222` |
-| `m480/Soul-M480-v1.22.0.bin` | Nuvoton M480 | 1.22.0 | 109612 | 103380 | 46048 | `efa1acbfe3fa244f317a930bae0b8716d19c2f1d18f135af05137df1a9982409` |
-| `nations/Soul-N32H-v1.22.0.bin` | Nations N32H48x | 1.22.0 | 115088 | 15984 | 61952 | `c5d58c0cf817fd3660be3aba33e39b793cd755248bfb7a5f7db65edf3d51cb97` |
-| `any/at32f405.bin` | Artery AT32F402 / AT32F405, any start address | 1.22.0 | 138740 | depends on the keyboard | 2816 | `fcc1ca599683ef6518dd597cd7b41ae896f1422dad69d7eab0fbe8ff6e6fa4d0` |
-| `any/stm32f405.bin` | STM32F405 / F407, Geehy APM32F405 / F407, any start address | 1.22.0 | 113900 | depends on the keyboard | 44080 | `e37ef301f82b134bf7edbb6df285d9bbe5aade51dce9520e6020e34196cd60c6` |
-| `any/stm32f401.bin` | STM32F401 / F411, any start address | 1.22.0 | 113540 | depends on the keyboard | 11376 | `98afce7731412bef95ffe25c4fd2d95ef8ac379517743aa5b322b106c9f1f8ce` |
-| `any/gd32f303.bin` | GD32F303, any start address | 1.22.0 | 104284 | depends on the keyboard | 2380 | `3e932a17e8a6c44ec91ed20a2f1957b4e9025a911749ea1d4296352effb585e8` |
-| `any/n32g43x.bin` | N32G43x (N32G432 / N32G435), any start address | 1.22.0 | 95272 | depends on the keyboard | 2284 | `3a216d5784ae8bb706d9132ee30a41619e8e4defd378dad6fa9f75fcd0f574f4` |
-| `any/at32f405-small.bin` | Artery AT32F402 / AT32F405, any start address | 1.22.0 | 64816 | depends on the keyboard | 29520 | `97d9488e3d5925c1b1f88a2031ed4ec9e4f853d88e0f57b5e3474b8e2ee38781` |
-| `any/stm32f405-small.bin` | STM32F405 / F407, Geehy APM32F405 / F407, any start address | 1.22.0 | 64628 | depends on the keyboard | 50332 | `08143ac7f0375eac13a0685029085da4dd94f05e15d5dcf8bba25bc2fc174e67` |
-| `any/stm32f401-small.bin` | STM32F401 / F411, any start address | 1.22.0 | 64076 | depends on the keyboard | 17628 | `52cc52a25b2661c9170a13e95cde1c9d215bcbedece32b4e640bef2592bb4cf0` |
-| `any/gd32f303-small.bin` | GD32F303, any start address | 1.22.0 | 65152 | depends on the keyboard | 4568 | `7630b3fbd05cd7c2ee891b56b0cdfbdadb49ec53a3fef98ac6fead8698dd4582` |
-| `any/n32g43x-small.bin` | N32G43x (N32G432 / N32G435), any start address | 1.22.0 | 64328 | depends on the keyboard | 3280 | `b247ee64a8ea2109616e75385b2fdb3a76dea62a97fe61f82b40f13d2c2df9fd` |
-| `any/soul-ch32v.bin` | ch32v30x, starts at 0x08000000 | 1.22.0 | 149288 | 6360 | 3988 | `92e1618e3d373bbe98629d60b6fa904845cf8f979ddf4a6572457c081bad630d` |
-| `any/soul-ch32v-96k.bin` | ch32v30x, starts at 0x08000000 | 1.22.0 | 137660 | 9796 | 19204 | `091253f362f18326f58c3c4a14f61efd823cb30cb769ba24313bee4be72d4b4f` |
-| `any/soul-ch32v-xsyd.bin` | ch32v30x, starts at 0x08004000 | 1.22.0 | 137072 | 2192 | 3988 | `12b9356d7fde332db11a3bf202886fb5b74d1f5e6a858ae1e78fa2dfd3b3c131` |
-| `any/soul-ch32v-mchose.bin` | ch32v30x, starts at 0x08005000 | 1.22.0 | 134960 | 208 | 3988 | `d8d24e86b6ab6419da448f8f371cba1b9f37e6d4a7c0ae486d1dc47b79675dfc` |
-| `any/soul-hpm.bin` | hpm5300, starts at 0x80003000 | 1.22.0 | 172800 | 827248 | 9224 | `18c6c274284ee61be56368809e14a02f891ebfb1d40d527911e731c7ff7ff99d` |
-| `any/soul-hpm-sparklink.bin` | hpm5300, starts at 0x80021000 | 1.22.0 | 161664 | 97088 | 9224 | `171ba0b6c61fc657a5b1d823926c77911780c576976040106eb2d051ea845222` |
-| `any/soul-n32h.bin` | n32h48x, starts at 0x08008000 | 1.22.0 | 115088 | 15984 | 61952 | `c5d58c0cf817fd3660be3aba33e39b793cd755248bfb7a5f7db65edf3d51cb97` |
-| `any/soul-m480.bin` | m480, starts at 0x00000000 | 1.22.0 | 109612 | 103380 | 46048 | `efa1acbfe3fa244f317a930bae0b8716d19c2f1d18f135af05137df1a9982409` |
-| `any/soul-ch58x.bin` | ch584, starts at 0x00005000 | 1.22.0 | 132760 | 190824 | 4608 | `f2cc04b20b99ed04ce618efc0f10070721595e4356300c09dd17a18fe4c63ca3` |
-| `any/soul-ch58x-hs.bin` | ch585, starts at 0x00005000 | 1.22.0 | 136832 | 186752 | 3080 | `f27c182a32f9910e8c3981747931fbfa2a7008dbbae18e9c11e71f84078c53db` |
+| `Soul68HE-v2.19.bin` | MAD68 HE Limited | 2.19 | 124142 | 662308 | 66892 | `31986ce18aa3e9b3296c5e04e05a306df72c042ae70990b143edb54e879ab1c0` |
+| `soul-v1/soul-v1-k56.bin` | MadLions V1 boards, 56 keys | 2.19 | 123434 | 663016 | 72972 | `1514bbddaf97ad8783ffd54e83e898f821eab51da301d4b7600c8da8d30206f8` |
+| `soul-v1/soul-v1-k57.bin` | MadLions V1 boards, 57 keys | 2.19 | 123602 | 662848 | 72396 | `d9890ad28608bee294f0f21ea94b7cfee185bd238c4ba30b351c71a48d7089f9` |
+| `soul-v1/soul-v1-k58.bin` | MadLions V1 boards, 58 keys | 2.19 | 123366 | 663084 | 71908 | `fc3260d25161186a17f5427345df9257c65373bbeae5e19ed01d0baac5ca152f` |
+| `soul-v1/soul-v1-k59.bin` | MadLions V1 boards, 59 keys | 2.19 | 123590 | 662860 | 71372 | `78e6b04513989465f06683c90926e2e6362b3efafb3dd1cf47f6a32bd53c0051` |
+| `soul-v1/soul-v1-k60.bin` | MadLions V1 boards, 60 keys | 2.19 | 123510 | 662940 | 70892 | `031629d8fdd511bb3e01764257faa3e0a1bb69124aba610298ae27f0c91d556a` |
+| `soul-v1/soul-v1-k61.bin` | MadLions V1 boards, 61 keys | 2.19 | 123530 | 662920 | 70332 | `6d5d47bb87c20847e04450a0ab40a313063b99468c6f2cd28813aeea0f1e0c80` |
+| `soul-v1/soul-v1-k62.bin` | MadLions V1 boards, 62 keys | 2.19 | 123354 | 663096 | 69844 | `926483ba1fdbbb9dab25be946ea2811f1cbae6f2ee0de9e115919cf5aa71de49` |
+| `soul-v1/soul-v1-k63.bin` | MadLions V1 boards, 63 keys | 2.19 | 123458 | 662992 | 69300 | `c1b0fc66b44ff85feb3c2bbee12e2140bd8375a32cb1f96fe55e6cc5614fed06` |
+| `soul-v1/soul-v1-k64.bin` | MadLions V1 boards, 64 keys | 2.19 | 123314 | 663136 | 68828 | `49325cc500691756e6673695af36a3868c8e44ec50e90d232309aabaa440b325` |
+| `soul-v1/soul-v1-k65.bin` | MadLions V1 boards, 65 keys | 2.19 | 123482 | 662968 | 68196 | `78fc0b4c3e14dd5bb961a27f38f643d5c8fc1aa386e4ab3ce2f4de029781d620` |
+| `soul-v1/soul-v1-k66.bin` | MadLions V1 boards, 66 keys | 2.19 | 123322 | 663128 | 67708 | `b780e8d1c945b3cc0b6ae748cc26b7fc4b587a446124ac7b46f02c9449d706da` |
+| `soul-v1/soul-v1-k67.bin` | MadLions V1 boards, 67 keys | 2.19 | 123514 | 662936 | 67172 | `6300be2b3623cb5c9d5f2afe8338ae30f0fabf962b8c49b3b7ee8fbf6c65ab85` |
+| `soul-v1/soul-v1-k68.bin` | MadLions V1 boards, 68 keys | 2.19 | 123474 | 662976 | 66684 | `5a128e5b9f9c335c3d8cf95e2ba003f6237f198d192b7b30f530998930cc276b` |
+| `soul-v1/soul-v1-k69.bin` | MadLions V1 boards, 69 keys | 2.19 | 123562 | 662888 | 66124 | `8592e041094e9c0b37e6c53acabebacaca7770a4718408fa891605ed4c5bc008` |
+| `soul-v1/soul-v1-k70.bin` | MadLions V1 boards, 70 keys | 2.19 | 123482 | 662968 | 65644 | `9b32c26acade1e35a3766af765b87e0bdc56efb1da3c05002281dfaab7a5cf6a` |
+| `soul-v1/soul-v1-k71.bin` | MadLions V1 boards, 71 keys | 2.19 | 123522 | 662928 | 65100 | `896f13155c44c8f860b1cbc5c3ff7af452e83c61a3500885ff9b27239b71c733` |
+| `soul-v1/soul-v1-k72.bin` | MadLions V1 boards, 72 keys | 2.19 | 123454 | 662996 | 64620 | `307cc805abcf71421c43e7356f7f3f4d917bad4bfe8153fbf24fe1c532851bae` |
+| `soul-v1/soul-v1-k73.bin` | MadLions V1 boards, 73 keys | 2.19 | 123554 | 662896 | 64052 | `b88c4cf3da89313a3f0e2df6066fde7c227a05b1a0a036184706dcd0825ed7ce` |
+| `soul-v1/soul-v1-k74.bin` | MadLions V1 boards, 74 keys | 2.19 | 123338 | 663112 | 63572 | `c4c3922b811707312f00cf7965c03e1f994e5f2542d049238a09bd798c07fb10` |
+| `soul-v1/soul-v1-k75.bin` | MadLions V1 boards, 75 keys | 2.19 | 123538 | 662912 | 63028 | `890a22f51de1ea4da99b190eb008b3a29d12dfe04e427f9be7c514bfb9f9e275` |
+| `soul-at32/Soul-AT32-v1.22.0.bin` | Any AT32F405, chip's recovery mode | 1.22.0 | 85244 | 2820 | 24884 | `6139c65c5e7f44f375902750f33202f65fd43e91a466b18ae3d5a3bdbea6edec` |
+| `soul-at32/Soul-AT32-setup-v1.22.0.bin` | Any AT32F405, recovery mode, with the key finder | 1.22.0 | 82984 | 5080 | 24924 | `631f1ed24f8cf75e87a049e230f69604054c7f7454043d97c26453b6f3c93bfc` |
+| `soul-at32/Soul-AT32-ML2-v1.22.0.bin` | MadLions V2 updater | 1.22.0 | 128752 | 272 | 2536 | `c6dc3a036d77d93ecaf37146a7212e49722abf5c202298f049c965bedb216cd4` |
+| `soul-at32/Soul-AT32-ML2-setup-v1.22.0.bin` | MadLions V2 updater, with the key finder | 1.22.0 | 126656 | 2368 | 2576 | `e0dfefc30e1148367817614b8f8690b53795769393658c87fb103d26850f1669` |
+| `soul-at32/Soul-AT32-ML2-test-v1.22.0.bin` | MadLions V2 updater, start-up test | 1.22.0 | 120080 | 8944 | 4216 | `be5ea4baaa27158febc6b979e68f0df82389cbc54addd69bfd48c210256c34fe` |
+| `soul-at32/Soul-AT32-RY-v1.22.0.bin` | RongYuan updater | 1.22.0 | 136896 | 6464 | 3120 | `951a1ee90f59cb83ddc6aaa667e49c484b311a30fe6316edbd84d94a329dce06` |
+| `soul-at32/Soul-AT32-W669-v1.22.0.bin` | Witmod W669 updater | 1.22.0 | 119636 | 1200 | 7956 | `438760361dad4eb6513a289e14b0355192091a8d4c5a887f05dc3dde28c5a5db` |
+| `soul-at32/Soul-AT32-W669-setup-v1.22.0.bin` | Witmod W669 updater, with the key finder | 1.22.0 | 119000 | 2632 | 7584 | `304ca3ce803749d889495a169bad2115131e971a59af8f2d9a28afbfb770b986` |
+| `nuphy/Soul-NuPhy-Air75HE-v2.19.bin` | NuPhy Air75 HE | 2.19 | 112704 | 110080 | 33424 | `ecea2db1a73d983605ca8f079ed6c0b5ddd5e6afb50f853dc81754b9fc56b461` |
+| `keychron/Soul-Keychron-K10-HE-ANSI-v2.19.bin` | Keychron K10 HE ANSI | 2.19 | 94808 | 36264 | 4060 | `81049533296e297578aaf08081db5ed105fcfb787094c8ba5b8a7ab128000c2d` |
+| `keychron/Soul-Keychron-K10-HE-ISO-v2.19.bin` | Keychron K10 HE ISO | 2.19 | 94864 | 36208 | 3668 | `1c7fb6c420c9767c613430ab38e7ae41f59b5b13d9bf6b4b7529c761e95149f1` |
+| `keychron/Soul-Keychron-K2-HE-ANSI-v2.19.bin` | Keychron K2 HE ANSI | 2.19 | 96016 | 35056 | 10620 | `edd1abadd43f2b9d0cb6eca3dde39af0b8fc135cde0b16e7dcdeb1702ce85cb7` |
+| `keychron/Soul-Keychron-K2-HE-ISO-v2.19.bin` | Keychron K2 HE ISO | 2.19 | 96076 | 34996 | 10220 | `e74571f4696d843bad6be47db29b788efad861e5e6a8908ddd482561eafbf2ad` |
+| `keychron/Soul-Keychron-K2-HE-JIS-v2.19.bin` | Keychron K2 HE JIS | 2.19 | 96068 | 35004 | 9484 | `aeea91a4017501c1ba354c53bbda67980b51683de2daa820445fdcce4c198cca` |
+| `keychron/Soul-Keychron-K4-HE-ANSI-v2.19.bin` | Keychron K4 HE ANSI | 2.19 | 94712 | 36360 | 5540 | `f76f5edb8130502c344e1141f89fe7f2aa11e3be1bb26959eaaf30312ec59474` |
+| `keychron/Soul-Keychron-K4-HE-ISO-v2.19.bin` | Keychron K4 HE ISO | 2.19 | 94736 | 36336 | 5140 | `50ce25143331d8643f4223fd5aeb7575526886fc9cba99278fe0d38f3c40d342` |
+| `keychron/Soul-Keychron-K4-HE-JIS-v2.19.bin` | Keychron K4 HE JIS | 2.19 | 94768 | 36304 | 4428 | `e5477fb8454488ee927727f91093dd82ef5083bd4e9aa4d1ea5e55c9926457bd` |
+| `keychron/Soul-Keychron-K6-HE-ANSI-v2.19.bin` | Keychron K6 HE ANSI | 2.19 | 95992 | 35080 | 16460 | `d9d25e7d31e8ef8483e296ba1b64caf578c5930134c36a631cf907f1f7fb81e6` |
+| `keychron/Soul-Keychron-K8-HE-ANSI-v2.19.bin` | Keychron K8 HE ANSI | 2.19 | 96068 | 35004 | 9484 | `3ffde65a5d3cb26d4165084a350b4ae236b39735b8f0cf9d8f2443d64a627efc` |
+| `keychron/Soul-Keychron-K8-HE-ISO-v2.19.bin` | Keychron K8 HE ISO | 2.19 | 96072 | 35000 | 9124 | `17164ae0a0f3832e3506b4c63a86db3f96c78e201fe6c43157b33cec62c7c924` |
+| `keychron/Soul-Keychron-K8-HE-JIS-v2.19.bin` | Keychron K8 HE JIS | 2.19 | 96144 | 34928 | 7980 | `edb9a81a56090ae0d347c61112a36486045fbd4367e922653000684c60716c60` |
+| `keychron/Soul-Keychron-Q0-HE-v2.19.bin` | Keychron Q0 HE | 2.19 | 88312 | 42760 | 31452 | `45744b2a612640eed4343dd322510d9f9f7760bbcc39e85be7a93cd508502d3f` |
+| `keychron/Soul-Keychron-Q12-HE-ANSI-v2.19.bin` | Keychron Q12 HE ANSI | 2.19 | 94904 | 36168 | 4428 | `e2279b5adf5201170d3397e157c5d0dc93fff5b17f53525bb15aeebc0d662834` |
+| `keychron/Soul-Keychron-Q12-HE-ISO-v2.19.bin` | Keychron Q12 HE ISO | 2.19 | 94908 | 36164 | 4076 | `5ac9c05045ee2b1851f7a0e5aa800b72f5187fd79a1ed76706d688f7e3fb9d39` |
+| `keychron/Soul-Keychron-Q1-HE-ANSI-v2.19.bin` | Keychron Q1 HE ANSI | 2.19 | 96120 | 34952 | 11356 | `af33253b8d2facad5914cda02303ec9644936e8d5aa16c5a4b361a8f8657e528` |
+| `keychron/Soul-Keychron-Q1-HE-ISO-v2.19.bin` | Keychron Q1 HE ISO | 2.19 | 96228 | 34844 | 10972 | `fa134be9567910e726714dc90a2c20f4df159ff37353701434b445789f4c91c8` |
+| `keychron/Soul-Keychron-Q1-HE-JIS-v2.19.bin` | Keychron Q1 HE JIS | 2.19 | 96224 | 34848 | 9860 | `99693b33f939a2f5fb3e731b8733b47b40a7db7c799d72f92ccfddb7c0466bd1` |
+| `keychron/Soul-Keychron-Q2-HE-ANSI-v2.19.bin` | Keychron Q2 HE ANSI | 2.19 | 96084 | 34988 | 16828 | `08eadd044ce97f88980261effae543e9e03757f7aea65f62f579b9fad0a48336` |
+| `keychron/Soul-Keychron-Q3-HE-ANSI-v2.19.bin` | Keychron Q3 HE ANSI | 2.19 | 96188 | 34884 | 9124 | `5720f653766c855422204a1d3000e6b0a13640dd374b4d7a9120a21789dd3c89` |
+| `keychron/Soul-Keychron-Q3-HE-ISO-v2.19.bin` | Keychron Q3 HE ISO | 2.19 | 96240 | 34832 | 8708 | `2a67fbc39f3229bf4a0731bb8c9c1adaa7b90afbf41fbf6eb57e2364365eba98` |
+| `keychron/Soul-Keychron-Q3-HE-JIS-v2.19.bin` | Keychron Q3 HE JIS | 2.19 | 96280 | 34792 | 7620 | `866b658ef7bddc65c41d932ed7ea6855e6dd3e2938cb1c018c48de6dbb043c89` |
+| `keychron/Soul-Keychron-Q4-HE-ANSI-v2.19.bin` | Keychron Q4 HE ANSI | 2.19 | 95784 | 35288 | 19108 | `1b972e6b0433bce44e99de36fcdd06f0bd6efa2135b5e77caff4601b3d1ab27b` |
+| `keychron/Soul-Keychron-Q5-HE-ANSI-v2.19.bin` | Keychron Q5 HE ANSI | 2.19 | 94900 | 36172 | 4796 | `b90100054c6032893d9a0a19789c10dedbe02921cb191b8025c6b2fdaab2764c` |
+| `keychron/Soul-Keychron-Q5-HE-ISO-v2.19.bin` | Keychron Q5 HE ISO | 2.19 | 94908 | 36164 | 4428 | `fbf52f26cddee823a60a62e68ab787e8fe0505a38cced8dc592a1dfdca97dea9` |
+| `keychron/Soul-Keychron-Q5-HE-JIS-v2.19.bin` | Keychron Q5 HE JIS | 2.19 | 94916 | 36156 | 3348 | `6c4482e0055249edd394218043be6ce64fa2c2f6a315c0610965f65deba4ed5a` |
+| `keychron/Soul-Keychron-Q6-HE-ANSI-v2.19.bin` | Keychron Q6 HE ANSI | 2.19 | 95084 | 35988 | 4100 | `3ee511fb01b79b1f79455baf9cd34b7b3c7fcef0d4ef5b98f09a4ed24c6e0dab` |
+| `keychron/Soul-Keychron-Q6-HE-ISO-v2.19.bin` | Keychron Q6 HE ISO | 2.19 | 95080 | 35992 | 3764 | `3d226e7996a56ee801cdecc388a0db32395f2ae09fbdfba0673a66a125b3359c` |
+| `keychron/Soul-Keychron-Q6-HE-JIS-v2.19.bin` | Keychron Q6 HE JIS | 2.19 | 94656 | 36416 | 3580 | `e3506e2132b8d8d79348dcea04823bab945ebcef3caa7fc0fc9c647f15a383ba` |
+| `keychron/Soul-Keychron-L1-HE-ANSI-v2.19.bin` | Lemokey L1 HE ANSI | 2.19 | 95956 | 35116 | 9860 | `cb23c0d438ba744e2597924b3b022893d5e9f815b875c7e3cec5654abe2ad367` |
+| `keychron/Soul-Keychron-P1-HE-ANSI-v2.19.bin` | Lemokey P1 HE ANSI | 2.19 | 95988 | 35084 | 11356 | `2f5ef7a363029a06a6979b5c9c3652ba982945062b8102fcffffb8d6aae54b18` |
+| `keychron/Soul-Keychron-P1-HE-ISO-v2.19.bin` | Lemokey P1 HE ISO | 2.19 | 96068 | 35004 | 10972 | `9a50637f0cd348b67feea99f82ea4968047f014e338bf3481ba5b37093fb3297` |
+| `keychron/Soul-Keychron-P1-HE-JIS-v2.19.bin` | Lemokey P1 HE JIS | 2.19 | 96068 | 35004 | 9860 | `8c3094abae8e3a072539eaa100eb6d2883eb605819c968c775933f3ce8036b8d` |
+| `keychron/Soul-Keychron-P2-HE-ANSI-v2.19.bin` | Lemokey P2 HE ANSI | 2.19 | 95852 | 35220 | 17340 | `8aaa2bd13b58a4668b85ccf62c2fa115dd757c8edb5933ced07a66c06e8093cb` |
+| `keychron/Soul-Keychron-P3-HE-ANSI-v2.19.bin` | Lemokey P3 HE ANSI | 2.19 | 95928 | 35144 | 9484 | `033df7862f8ddf71d4ea746fe1fd833d792be68cd314334a171f226eb5a48b63` |
+| `wooting/Soul-Wooting-80HE-v2.19.bin` | Wooting 80HE | 2.19 | 92160 | 399532 | 132856 | `3afd8cc60a6a409107642707fa8c0852b52a9679b6f2ce5569bd57ffb42e7c99` |
+| `wooting/Soul-Wooting-60HEplus-v2.19.bin` | Wooting 60HE+ | 2.19 | 89856 | 143820 | 11984 | `91f0b1d1d80a833ebafab2ff442b58599ddb8ce79787c7f8426ddc5669aad153` |
+| `ch32v/Soul-CH32V-v1.22.0.bin` | WCH CH32V30x, 64 KB RAM | 1.22.0 | 149372 | 6276 | 3988 | `5088d9868fc76152697cfba2c4fa83494acdde7a75ff14cf3aa7eb70a7551d7a` |
+| `ch32v/Soul-CH32V-96K-v1.22.0.bin` | WCH CH32V30x, 96 KB RAM | 1.22.0 | 137764 | 9692 | 19204 | `fdfcd8c3ecf812fc11d98ec8e4d1c5cb718659d99d30b3c6b8cee8401067ad77` |
+| `hpm/Soul-HPM-v1.22.0.bin` | HPMicro HPM5300, chip's own loader | 1.22.0 | 175360 | 824872 | 9224 | `20b60e9b4596cea3336556ebb63f05d48573c89267db358309488db2cb5bc1ad` |
+| `hpm/Soul-HPM-SparkLink-v1.22.0.bin` | HPMicro HPM5300, SparkLink loader | 1.22.0 | 164032 | 94720 | 9224 | `0683d836bbf932f15b8681c25207e2a7ba60a6f4c3ba161e2075990be44750af` |
+| `m480/Soul-M480-v1.22.0.bin` | Nuvoton M480 | 1.22.0 | 111308 | 101684 | 45632 | `7ce370f81a939693787983af1f88b7764f125e3e066e74ed9f1cf073b59cffb2` |
+| `nations/Soul-N32H-v1.22.0.bin` | Nations N32H48x | 1.22.0 | 116776 | 14296 | 61536 | `cb0640c64eb1c5e60727024db4119c5ab5083857a69e3b40217f6d8a69004caf` |
+| `any/at32f405.bin` | Artery AT32F402 / AT32F405, any start address | 1.22.0 | 137620 | depends on the keyboard | 2408 | `15c8097d8331a9461b32e7882f40afa0af5009cc4a68f0491e1293409ff9483c` |
+| `any/stm32f405.bin` | STM32F405 / F407, Geehy APM32F405 / F407, any start address | 1.22.0 | 115636 | depends on the keyboard | 43664 | `4c98a34c3b75e1764dd327759c59f3e1634c56f0f0ec131f925b77cf2d0ae10d` |
+| `any/stm32f401.bin` | STM32F401 / F411, any start address | 1.22.0 | 115284 | depends on the keyboard | 10960 | `2652f5192dcbe93be143c6b23ab49ab8e420a421f1a95b2aa422f86b5a0d49e9` |
+| `any/gd32f303.bin` | GD32F303, any start address | 1.22.0 | 104348 | depends on the keyboard | 2380 | `9a6e6df7cb7678f38e1dba751a5a8ba91a020fa89c28c6e45b2c72a6127ee9ec` |
+| `any/n32g43x.bin` | N32G43x (N32G432 / N32G435), any start address | 1.22.0 | 95376 | depends on the keyboard | 2284 | `bf240b9eac7ac153c308ccd373b76042f2e144eabe51ffb51dcff1a74cd7ef06` |
+| `any/at32f405-small.bin` | Artery AT32F402 / AT32F405, any start address | 1.22.0 | 64840 | depends on the keyboard | 29520 | `d965813566be900f59cc4fd62f47f290112e6df73f335c10d5696dbfa93966a5` |
+| `any/stm32f405-small.bin` | STM32F405 / F407, Geehy APM32F405 / F407, any start address | 1.22.0 | 64732 | depends on the keyboard | 50332 | `48744bae1d6c40c42d705f50f31ec5a18a8014f25d929e44617b600696a03cdf` |
+| `any/stm32f401-small.bin` | STM32F401 / F411, any start address | 1.22.0 | 64164 | depends on the keyboard | 17628 | `7ecc1f0930db4d5c3f22160b44a6f4e03e90ff6daff6f7a2df423ac210dd0c29` |
+| `any/gd32f303-small.bin` | GD32F303, any start address | 1.22.0 | 65248 | depends on the keyboard | 4568 | `ef17cbdf9e2212b384092948aa83a672b55a49cdc13ecc453447df3495797278` |
+| `any/n32g43x-small.bin` | N32G43x (N32G432 / N32G435), any start address | 1.22.0 | 64384 | depends on the keyboard | 3280 | `a8587e9c1cc671963f415fc4cbdeba53c94c5cb5c29903d5346517f17740d641` |
+| `any/soul-ch32v.bin` | ch32v30x, starts at 0x08000000 | 1.22.0 | 149372 | 6276 | 3988 | `5088d9868fc76152697cfba2c4fa83494acdde7a75ff14cf3aa7eb70a7551d7a` |
+| `any/soul-ch32v-96k.bin` | ch32v30x, starts at 0x08000000 | 1.22.0 | 137764 | 9692 | 19204 | `fdfcd8c3ecf812fc11d98ec8e4d1c5cb718659d99d30b3c6b8cee8401067ad77` |
+| `any/soul-ch32v-xsyd.bin` | ch32v30x, starts at 0x08004000 | 1.22.0 | 137176 | 2088 | 3988 | `d7dcb9438daae3cd345d6d1f9eb78aee8cbc17be1ec3c6b56ff38895b41e4a3b` |
+| `any/soul-ch32v-mchose.bin` | ch32v30x, starts at 0x08005000 | 1.22.0 | 132864 | 2304 | 3988 | `2c7bfc1a8e1a21f99ea8852b601ac650bbe800de8540fde617913782e21f2432` |
+| `any/soul-hpm.bin` | hpm5300, starts at 0x80003000 | 1.22.0 | 175360 | 824872 | 9224 | `20b60e9b4596cea3336556ebb63f05d48573c89267db358309488db2cb5bc1ad` |
+| `any/soul-hpm-sparklink.bin` | hpm5300, starts at 0x80021000 | 1.22.0 | 164032 | 94720 | 9224 | `0683d836bbf932f15b8681c25207e2a7ba60a6f4c3ba161e2075990be44750af` |
+| `any/soul-n32h.bin` | n32h48x, starts at 0x08008000 | 1.22.0 | 116776 | 14296 | 61536 | `cb0640c64eb1c5e60727024db4119c5ab5083857a69e3b40217f6d8a69004caf` |
+| `any/soul-m480.bin` | m480, starts at 0x00000000 | 1.22.0 | 111308 | 101684 | 45632 | `7ce370f81a939693787983af1f88b7764f125e3e066e74ed9f1cf073b59cffb2` |
+| `any/soul-ch58x.bin` | ch584, starts at 0x00005000 | 1.22.0 | 135120 | 188464 | 4192 | `d31aadd6d348950da9704f6a621b7a52004d9dd71797fac150c43ed9ec4aae29` |
+| `any/soul-ch58x-hs.bin` | ch585, starts at 0x00005000 | 1.22.0 | 136884 | 186700 | 3080 | `30ca7709bc33bda37915a02a0f9cabc65f0f78460f97a30ad02748b13742884c` |

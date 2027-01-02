@@ -902,6 +902,7 @@ void layout_register(uint8_t key, uint8_t keycode) {
   case SP_MISCLICK:
   case SP_MISSED:
   case SP_LEARN ... SP_NOISE_CHECK:
+  case SP_RTP_PLUS:
 #if SOUL_ONBOARD
   case SP_ACTUATION_DEEPER ... SP_RAPID_TRIGGER_MORE:
 #endif

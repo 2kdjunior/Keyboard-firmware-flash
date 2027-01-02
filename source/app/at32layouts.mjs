@@ -163,7 +163,8 @@ const FN_CODE = Object.fromEntries(Object.entries(FN).map(([a, b]) => [KC[a], KC
 const FN_LIVE = { KC_L: "SP_LEARN", KC_LEFT_BRACKET: "SP_LOOSER", KC_RIGHT_BRACKET: "SP_STRICTER",
   KC_K: "SP_LEARN_RESET", KC_J: "SP_NOISE_CHECK", KC_ENTER: "SP_MISSED", KC_BACKSPACE: "SP_MISCLICK",
   KC_COMMA: "SP_ACTUATION_HIGHER", KC_DOT: "SP_ACTUATION_DEEPER",
-  KC_SEMICOLON: "SP_RAPID_TRIGGER_MORE", KC_QUOTE: "SP_RAPID_TRIGGER_LESS" };
+  KC_SEMICOLON: "SP_RAPID_TRIGGER_MORE", KC_QUOTE: "SP_RAPID_TRIGGER_LESS",
+  KC_T: "SP_RTP_PLUS" };
 const FN_LIVE_CODE = Object.fromEntries(Object.entries(FN_LIVE).filter(([a, b]) => KC[a] != null && KC[b] != null).map(([a, b]) => [KC[a], KC[b]]));
 // A Fn layer with the live learning keys on its empty (transparent) Fn keys,
 // found by what each key types on layer 0. Nothing else changes.

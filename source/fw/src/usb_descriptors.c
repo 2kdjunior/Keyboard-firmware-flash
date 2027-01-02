@@ -65,7 +65,7 @@ static const tusb_desc_device_t desc_device = {
 };
 
 // HID report descriptor for keyboard interface
-static const uint8_t desc_keyboard_report[] = {
+static const uint8_t desc_keyboard_report[] __attribute__((aligned(2))) = {
     HID_USAGE_PAGE(HID_USAGE_PAGE_DESKTOP),
     HID_USAGE(HID_USAGE_DESKTOP_KEYBOARD),
     HID_COLLECTION(HID_COLLECTION_APPLICATION),

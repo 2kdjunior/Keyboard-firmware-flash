@@ -715,7 +715,12 @@ function choose(found, app, bytes, m, sp) {
     }
   }
   const all = [...seen.values()].sort((a, b) => b.w.score - b.f.lvl * 0.5 - (a.w.score - a.f.lvl * 0.5));
-  const best = all[0], ways = best.f.ways.filter((w) => w.score >= 4 || w === best.w).slice(0, 3).map(({ kind, addr, value, width }) => ({ kind, addr, value, width }));
+  // RongYuan's updater stays put when 0x55AA55AA is at 0x08004800, in the
+  // page before the app. A rebuilt image can also show a stronger-looking
+  // write that is only data the reader walked as code. That mailbox word
+  // is the way back, so it wins when the walk found it.
+  const mailbox = all.find((x) => x.w.kind === "flash" && x.w.value === 0x55aa55aa && x.w.addr < app);
+  const best = mailbox || all[0], ways = best.f.ways.filter((w) => w.score >= 4 || w === best.w).slice(0, 3).map(({ kind, addr, value, width }) => ({ kind, addr, value, width }));
   const { kind, addr, value, width } = best.w;
   return {
     kind, addr, value, width, ways, rom: !!best.w.rom, at: best.w.at, sure: best.w.score >= (kind === "ram" ? 5 : 3),

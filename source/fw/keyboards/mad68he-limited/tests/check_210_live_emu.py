@@ -8,7 +8,7 @@ keys in profile 0, the keyboard report after every scan), then:
 
 1  the default Fn layer has the keyboard-only controls (Fn+L Learn, Fn+K
    reset, Fn+J noise check, Fn+[ looser, Fn+] stricter, Fn+Bksp misclick,
-   Fn+Enter missed it), nothing on Fn+T, and keeps the stock Fn keys
+   Fn+Enter missed it, Fn+T Rapid Trigger +), and keeps the stock Fn keys
    (Fn+\\ WASD swap, Fn+M Mac, Fn+N NKRO); W A S D stay transparent
 2  Learn tap = Lowest point mode on in this profile, nothing sent
 3  menu and layer keys never fire early: a light 0.15 brush presses Y (Lowest
@@ -44,6 +44,7 @@ from unicorn.arm_const import UC_ARM_REG_R0  # noqa: E402
 MISCLICK_CMD, SET_PROFILE_CMD, LEARN_CMD = 0xB1, 0xB0, 0xB5
 SP_MISSED, SP_MISCLICK = 0xE1, 0xF9
 SP_LEARN, SP_LEARN_RESET, SP_STRICTER, SP_LOOSER, SP_NOISE_CHECK = range(0xFA, 0xFF)
+SP_RTP_PLUS = 0xE6
 SP_WASD_SWAP, SP_NKRO_TOGGLE, SP_MAC_MODE, MO1 = 0xF0, 0xF2, 0xF5, 0xC1
 GET_KEYMAP = 128
 KC_ESC, KC_T, KC_Y, KC_L = 0x27, 0x15, 0x18, 0x0D
@@ -189,14 +190,14 @@ b.restore(snap)
 fn = keymap(0, 1)
 want = {39: SP_LEARN, 38: SP_LEARN_RESET, 37: SP_NOISE_CHECK, 26: SP_LOOSER, 27: SP_STRICTER,
         13: SP_MISCLICK, 42: SP_MISSED, 20: 1, 28: SP_WASD_SWAP, 51: SP_MAC_MODE,
-        50: SP_NKRO_TOGGLE}
+        50: SP_NKRO_TOGGLE, 20: SP_RTP_PLUS}
 assert all(fn[k] == v for k, v in want.items()), {k: hex(fn[k]) for k in want}
 assert all(fn[k] == 1 for k in (17, 31, 32, 33)), "W A S D transparent on Fn"
 assert keymap(0, 0)[FN] == MO1
 assert learn_get() == {"on": 0, "locked": 0, "profile": 0, "frozen": 0, "menu": 1, "profiles": 4,
                        "trim": [0, 0, 0, 0]}, learn_get()
 print("1 default Fn layer: Fn+L learn, Fn+K reset, Fn+J noise, Fn+[ / Fn+] looser / stricter, Fn+Bksp "
-      "misclick, Fn+Enter missed it, Fn+T nothing; stock Fn+\\ / Fn+M / Fn+N kept, WASD transparent")
+      "misclick, Fn+Enter missed it, Fn+T Rapid Trigger +; stock Fn+\\ / Fn+M / Fn+N kept, WASD transparent")
 
 # 2. Learn tap (on a base-layer key) = live learning on; nothing sent
 command(SET_KEYMAP, 0, 0, MENU, 1, SP_LEARN)

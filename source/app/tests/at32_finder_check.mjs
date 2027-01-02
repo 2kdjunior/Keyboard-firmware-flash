@@ -360,7 +360,8 @@ await runWire("v2", { engine: "first" });
     ["KC_BACKSPACE", "SP_MISCLICK"],
     // 2.25: actuation and Rapid Trigger from the keyboard
     ["KC_COMMA", "SP_ACTUATION_HIGHER"], ["KC_DOT", "SP_ACTUATION_DEEPER"],
-    ["KC_SEMICOLON", "SP_RAPID_TRIGGER_MORE"], ["KC_QUOTE", "SP_RAPID_TRIGGER_LESS"]];
+    ["KC_SEMICOLON", "SP_RAPID_TRIGGER_MORE"], ["KC_QUOTE", "SP_RAPID_TRIGGER_LESS"],
+    ["KC_T", "SP_RTP_PLUS"]];
   for (const id of SHAPE_IDS) {
     const keys = shapeKeys(id);
     const l = keys.find((k) => k.code === K.KC_L);
@@ -372,7 +373,7 @@ await runWire("v2", { engine: "first" });
   const base = [K.KC_L, K.KC_K, K.KC_T, K.KC_ENTER, K.KC_A, K.KC_J];
   const fn = [K.KC_TRANSPARENT, K.KC_HOME, K.KC_TRANSPARENT, K.KC_NO, K.KC_TRANSPARENT, K.KC_F5];
   const got = withLiveFn(base, fn);
-  ok(JSON.stringify(got) === JSON.stringify([K.SP_LEARN, K.KC_HOME, K.KC_TRANSPARENT, K.KC_NO, K.KC_TRANSPARENT, K.KC_F5]),
+  ok(JSON.stringify(got) === JSON.stringify([K.SP_LEARN, K.KC_HOME, K.SP_RTP_PLUS, K.KC_NO, K.KC_TRANSPARENT, K.KC_F5]),
     `withLiveFn fills only transparent Fn keys over a live key (${got})`);
   ok(JSON.stringify(fn) === JSON.stringify([K.KC_TRANSPARENT, K.KC_HOME, K.KC_TRANSPARENT, K.KC_NO, K.KC_TRANSPARENT, K.KC_F5]),
     "withLiveFn leaves its input alone");

@@ -844,6 +844,9 @@
     "keys": []
   },
   "_soul": {
+    "defines": {
+      "SOUL_FLOOR": "0"
+    },
     "pins_verified": false,
     "at32_universal": true,
     "ldscript": "ch58x-soul.ld",

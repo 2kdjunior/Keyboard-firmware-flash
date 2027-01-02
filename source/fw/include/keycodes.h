@@ -247,6 +247,11 @@ typedef enum {
   SP_ACTUATION_HIGHER = 0xE3,
   SP_RAPID_TRIGGER_LESS = 0xE4,
   SP_RAPID_TRIGGER_MORE = 0xE5,
+  // On-keyboard Rapid Trigger + (src/soul_floor.c): tap, press a key, hold
+  // it lightly, normally, then hard. The lights show the floor verdict.
+  // Tap again to turn Rapid Trigger + on or off for that key. Esc cancels.
+  // 0xF8 stays reserved.
+  SP_RTP_PLUS = 0xE6,
 
   // This fork (MAD60 HE): stock switches, each toggles an option bit
   SP_WASD_SWAP = 0xF0,
