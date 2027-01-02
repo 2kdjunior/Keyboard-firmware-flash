@@ -143,7 +143,7 @@ enum {
 };
 
 static struct {
-  uint8_t st, key, phase, verdict, note, menu;
+  uint8_t st, key, phase, verdict, note, menu, note_key, profile;
   uint8_t n[4];
   uint16_t samp[4][FLOOR_SAMPLES];
   uint32_t ms, sample_ms, note_ms, down_ms;
@@ -158,16 +158,39 @@ static void floor_add(uint8_t phase, uint16_t adc) {
 static void floor_clear(void) {
   fl.st = ST_IDLE;
   fl.held = false;
+  fl.key = 255;
   memset(fl.n, 0, sizeof(fl.n));
+}
+
+static void floor_note(uint8_t note, uint8_t key) {
+  fl.note = note;
+  fl.note_key = key;
+  fl.note_ms = timer_read();
+}
+
+// A profile change drops the check and the later toggle, so a write cannot
+// land on the key of the profile that is showing now.
+static bool floor_profile_changed(void) {
+  if (eeconfig->current_profile == fl.profile)
+    return false;
+  if (fl.st == ST_IDLE && fl.key >= NUM_KEYS)
+    return false;
+  const uint8_t key_lit = fl.key;
+  floor_clear();
+  floor_note(NOTE_NO, key_lit);
+  return true;
 }
 
 ROOM_COLD void soul_floor_init(void) {
   memset(&fl, 0, sizeof(fl));
   fl.key = 255;
+  fl.note_key = 255;
 }
 
 static bool floor_toggle(uint8_t key) {
-  const uint8_t p = eeconfig->current_profile;
+  if (eeconfig->current_profile != fl.profile)
+    return false;
+  const uint8_t p = fl.profile;
   soul_key_t k = soul_settings->keys[p][key];
   const bool on = (k.flags & SOUL_KEY_RTP) != 0;
   if (!on) {
@@ -211,29 +234,28 @@ void soul_floor_release(uint8_t key) {
   if (timer_read() - fl.down_ms >= FLOOR_TAP_MS)
     return;
   const uint32_t now = timer_read();
+  if (floor_profile_changed())
+    return;
   if (fl.st == ST_RESULT ||
       (fl.st == ST_IDLE && fl.key < NUM_KEYS && now - fl.ms < FLOOR_RESULT_MS)) {
-    const bool was = (soul_settings->keys[eeconfig->current_profile][fl.key]
-                          .flags &
-                      SOUL_KEY_RTP) != 0;
-    if (floor_toggle(fl.key)) {
-      fl.note = was ? NOTE_OFF : NOTE_ON;
-    } else {
-      fl.note = NOTE_NO;
-    }
-    fl.note_ms = now;
+    const uint8_t key_lit = fl.key;
+    const bool was =
+        (soul_settings->keys[fl.profile][fl.key].flags & SOUL_KEY_RTP) != 0;
+    floor_note(floor_toggle(fl.key) ? (was ? NOTE_OFF : NOTE_ON) : NOTE_NO,
+               key_lit);
     fl.st = ST_IDLE;
     fl.key = 255;
     return;
   }
   if (fl.st != ST_IDLE) {
+    const uint8_t key_lit = fl.key;
     floor_clear();
-    fl.note = NOTE_NO;
-    fl.note_ms = now;
+    floor_note(NOTE_NO, key_lit);
     return;
   }
   floor_clear();
   fl.st = ST_PICK;
+  fl.profile = eeconfig->current_profile;
   fl.ms = now;
 }
 
@@ -242,9 +264,9 @@ bool soul_floor_capture(uint8_t key) {
     return false;
   const uint8_t kc = layout_current_keycode(key);
   if (kc == KC_ESCAPE) {
+    const uint8_t key_lit = fl.key;
     floor_clear();
-    fl.note = NOTE_NO;
-    fl.note_ms = timer_read();
+    floor_note(NOTE_NO, key_lit);
     return true;
   }
   if (fl.st != ST_PICK)
@@ -261,6 +283,8 @@ bool soul_floor_capture(uint8_t key) {
 }
 
 void soul_floor_task(void) {
+  if (floor_profile_changed())
+    return;
   if (fl.st == ST_IDLE || fl.st == ST_RESULT) {
     if (fl.st == ST_RESULT && timer_read() - fl.ms >= FLOOR_RESULT_MS)
       fl.st = ST_IDLE;
@@ -339,7 +363,7 @@ static bool floor_rgb(uint8_t rgb[3], uint8_t r, uint8_t g, uint8_t b) {
 
 bool soul_floor_paint(uint8_t key, uint8_t rgb[3]) {
   const uint32_t now = timer_read();
-  if (fl.note && now - fl.note_ms < FLOOR_NOTE_MS && key == fl.key) {
+  if (fl.note && now - fl.note_ms < FLOOR_NOTE_MS && key == fl.note_key) {
     if (fl.note == NOTE_ON)
       return floor_rgb(rgb, 0, 160, 0);
     if (fl.note == NOTE_OFF)

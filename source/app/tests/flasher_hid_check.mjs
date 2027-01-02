@@ -39,9 +39,9 @@ for (const m of Object.values(WOOTING)) {
   const bytes = readFileSync(new URL("../" + HPM_SOUL.file, import.meta.url));
   ok(sha(bytes) === HPM_SOUL.sha256, "bundled Soul HPM file matches its SHA-256");
   const m480 = readFileSync(new URL("../firmware/m480/Soul-M480-v1.22.0.bin", import.meta.url));
-  ok(sha(m480) === "7178c876ab5180c6cbf7ec5d88232c2f78fe0269318d3194b1af7a1b9229e6b1", "bundled Soul M480 file matches its SHA-256");
+  ok(sha(m480) === "7b6d77cf4fc480bff455ca58e2607d4f60407ea1d7f30127920597f14cb69f0e", "bundled Soul M480 file matches its SHA-256");
   const sl = readFileSync(new URL("../firmware/hpm/Soul-HPM-SparkLink-v1.22.0.bin", import.meta.url));
-  ok(sha(sl) === "9e2577c81df8a399554bd0f42cc5b5dfe29c1201f87ee62534ab71ff8b384824", "bundled Soul HPM SparkLink file matches its SHA-256");
+  ok(sha(sl) === "81d03446a37f5b8b9cb3563b95507c64f989f3c8f407ec8e39eb5f991338d6d4", "bundled Soul HPM SparkLink file matches its SHA-256");
 }
 
 function pack(image, { normal = [0x373b, 0x105c], boot = [0x373b, 0x2027] } = {}) {

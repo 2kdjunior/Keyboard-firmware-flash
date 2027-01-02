@@ -474,6 +474,8 @@ void soul_live_press(uint8_t key, uint8_t keycode) {
         soul_noise_reset(&soul_noise[i]);
     break;
   case SP_RTP_PLUS:
+    // A reset still waiting for its key must not survive the floor check
+    ui.pick = false;
     soul_floor_press(key);
     break;
   default:
@@ -537,23 +539,26 @@ void soul_live_task(void) {
 }
 
 bool soul_live_capture(uint8_t key) {
+  // A learn reset waiting for its key runs before the floor check, so the
+  // check cannot take that key and leave the reset pending.
+  if (ui.pick) {
+    const uint8_t kc = layout_current_keycode(key);
+    if (kc == KC_ESCAPE) {
+      ui.pick = false;
+      live_note(NOTE_CANCEL, key);
+      return true;
+    }
+    // Layer and menu keys work as usual (SP_LEARN_RESET itself cancels)
+    if (kc < SP_TO_MIN) {
+      ui.pick = false;
+      soul_lp_reset(key);
+      live_note(NOTE_RESET_KEY, key);
+      return true;
+    }
+  }
   if (soul_floor_capture(key))
     return true;
-  if (!ui.pick)
-    return false;
-  const uint8_t kc = layout_current_keycode(key);
-  if (kc == KC_ESCAPE) {
-    ui.pick = false;
-    live_note(NOTE_CANCEL, key);
-    return true;
-  }
-  // Layer and menu keys work as usual (SP_LEARN_RESET itself cancels)
-  if (kc >= SP_TO_MIN)
-    return false;
-  ui.pick = false;
-  soul_lp_reset(key);
-  live_note(NOTE_RESET_KEY, key);
-  return true;
+  return false;
 }
 
 //--------------------------------------------------------------------+

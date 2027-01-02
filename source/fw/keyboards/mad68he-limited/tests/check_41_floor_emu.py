@@ -64,6 +64,8 @@ print(f"2-3 floor check on T showed {colour} (simulation, not a real keyboard)")
 
 fn_press(T_KEY, 40)
 assert flags(T_KEY) & F_RTP, flags(T_KEY)
+shown, colour = paint(T_KEY)
+assert shown and colour == [0, 160, 0], ("toggle on left no light", shown, colour)
 print("4 a second tap turned Rapid Trigger + on for T")
 
 fn_press(T_KEY, 40)
@@ -71,5 +73,49 @@ move([ESC_KEY], 0.0, 1.0, 8)
 move([ESC_KEY], 1.0, 0.0, 8)
 scan({}, 40)
 assert flags(T_KEY) & F_RTP, "Esc changed the flag"
+# The cancelled check must not leave a toggle armed: the next tap starts a check.
+fn_press(T_KEY, 40)
+assert flags(T_KEY) & F_RTP, "a tap after Esc toggled Rapid Trigger + off"
+move([ESC_KEY], 0.0, 1.0, 8)
+move([ESC_KEY], 1.0, 0.0, 8)
+scan({}, 40)
 print("5 Esc cancelled the next check; Rapid Trigger + stayed on")
+
+# Profile switch during a check cancels it and does not write the other profile.
+assert soul_key(1, T_KEY)[0] & F_RTP == 0
+fn_press(T_KEY, 40)
+move([T_KEY], 0.0, 1.0, 8)
+move([T_KEY], 1.0, 0.0, 8)
+idle(40)
+command(SET_PROFILE_CMD, 1)
+idle(40)
+assert command(8)[1] == 1
+fn_press(T_KEY, 40)
+assert soul_key(1, T_KEY)[0] & F_RTP == 0, "the toggle wrote profile 1"
+assert flags(T_KEY) & F_RTP, "the cancelled check cleared profile 0"
+command(SET_PROFILE_CMD, 0)
+idle(20)
+print("6 a profile switch cancelled the check and wrote neither profile")
+
+# A pending learn reset is cleared when the floor check starts, and a reset
+# started during the check is not swallowed by the floor key pick.
+command(SET_KEYMAP, 0, 0, MENU, 1, SP_LEARN_RESET)
+set_learned(Y_KEY, [7, 44, 3])
+menu_press(80)
+fn_press(T_KEY, 40)
+move([Y_KEY], 0.0, 0.6, 8)
+move([Y_KEY], 0.6, 0.0, 8)
+scan({}, 40)
+assert learned(Y_KEY) == [7, 44, 3], ("starting the check left the reset pending", learned(Y_KEY))
+move([ESC_KEY], 0.0, 1.0, 8)
+move([ESC_KEY], 1.0, 0.0, 8)
+scan({}, 20)
+set_learned(Y_KEY, [7, 44, 3])
+fn_press(T_KEY, 40)
+fn_press(38, 80)
+move([Y_KEY], 0.0, 0.6, 8)
+move([Y_KEY], 0.6, 0.0, 8)
+scan({}, 40)
+assert learned(Y_KEY) == [4, 38, 0], ("the floor check swallowed the learn reset", learned(Y_KEY))
+print("7 the floor check cleared a pending reset and did not swallow a later one")
 print("check_41_floor_emu: all ok")
