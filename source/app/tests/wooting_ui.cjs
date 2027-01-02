@@ -22,10 +22,13 @@
 // usage: node wooting_ui.cjs   (app served on 127.0.0.1:$PORT, default 8768)
 const SOUL_V = /SOUL_KEYCHRON_VERSION = "([\d.]+)"/.exec(require("fs").readFileSync(require("path").join(__dirname, "../keychron_models.mjs"), "utf8"))[1];   // the version on the buttons
 const { chromium } = require("playwright");
+const fs = require("node:fs");
 const path = require("node:path");
 const PORT = process.env.PORT || 8768;
+const APP = path.join(__dirname, "..");
 
-// A pretend Soul build for the 80HE: vectors at 0x08008000
+// A pretend Soul build for the 80HE: vectors at 0x08008000. Used only where
+// the page must refuse a copy (section E) or check an image on its own.
 function soulImage(base = 0x08008000, len = 0x9c40) {
   const b = Buffer.alloc(len);
   let x = 4242;
@@ -34,10 +37,12 @@ function soulImage(base = 0x08008000, len = 0x9c40) {
   return b;
 }
 
-const mock = ({ opts, imgB64, desktop }) => {
+const mock = ({ opts, imgB64, filesB64, desktop, serve }) => {
   window.__log = [];
   const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
   const img = imgB64 ? unb64(imgB64) : null;
+  const files = {};
+  for (const [rel, b64] of Object.entries(filesB64 || {})) files[rel] = unb64(b64);
   const ready = import("/fake_wooting.mjs").then((m) => {
     window.__fake = m.fakeWooting80HE({ ...opts, soulImage: opts.soulIsImage && img ? img : null });
     return window.__fake;
@@ -50,7 +55,12 @@ const mock = ({ opts, imgB64, desktop }) => {
   } });
   if (desktop) {
     window.soulDesktop = {
-      readBundled: async (rel) => { window.__log.push("read:" + rel); if (!img) throw new Error("ENOENT"); return img; },
+      readBundled: async (rel) => {
+        window.__log.push("read:" + rel);
+        if (serve === "given") { if (!img) throw new Error("ENOENT"); return img; }
+        if (files[rel]) return files[rel];
+        throw new Error("ENOENT");
+      },
       saveInfo: async (name, text) => { (window.__info ||= []).push({ name, text }); return "C:\\Users\\you\\Documents\\Soul HE\\keyboard-info\\" + name; },
       saveFirmware: async () => "C:\\x", onCatcher() {}, openCatcher: async () => {},
     };
@@ -62,13 +72,19 @@ const mock = ({ opts, imgB64, desktop }) => {
   const ok = (c, m) => { if (!c) { console.log("FAIL", m); process.exitCode = 1; } else console.log("ok  ", m); };
   const W = await import(path.join(__dirname, "../wooting.mjs"));
   const b = await chromium.launch();
-  const img = soulImage();
-  const page = async (opts, { image = img, desktop = true } = {}) => {
+  const real80 = fs.readFileSync(path.join(APP, W.MODELS[0x1400].firmware.file));
+  const real60 = fs.readFileSync(path.join(APP, W.MODELS[0x1320].firmware.file));
+  const filesB64 = {
+    [W.MODELS[0x1400].firmware.file]: real80.toString("base64"),
+    [W.MODELS[0x1320].firmware.file]: real60.toString("base64"),
+  };
+  const img = real80;
+  const page = async (opts, { image = img, desktop = true, serve = "bundled" } = {}) => {
     const p = await b.newPage({ viewport: { width: 1180, height: 1000 } });
     p.errs = [];
     p.on("pageerror", (e) => p.errs.push(String(e)));
     p.on("console", (m) => { if (m.type() === "error" && !/404|Failed to load resource/.test(m.text())) p.errs.push(m.text()); });
-    await p.addInitScript(mock, { opts, imgB64: image ? image.toString("base64") : null, desktop });
+    await p.addInitScript(mock, { opts, imgB64: image ? image.toString("base64") : null, filesB64, desktop, serve });
     // No image: act as if the program had no Soul build bundled (the real one now is)
     if (!image) await p.route("**/firmware/wooting/**", (r) => r.fulfill({ status: 404, body: "" }));
     await p.goto(`http://127.0.0.1:${PORT}/?boxes`);
@@ -199,13 +215,16 @@ const mock = ({ opts, imgB64, desktop }) => {
   // E. an image built for 0x08000000 would land on Wooting's bootloader: refused
   {
     const low = soulImage(0x08000000);
-    const p = await page({ soulIsImage: true }, { image: low });
+    const p = await page({ soulIsImage: true }, { image: low, serve: "given" });
     await p.waitForSelector(card);
-    await p.waitForFunction(() => /inside Wooting's bootloader/.test(document.querySelector("#wootingbox").textContent));
+    await p.waitForFunction(() => /damaged/.test(document.querySelector("#wootingbox").textContent));
+    const c = await text(p, card);
+    ok(/This program's copy of firmware\/wooting\/Soul-Wooting-80HE-v2\.19\.bin is damaged/.test(c), "E: a copy whose hash does not match is refused as damaged: " + c);
     await p.click(`${card} >> text=1. Save its details and the way back`);
     await waitStatus(p, /Saved what the Wooting 80HE reports/);
+    ok(await p.isDisabled(`${card} >> text=Install Soul (not built yet)`), "E: Install stays off for that copy");
     const r = await p.evaluate(() => window.soulWooting.install(0x1400).then(() => "went", (e) => e.message));
-    ok(/below 0x08008000/.test(r) && /Nothing was written/.test(r), "an image built for 0x08000000 is refused: " + r);
+    ok(/damaged|not built yet|not right/.test(r) && /Nothing was written/.test(r), "E: install of a copy whose hash does not match is refused: " + r);
     ok(!(await fakeLog(p)).some((l) => /^(to-update|bl:)/.test(l)) && !(await p.evaluate(() => globalThis.__wootWrites)), "nothing was sent or written");
     ok(p.errs.length === 0, "E: no page errors " + JSON.stringify(p.errs));
     await p.close();
@@ -213,8 +232,7 @@ const mock = ({ opts, imgB64, desktop }) => {
   // F. 60HE+ (bootloader 2.0, 64-byte reports, LastBlock unsupported) with
   // the real Soul 60HE+ build from app/firmware/wooting
   {
-    const fs = require("node:fs");
-    const real = fs.readFileSync(path.join(__dirname, "..", W.MODELS[0x1320].firmware.file));
+    const real = real60;
     const p = await page({ soulIsImage: true, model: "60he+", bootVersion: "2.0", stockVersion: [2, 14, 2] }, { image: real });
     await p.waitForSelector(card);
     let c = await text(p, card);
