@@ -55,6 +55,8 @@ export const CSS = `
 .akb-alt b { font-size:14px; } .akb-alt p { font-size:13px; }
 .akb-alt > :only-child { grid-column:1 / -1; }
 .akb-box:empty, .akb-flash:empty, .akb-flash:has(> .hidden:only-child) { display:none; }
+/* The status bar sits over the top of the page. Tab must not park a finder control under it. */
+body:has(#status:not(.gone):not(:empty)) #addkb :is(#finderbox, #lightbox) :is(button, select, input, summary, a[href]) { scroll-margin-top:44px; }
 .akb-box > * { margin-bottom:0; }
 .akb-rec select { width:auto; min-width:260px; max-width:100%; }
 .akb-wait { display:inline-flex; align-items:center; gap:9px; color:var(--dim); font-size:13.5px; }
