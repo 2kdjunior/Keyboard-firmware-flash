@@ -302,6 +302,35 @@ ok(same(tooMany([...Array(5).keys()].map((i) => fileName("K", "x", "auto", new D
   const saved = JSON.parse(store.get("soulhe-kept-" + newest.name));
   ok(saved.profiles[0].keymap[0][3] === 9, "connect does not save an older capture over a newer copy", String(saved.profiles[0].keymap[0][3]));
 
+  // a copy that finishes after the connect read, and is no longer queued, is newer than that read
+  const gapFiles = {};
+  let gapArm = false, releaseGap, gapHeld = () => {};
+  const gapWaiting = new Promise((r) => { gapHeld = r; });
+  const gapGate = new Promise((r) => { releaseGap = r; });
+  const gapDesktop = {
+    keptBackups: async () => Object.keys(gapFiles),
+    readBackup: async (n) => { if (gapArm) { gapArm = false; gapHeld(); await gapGate; } return gapFiles[n]; },
+    keepBackup: async (n, t) => { gapFiles[n] = t; },
+  };
+  const kbGap = new Keyboard(fakeKeyboard(), 68);
+  const gapCtx = { $: ctx.$, desktop: gapDesktop, kb: kbGap, kbId: "gap", kbName: "K", BOARD, N: 68, travelUm: 4000, gameKeys: true, v208: true, echoGuard: true, proof: true, numProfiles: 4 };
+  const keptGap = createAutoBackup(gapCtx, { wait: { quiet: 5000, first: 0, again: 40 } });
+  const gapNames = () => Object.keys(gapFiles);
+  await keptGap.connect();
+  ok(await wait(() => gapNames().length === 1), "gap: a first copy is kept");
+  await kbGap.setKey(0, 0, 3, 5);
+  ok(await keptGap.before("update"), "gap: the copy before the gap is kept");
+  gapArm = true;
+  await keptGap.connect();
+  await gapWaiting;
+  await kbGap.setKey(0, 0, 3, 9);
+  ok(await keptGap.before("update"), "gap: a newer copy is kept after the connect read");
+  releaseGap();
+  await new Promise((r) => setTimeout(r, 1500));
+  const newestGap = gapNames().map(readName).filter(Boolean).sort((a, b) => b.at - a.at || b.name.localeCompare(a.name))[0];
+  const gapSaved = newestGap && JSON.parse(gapFiles[newestGap.name]);
+  ok(gapSaved && gapSaved.profiles[0].keymap[0][3] === 9, "a copy kept after the connect read is not followed by that older read", String(gapSaved && gapSaved.profiles[0].keymap[0][3]));
+
   // an incomplete factory read must not block a later complete one
   store.clear(); storage.full = false;
   const kbPart = new Keyboard(fakeKeyboard(), 68);

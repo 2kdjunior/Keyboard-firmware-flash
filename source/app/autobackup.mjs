@@ -94,7 +94,7 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
     : null;
   const page = localFiles((() => { try { return window.localStorage; } catch { return { length: 0, key: () => "", getItem: () => null, setItem() { throw new Error("no storage"); }, removeItem() {} }; } })());
   const files = () => (disk && !ctx.pretend ? disk : page);   // a pretend keyboard leaves nothing in Documents
-  let list = [], timer = null, last = null, lastId = null, failed = 0, chain = Promise.resolve();   // failed: copies in a row that could not be made; chain: one copy at a time
+  let list = [], timer = null, last = null, lastId = null, failed = 0, chain = Promise.resolve(), keptAt = 0;   // failed: copies in a row that could not be made; chain: one copy at a time; keptAt: copies finished
   const factoryKey = () => "soulhe-factory-" + fnv(ctx.kbId || "");
   const readFactory = () => { try { return JSON.parse(globalThis.localStorage?.getItem(factoryKey()) || "null"); } catch { return null; } };
   const writeFactory = (o) => { try { globalThis.localStorage?.setItem(factoryKey(), JSON.stringify(o)); } catch { /* no room: the key-only question still works */ } };
@@ -142,10 +142,10 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
   async function keepNow(why, who, ask, snap = null) {
     const { kb, id, meta } = who;
     if (kb !== ctx.kb || id !== ctx.kbId) throw new Error("The keyboard was unplugged.");
-    // A capture taken before this copy was queued can already be older than a
-    // copy that finished while it waited. A copy that starts at once may keep
-    // the read the connect just made.
-    const o = snap || await collectKeyboard(kb, caps());
+    // A capture taken before this copy ran can already be older than a copy
+    // that finished since. The connect read is reused only while nothing has
+    // been kept since that read began. A copy that had to wait reads again.
+    const o = snap && snap.at === keptAt ? snap.now : await collectKeyboard(kb, caps());
     if (kb !== ctx.kb || id !== ctx.kbId) throw new Error("The keyboard was unplugged.");
     const text = toJson(o, meta), next = fromJson(text);
     if (ask) {
@@ -156,7 +156,7 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
     const name = was && sameSettings(was, next) ? null : await unusedName(meta.board, id, why);
     if (name) await files().save(name, text);
     // only now: a copy that was not saved is not the last one
-    last = next; lastId = id;
+    last = next; lastId = id; keptAt++;
     const back = failed; failed = 0;
     if (name) await look();
     if (name || back) onChange();
@@ -215,7 +215,7 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
         if (kb !== ctx.kb || !can()) return;
         if (busy()) return void this.connect();
         try {
-          const now = await collectKeyboard(kb, caps()), had = await newest(), capsNow = metaOf().caps;
+          const readAt = keptAt, now = await collectKeyboard(kb, caps()), had = await newest(), capsNow = metaOf().caps;
           if (kb !== ctx.kb) return;
           // Remember the factory look the first time this keyboard is seen
           // with Soul's own lights, so a later lights-only or options-only
@@ -235,11 +235,10 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
             showAsk(had);
             return;   // no copy of the defaults until you answer, so the question comes back after a re-plug
           }
-          // Nothing else waiting: keep the read above. If this copy has to
-          // wait, and the keyboard was reset meanwhile, it reads again and
-          // asks instead of saving the defaults over the copy that still has
-          // your settings.
-          const keptNow = await keep("auto", true, now);
+          // Keep the read above only while it is still the newest keyboard
+          // state. If a newer copy was kept after that read, or this copy
+          // has to wait, read the keyboard again.
+          const keptNow = await keep("auto", true, { now, at: readAt });
           if (keptNow?.ask) showAsk(keptNow.ask);
         } catch (e) { if (kb === ctx.kb) trouble(e, (ms) => { this.t = setTimeout(() => this.connect(), ms); }); }
       }, first);
