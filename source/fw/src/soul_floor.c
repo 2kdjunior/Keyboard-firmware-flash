@@ -168,9 +168,20 @@ static void floor_note(uint8_t note, uint8_t key) {
   fl.note_ms = timer_read();
 }
 
+// The result light and the later toggle share one window. When it ends,
+// the key is no longer part of a check.
+static void floor_expire(void) {
+  if (fl.key < NUM_KEYS && (fl.st == ST_RESULT || fl.st == ST_IDLE) &&
+      timer_read() - fl.ms >= FLOOR_RESULT_MS) {
+    fl.st = ST_IDLE;
+    fl.key = 255;
+  }
+}
+
 // A profile change drops the check and the later toggle, so a write cannot
 // land on the key of the profile that is showing now.
 static bool floor_profile_changed(void) {
+  floor_expire();
   if (eeconfig->current_profile == fl.profile)
     return false;
   if (fl.st == ST_IDLE && fl.key >= NUM_KEYS)
@@ -234,6 +245,7 @@ void soul_floor_release(uint8_t key) {
   if (timer_read() - fl.down_ms >= FLOOR_TAP_MS)
     return;
   const uint32_t now = timer_read();
+  floor_expire();
   if (floor_profile_changed())
     return;
   if (fl.st == ST_RESULT ||
@@ -283,13 +295,11 @@ bool soul_floor_capture(uint8_t key) {
 }
 
 void soul_floor_task(void) {
+  floor_expire();
   if (floor_profile_changed())
     return;
-  if (fl.st == ST_IDLE || fl.st == ST_RESULT) {
-    if (fl.st == ST_RESULT && timer_read() - fl.ms >= FLOOR_RESULT_MS)
-      fl.st = ST_IDLE;
+  if (fl.st == ST_IDLE || fl.st == ST_RESULT)
     return;
-  }
   const uint32_t now = timer_read();
   if (fl.st == ST_PICK) {
     if (now - fl.ms > FLOOR_PICK_MS)

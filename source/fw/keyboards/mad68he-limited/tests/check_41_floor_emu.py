@@ -118,4 +118,31 @@ move([Y_KEY], 0.6, 0.0, 8)
 scan({}, 40)
 assert learned(Y_KEY) == [4, 38, 0], ("the floor check swallowed the learn reset", learned(Y_KEY))
 print("7 the floor check cleared a pending reset and did not swallow a later one")
+
+# After the result window ends, a profile switch must not treat the old key
+# as a check that is still running. The reset in step 7 left the floor check
+# waiting for a key, so cancel that first.
+move([ESC_KEY], 0.0, 1.0, 8)
+move([ESC_KEY], 1.0, 0.0, 8)
+scan({}, 40)
+fn_press(T_KEY, 40)
+move([T_KEY], 0.0, 1.0, 8)
+move([T_KEY], 1.0, 0.0, 8)
+idle(400)
+move([T_KEY], 0.0, 1.0, 8)
+hold([T_KEY], 1.0, 3 * (700 + 3000) + 800)
+shown, colour = paint(T_KEY)
+assert shown and colour != [0, 0, 0], colour
+move([T_KEY], 1.0, 0.0, 8)
+scan({}, 40)
+idle(8100)
+command(SET_PROFILE_CMD, 1)
+idle(40)
+shown, colour = paint(T_KEY)
+assert colour != [180, 0, 0], ("an ended check flashed red after a profile switch", shown, colour)
+assert soul_key(1, T_KEY)[0] & F_RTP == 0
+assert flags(T_KEY) & F_RTP
+command(SET_PROFILE_CMD, 0)
+idle(20)
+print("8 an expired result stayed ended across a profile switch (simulation, not a real keyboard)")
 print("check_41_floor_emu: all ok")
