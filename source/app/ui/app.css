@@ -119,6 +119,10 @@ body:not(.connected) .pagebar, body.nobar .pagebar { display:none; }
 #status.ok::before { background:var(--ok); } #status.bad::before { background:var(--bad); }
 #status.gone, #status:empty { opacity:0; visibility:hidden; }
 body:has(#status:not(.gone):not(:empty)) .app { padding-top:36px; }
+/* The bar takes 36px. The rail and the page stay in the rest of the window,
+   so a page that fits 1280x860 still fits while the bar is showing. */
+body:has(#status:not(.gone):not(:empty)) .tabs { height:calc(100vh - var(--toph) - 36px); }
+body:has(#status:not(.gone):not(:empty)) main { max-height:calc(100vh - var(--toph) - 36px); }
 
 /* ---- Type ---- */
 h2 { font-size:15px; line-height:1.35; margin:0 0 4px; font-weight:600; letter-spacing:-.005em; }

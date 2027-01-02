@@ -139,12 +139,13 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
   }
   // One copy now. Answers its name, null when nothing changed since the last,
   // or { ask } when a connect copy found the keyboard back at its defaults.
-  async function keepNow(why, who, ask) {
+  async function keepNow(why, who, ask, snap = null) {
     const { kb, id, meta } = who;
     if (kb !== ctx.kb || id !== ctx.kbId) throw new Error("The keyboard was unplugged.");
-    // Always read the keyboard here. A capture taken before this copy was
-    // queued can already be older than a copy that finished while it waited.
-    const o = await collectKeyboard(kb, caps());
+    // A capture taken before this copy was queued can already be older than a
+    // copy that finished while it waited. A copy that starts at once may keep
+    // the read the connect just made.
+    const o = snap || await collectKeyboard(kb, caps());
     if (kb !== ctx.kb || id !== ctx.kbId) throw new Error("The keyboard was unplugged.");
     const text = toJson(o, meta), next = fromJson(text);
     if (ask) {
@@ -161,12 +162,15 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
     if (name || back) onChange();
     return name;
   }
-  function keep(why, ask = false) {
+  let queued = 0;
+  function keep(why, ask = false, snap = null) {
     // Remember the keyboard that asked. A copy that waits must not read
     // whichever keyboard is plugged in when the wait ends.
     const who = { kb: ctx.kb, id: ctx.kbId, meta: metaOf() };
-    const run = chain.then(() => keepNow(why, who, ask), () => keepNow(why, who, ask));
-    chain = run.then(() => {}, () => {});
+    const reuse = queued === 0 ? snap : null;
+    queued++;
+    const run = chain.then(() => keepNow(why, who, ask, reuse), () => keepNow(why, who, ask, reuse));
+    chain = run.then(() => { queued--; }, () => { queued--; });
     return run;
   }
   // A copy could not be made: Settings says so, and it tries again
@@ -231,10 +235,11 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
             showAsk(had);
             return;   // no copy of the defaults until you answer, so the question comes back after a re-plug
           }
-          // The copy reads the keyboard again. If it waited, and the keyboard
-          // was reset meanwhile, that later read must ask instead of saving
-          // the defaults over the copy that still has your settings.
-          const keptNow = await keep("auto", true);
+          // Nothing else waiting: keep the read above. If this copy has to
+          // wait, and the keyboard was reset meanwhile, it reads again and
+          // asks instead of saving the defaults over the copy that still has
+          // your settings.
+          const keptNow = await keep("auto", true, now);
           if (keptNow?.ask) showAsk(keptNow.ask);
         } catch (e) { if (kb === ctx.kb) trouble(e, (ms) => { this.t = setTimeout(() => this.connect(), ms); }); }
       }, first);
