@@ -470,6 +470,46 @@ ok(same(tooMany([...Array(5).keys()].map((i) => fileName("K", "x", "auto", new D
   await keptOnly.connect();
   await new Promise((r) => setTimeout(r, 80));
   ok(!els.asked, "the Windows key lock alone does not ask to put the last copy back");
+
+  // A first factory read during a game still remembers the factory look.
+  // A later compare uses that snapshot, so a change factoryLook cannot see
+  // is saved instead of offered back.
+  store.clear(); storage.full = false;
+  const kbGame = new Keyboard(fakeKeyboard(), 68);
+  await kbGame.setWinLock(true);
+  ctx.kb = kbGame; ctx.kbId = "gamefirst";
+  const keptGame = createAutoBackup(ctx, { wait: { quiet: 5000, first: 5, again: 40 } });
+  await keptGame.connect();
+  ok(await wait(() => names().some((n) => readName(n)?.tag === fnv("gamefirst"))), "game first: a first copy is kept");
+  const snap = JSON.parse(store.get("soulhe-factory-" + fnv("gamefirst")) || "null");
+  ok(snap && snap.light?.rgb && snap.options != null, "a factory read with only the Windows key locked still remembers the factory look", JSON.stringify(snap && { options: snap.options, rgb: !!snap.light?.rgb }));
+  await kbGame.setLearn(0, true, 2);
+  ok(await keptGame.before("update"), "game first: the copy with the learning lock is kept");
+  els.asked = false;
+  await keptGame.connect();
+  await new Promise((r) => setTimeout(r, 80));
+  ok(!els.asked, "a later compare uses that snapshot, so the learning lock is not offered back as a reset");
+
+  // The lock write can land while the question is open and schedule a plain copy.
+  store.clear(); storage.full = false;
+  const kbAsk = new Keyboard(fakeKeyboard(), 68);
+  ctx.kb = kbAsk; ctx.kbId = "asklock";
+  const keptAsk = createAutoBackup(ctx, { wait: { quiet: 40, first: 5, again: 40 } });
+  await keptAsk.connect();
+  ok(await wait(() => names().some((n) => readName(n)?.tag === fnv("asklock"))), "ask lock: a first copy is kept");
+  await kbAsk.setKey(0, 0, 3, 16);
+  ok(await keptAsk.before("update"), "ask lock: the copy with your key is kept");
+  ctx.kb = new Keyboard(fakeKeyboard(), 68);
+  els.asked = false;
+  await keptAsk.connect();
+  ok(await wait(() => els.asked), "ask lock: the defaults question is open");
+  await ctx.kb.setWinLock(true);
+  await new Promise((r) => setTimeout(r, 200));
+  const askNewest = names().map(readName).filter((f) => f && f.tag === fnv("asklock")).sort((a, b) => b.at - a.at || b.name.localeCompare(a.name))[0];
+  ok(askNewest && JSON.parse(store.get("soulhe-kept-" + askNewest.name)).profiles[0].keymap[0][3] === 16, "a lock while the question is open does not save the defaults over the kept copy", askNewest && askNewest.name);
+  els.asked = false;
+  await keptAsk.connect();
+  ok(await wait(() => els.asked) && /back at its defaults/.test(els.backtext.textContent), "a later reconnect still offers the older copy", els.backtext.textContent);
 }
 
 { // MadLions stock reads: a cut-short answer is not treated as settings

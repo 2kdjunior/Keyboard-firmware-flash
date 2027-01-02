@@ -57,9 +57,9 @@ const factoryWhole = (o) => !!(o && o.light?.rgb && o.options != null);
 // the keyboard is not at the factory look.
 const factoryOptions = (options) => options == null || (options & ~OPT.GUI_LOCK) === 4;
 const factoryLook = (o, caps) => untouched(o, caps) && factoryLights(o) && factoryOptions(o.options);
-// Remember the factory look only with the Windows key unlocked, so a later
-// compare is against the look a reset actually puts back.
-export const canRememberFactory = (o, caps) => factoryWhole(o) && factoryLook(o, caps) && o.options === 4;
+// A first factory read during a game still remembers the factory look. The
+// Windows key lock is not part of that look: a later compare uses the snapshot.
+export const canRememberFactory = (o, caps) => factoryWhole(o) && factoryLook(o, caps);
 // The Windows key lock alone is not a reason to offer the last copy back.
 const apartFromLock = (o) => (o.options == null ? o : { ...o, options: o.options & ~OPT.GUI_LOCK });
 const sameApartFromLock = (a, b) => sameSettings(apartFromLock(a), apartFromLock(b));
@@ -104,10 +104,25 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
     : null;
   const page = localFiles((() => { try { return window.localStorage; } catch { return { length: 0, key: () => "", getItem: () => null, setItem() { throw new Error("no storage"); }, removeItem() {} }; } })());
   const files = () => (disk && !ctx.pretend ? disk : page);   // a pretend keyboard leaves nothing in Documents
-  let list = [], timer = null, last = null, lastId = null, failed = 0, chain = Promise.resolve(), keptAt = 0;   // failed: copies in a row that could not be made; chain: one copy at a time; keptAt: copies finished
+  let list = [], timer = null, last = null, lastId = null, failed = 0, chain = Promise.resolve(), keptAt = 0, asking = null;   // keptAt: copies finished; asking: the defaults the open question is about
   const factoryKey = () => "soulhe-factory-" + fnv(ctx.kbId || "");
-  const readFactory = () => { try { return JSON.parse(globalThis.localStorage?.getItem(factoryKey()) || "null"); } catch { return null; } };
-  const writeFactory = (o) => { try { globalThis.localStorage?.setItem(factoryKey(), JSON.stringify(o)); } catch { /* no room: the key-only question still works */ } };
+  let factoryMem = null, factoryMemId = null;
+  const readFactory = () => {
+    try {
+      const stored = JSON.parse(globalThis.localStorage?.getItem(factoryKey()) || "null");
+      if (factoryWhole(stored)) return stored;
+    } catch { /* private mode */ }
+    return factoryMemId === ctx.kbId ? factoryMem : null;
+  };
+  const writeFactory = (o) => {
+    factoryMem = o; factoryMemId = ctx.kbId;
+    try { globalThis.localStorage?.setItem(factoryKey(), JSON.stringify(o)); } catch { /* no room: the key-only question still works */ }
+  };
+  const rememberFactory = (o, capsNow) => {
+    const had = readFactory();
+    // A first read can miss the lights or the options. A later complete factory read replaces it.
+    if (canRememberFactory(o, capsNow) && (!had || !factoryWhole(had))) writeFactory(o);
+  };
   const caps = () => ({ N: ctx.N, layers: ctx.BOARD.numLayers, gameKeys: ctx.gameKeys, v208: ctx.v208, echoGuard: ctx.echoGuard, proof: ctx.proof, rtPlus: !!ctx.rtPlus, numProfiles: ctx.numProfiles || 1 });
   const can = () => !!(ctx.kb && ctx.kbId);
   const mine = () => list.filter((f) => f.tag === fnv(ctx.kbId || ""));
@@ -143,7 +158,9 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
     const clean = factoryWhole(snap) ? untouched(now, capsNow) && sameApartFromLock(now, snap) : factoryLook(now, capsNow);
     return clean ? had : null;
   }
-  function showAsk(had) {
+  function showAsk(had, now) {
+    // Compare later copies with the same normalized settings a copy would save.
+    asking = fromJson(toJson(now, metaOf()));
     $("backtext").textContent = `This keyboard is back at its defaults. Your settings from ${when(had.file.at).replace("Today", "today")} are kept. Put them back?`;
     $("backbar").classList.remove("hidden"); $("backgo").dataset.name = had.file.name;
   }
@@ -158,10 +175,16 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
     const o = snap && snap.at === keptAt ? snap.now : await collectKeyboard(kb, caps());
     if (kb !== ctx.kb || id !== ctx.kbId) throw new Error("The keyboard was unplugged.");
     const text = toJson(o, meta), next = fromJson(text);
+    rememberFactory(next, meta.caps);
     if (ask) {
       const had = await shouldAsk(next, meta.caps);
-      if (had) return { ask: had };
-    }
+      if (had) return { ask: had, now: next };
+    } else if (why === "auto" && asking && sameApartFromLock(next, asking)) {
+      // A game lock can schedule a plain copy while the question is open.
+      // The defaults, with or without that lock, must not replace the copy
+      // the question is offering. A real change of yours is still saved.
+      return null;
+    } else if (why === "auto" && asking) asking = null;
     const was = why === "auto" && (lastId === id ? last : (await newest())?.data);
     const name = was && sameSettings(was, next) ? null : await unusedName(meta.board, id, why);
     if (name) await files().save(name, text);
@@ -206,7 +229,7 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
     meta: metaOf,
     get folder() { return !!files().folder; },
     read: async (name) => fromJson(await files().read(name)),
-    keepDefaults: () => keep("auto").catch(trouble),
+    keepDefaults: () => { asking = null; return keep("auto").catch(trouble); },
     // Before something that can lose settings. Answers true when they are
     // kept, false when that failed, null when no keyboard's settings are open.
     async before(why) {
@@ -216,6 +239,10 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
     },
     async connect() {
       clearTimeout(timer); clearTimeout(this.t);
+      // Keep the open-question guard until this read decides. A reconnect
+      // while the question is open used to clear it first, and a Windows-key
+      // lock copy already on its way then saved the defaults over the copy.
+      if (!can()) asking = null;
       $("backbar").classList.add("hidden");
       await look(); onChange();
       if (!can()) return;
@@ -231,10 +258,7 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
           // with Soul's own lights, so a later lights-only or options-only
           // reset can still ask. Asking just because the last copy differs
           // would offer to undo a change you just made.
-          const hadSnap = readFactory();
-          // A first read can miss the lights or the options. Keep that from
-          // standing as the factory look: a later complete factory read replaces it.
-          if (canRememberFactory(now, capsNow) && (!hadSnap || !factoryWhole(hadSnap))) writeFactory(now);
+          rememberFactory(now, capsNow);
           // With a remembered factory look, ask only when the keyboard matches
           // it. Without one, ask only when the keyboard is at that factory look
           // now: a lights-only reset still asks, a refused lights read still
@@ -242,14 +266,15 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
           // just made does not.
           const ask = await shouldAsk(now, capsNow);
           if (ask) {
-            showAsk(ask);
+            showAsk(ask, now);
             return;   // no copy of the defaults until you answer, so the question comes back after a re-plug
           }
+          asking = null;
           // Keep the read above only while it is still the newest keyboard
           // state. If a newer copy was kept after that read, or this copy
           // has to wait, read the keyboard again.
           const keptNow = await keep("auto", true, { now, at: readAt });
-          if (keptNow?.ask) showAsk(keptNow.ask);
+          if (keptNow?.ask) showAsk(keptNow.ask, keptNow.now);
         } catch (e) { if (kb === ctx.kb) trouble(e, (ms) => { this.t = setTimeout(() => this.connect(), ms); }); }
       }, first);
     },
